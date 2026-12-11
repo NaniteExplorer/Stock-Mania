@@ -51,3 +51,14 @@ next-env.d.ts
 # Scaffolding for how a change was made, not the change itself: anything durable
 # is folded into _architecture/ and ARCHITECTURE.md before a requirement closes.
 .agents/
+
+# agent working docs — kept locally, not committed
+/CONVERSATION.md
+/TASKS.md
+/MEMORY.md
+/artifacts.md
+/ProjectOverView.md
+/SCALABILITY.md
+/_architecture/requirements/
+/_design/
+/_reference/

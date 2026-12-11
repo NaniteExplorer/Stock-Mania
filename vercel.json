@@ -5,12 +5,19 @@
     },
     "app/api/cron/market-data/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/cron/standing-tier/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [
     {
       "path": "/api/cron/market-data",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/standing-tier",
+      "schedule": "35 18 * * *"
     }
   ]
 }

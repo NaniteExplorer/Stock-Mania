@@ -41,7 +41,9 @@ import { DrizzleAssetAcquisitionRepository, DrizzleAssetAcquisitionWriter } from
 import { AssertPhysicalValuation, CreatePhysicalAsset, ListPhysicalAssets, RemovePhysicalAsset, ReplacePhysicalModel } from "@/app/physical-asset.usecases";
 import { DrizzlePhysicalAssetRepository, DrizzlePhysicalAssetWriter } from "@/infra/physical-asset-store";
 import { StandingMeasurements, standingSourcesFrom } from "@/app/standing.usecases";
-import { RecordStandingTier } from "@/app/standing-tier.usecases";
+import { RecordDailyStandingTier, RecordStandingTier } from "@/app/standing-tier.usecases";
+import { RunDailyStandingSnapshots } from "@/app/daily-standing.usecases";
+import { DrizzleStandingSnapshotOwners } from "./standing-snapshot-users";
 import { DrizzleTierHistoryReader, DrizzleTierHistoryWriter } from "@/infra/tier-history-store";
 import { LoadCpiSeries, RecordCpiPoint, RemoveCpiPoint } from "@/app/cpi-series.usecases";
 import { LoadRebalancingBand, LoadTargetAllocation, RecordRebalancingBand, RecordTargetAllocation, RemoveRebalancingBand, RemoveTargetAllocation } from "@/app/target-allocation.usecases";
@@ -390,9 +392,18 @@ export const services = cache(() => {
     /**
      * Tier history writes. Server-action-free: the caller names the owner, so a
      * system caller (the cron route's per-user loop) can record without a session.
-     * Not called anywhere yet; see standing-screen.md § "Tier history".
+     * Daily scheduled recording is separate from explicit repair/upsert recording.
      */
     standing: {
+      runDaily: new RunDailyStandingSnapshots(
+        new DrizzleStandingSnapshotOwners(db),
+        (userId) => new RecordDailyStandingTier(
+          new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory })),
+          new DrizzleTierHistoryWriter(db, newRequestContext(userId.value, clock)),
+          tierHistory,
+        ),
+        clock,
+      ),
       recordTier: (userId: UserId) =>
         new RecordStandingTier(
           new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory })),

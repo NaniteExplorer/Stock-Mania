@@ -48,3 +48,9 @@ export interface TierHistoryWriter {
   /** Stores the day's record; a second record on the same day replaces it (at most one row per day). */
   record(userId: UserId, record: TierRecord): Promise<void>;
 }
+
+/** Scheduled snapshots never replace the first effective record for a reporting day. */
+export interface DailyTierHistoryWriter {
+  /** False when that owner/day already exists, including a system-tombstoned row. */
+  recordIfAbsent(userId: UserId, record: TierRecord): Promise<boolean>;
+}

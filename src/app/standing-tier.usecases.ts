@@ -1,7 +1,8 @@
 /**
  * Recording the tier shown (tier history, support for task 3.4 hysteresis).
  *
- * `RecordStandingTier` is the **only** write path into tier history, and it is an
+ * `RecordStandingTier` is the explicit repair/upsert path into tier history; the
+ * scheduled `RecordDailyStandingTier` uses first-record-wins insertion. Each is an
  * explicit call: rendering `/standing` reads the previous tier but never records
  * one. It is server-action-free — it takes the owner id as input, so a system
  * caller (the cron route's per-user loop) can run it; the container builds it as
@@ -12,14 +13,14 @@
  * remembers is the tier the screen shows that day. A refused composite records
  * nothing: a refusal is not a tier.
  *
- * Trigger status (2026-11-03): **not called yet.** See
+ * The authenticated daily scheduler invokes `RecordDailyStandingTier`. See
  * `_architecture/requirements/standing-screen.md` § "Tier history".
  */
 
 import { Ok, type AppError, type Result, type UseCase, type UserId } from "@/core/kernel";
 import type { CalendarDate } from "@/core/time";
 import { scoreCard } from "@/domain/scoring/score-card";
-import { tierRecord, type TierHistoryWriter, type TierRecord } from "@/domain/scoring/tier-history";
+import { tierRecord, type DailyTierHistoryWriter, type TierHistoryReader, type TierHistoryWriter, type TierRecord } from "@/domain/scoring/tier-history";
 import type { StandingMeasurements } from "./standing.usecases";
 
 export interface RecordStandingTierInput {
@@ -48,5 +49,33 @@ export class RecordStandingTier implements UseCase<RecordStandingTierInput, Reco
     const record = tierRecord(today, card.tier, card.composite.score);
     await this.writer.record(userId, record);
     return Ok(Object.freeze({ state: "recorded" as const, record }));
+  }
+}
+
+export type RecordDailyStandingTierOutput = RecordStandingTierOutput | { readonly state: "already-recorded" };
+
+/** Scheduled first-record-wins path; the explicit repair/upsert use case stays separate. */
+export class RecordDailyStandingTier implements UseCase<RecordStandingTierInput, RecordDailyStandingTierOutput> {
+  constructor(
+    private readonly measurements: Pick<StandingMeasurements, "execute">,
+    private readonly writer: DailyTierHistoryWriter,
+    private readonly history: TierHistoryReader,
+  ) {}
+
+  async execute({ userId, today }: RecordStandingTierInput): Promise<Result<RecordDailyStandingTierOutput, AppError>> {
+    // Retries skip expensive measurement reads for owners already completed today.
+    // The atomic unique insert still decides concurrent first attempts below.
+    const latest = await this.history.latestBefore(userId, today.plusDays(1));
+    if (latest?.on.equals(today)) return Ok(Object.freeze({ state: "already-recorded" as const }));
+    const result = await this.measurements.execute({ userId, today });
+    if (!result.ok) return result;
+    const { measurements, facts, previous } = result.value;
+    const card = scoreCard(measurements, facts, previous);
+    if (card.composite.state !== "scored" || card.tier === null) {
+      return Ok(Object.freeze({ state: "not-recorded" as const, reason: "The composite is refused, so there is no tier to remember." }));
+    }
+    const record = tierRecord(today, card.tier, card.composite.score);
+    const inserted = await this.writer.recordIfAbsent(userId, record);
+    return Ok(inserted ? Object.freeze({ state: "recorded" as const, record }) : Object.freeze({ state: "already-recorded" as const }));
   }
 }

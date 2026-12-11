@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node scripts/seed.mjs",
+    "db:seed-demo": "node scripts/seed-demo.mjs",
     "db:check": "node scripts/db-check.mjs",
     "migrate:v1": "node scripts/migrate-v1.mjs",
     "check:statement": "node scripts/check-statement.mjs",

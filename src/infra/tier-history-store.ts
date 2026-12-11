@@ -14,12 +14,30 @@ import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { newUuid, type UserId } from "@/core/kernel";
 import { CalendarDate } from "@/core/time";
 import { Ratio } from "@/core/units";
-import type { TierHistoryReader, TierHistoryWriter, TierRecord } from "@/domain/scoring/tier-history";
+import type { DailyTierHistoryWriter, TierHistoryReader, TierHistoryWriter, TierRecord } from "@/domain/scoring/tier-history";
 import type { Database } from "./db/client";
 import { tierHistory } from "./db/schema";
 import { UnitOfWork, type RequestContext } from "./unit-of-work";
 
 const SCORE_SCALE = 1_000_000;
+
+// Local libSQL uses an independent native stream per transaction; overlapping BEGINs
+// on one singleton handle can raise SQLITE_BUSY. This only serializes local attempts;
+// the database owner/day unique key remains the cross-process correctness boundary.
+const dailyWriteQueues = new WeakMap<Database, Promise<void>>();
+async function serializeDailyWrite<T>(db: Database, write: () => Promise<T>): Promise<T> {
+  const previous = dailyWriteQueues.get(db) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  dailyWriteQueues.set(db, current);
+  await previous;
+  try {
+    return await write();
+  } finally {
+    release();
+    if (dailyWriteQueues.get(db) === current) dailyWriteQueues.delete(db);
+  }
+}
 
 export class DrizzleTierHistoryReader implements TierHistoryReader {
   constructor(private readonly db: Database) {}
@@ -42,11 +60,47 @@ export class DrizzleTierHistoryReader implements TierHistoryReader {
 }
 
 /** Context is supplied by the composition root (the session, or a system caller naming the owner). */
-export class DrizzleTierHistoryWriter implements TierHistoryWriter {
+export class DrizzleTierHistoryWriter implements TierHistoryWriter, DailyTierHistoryWriter {
   constructor(
     private readonly db: Database,
     private readonly context: RequestContext,
   ) {}
+
+  /** First successful daily insert wins; a retry produces no audit/event side effects. */
+  async recordIfAbsent(userId: UserId, record: TierRecord): Promise<boolean> {
+    return serializeDailyWrite(this.db, () => this.insertDailySnapshot(userId, record));
+  }
+
+  private async insertDailySnapshot(userId: UserId, record: TierRecord): Promise<boolean> {
+    if (this.context.userId !== userId.value) throw new Error("Tier history owner does not match the request context.");
+    if (!Number.isFinite(record.score) || record.score < 0 || record.score > 1) {
+      throw new RangeError(`A composite score is a fraction in [0, 1], got ${record.score}.`);
+    }
+    const id = newUuid();
+    const fields = { recordedOn: record.on.toISO(), tier: record.tier, earnedTier: record.earned, scoreScaled: Math.round(record.score * SCORE_SCALE) };
+    const now = this.context.clock.now();
+    // Throwing this exact object rolls the no-op transaction back before UOW audit.
+    const duplicate = new Error("Daily tier snapshot already exists.");
+    try {
+      await new UnitOfWork(this.db, this.context).mutateAtomic({
+        action: "CREATE", entityType: "tier_history", entityId: id, before: null,
+        touchedAccountIds: [],
+        event: { type: "tier_history.recorded", aggregateType: "tier_history", aggregateId: id, payload: fields, effectiveOn: null },
+        apply: async (tx) => {
+          const inserted = await tx.insert(tierHistory)
+            .values({ id, userId: userId.value, ...fields, createdAt: now, updatedAt: now })
+            .onConflictDoNothing({ target: [tierHistory.userId, tierHistory.recordedOn] })
+            .returning({ id: tierHistory.id });
+          if (inserted.length === 0) throw duplicate;
+          return { result: undefined, after: fields };
+        },
+      });
+      return true;
+    } catch (error) {
+      if (error === duplicate) return false;
+      throw error;
+    }
+  }
 
   async record(userId: UserId, record: TierRecord): Promise<void> {
     if (this.context.userId !== userId.value) throw new Error("Tier history owner does not match the request context.");

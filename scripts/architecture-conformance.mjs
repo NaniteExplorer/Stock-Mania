@@ -264,7 +264,9 @@ function analyzeNumericBoundaries(files) {
       }
       if (numeric(type)) { add(node, name); return; }
       if (type.isUnionOrIntersection()) { for (const member of type.types) inspectType(member, name, node, next); return; }
-      if (checker.isArrayType(type) || checker.isTupleType(type) || (type.symbol?.name === "Promise" || type.symbol?.name === "ReadonlyArray")) {
+      const standardContainer = ["Promise", "ReadonlyArray"].includes(type.symbol?.name) &&
+        type.symbol.declarations?.some(standardLibrary);
+      if (checker.isArrayType(type) || checker.isTupleType(type) || standardContainer) {
         for (const argument of checker.getTypeArguments(type)) inspectType(argument, name, node, next);
         return;
       }
@@ -324,17 +326,38 @@ function analyzeNumericBoundaries(files) {
         }
         for (const property of checker.getTypeAtLocation(node).getProperties()) {
           const declaration = property.valueDeclaration ?? property.declarations?.[0];
-          if (!declaration || declaration.parent === node || declaration.getSourceFile() !== ast || privateMember(declaration)) continue;
-          if (ts.isMethodDeclaration(declaration) || ts.isMethodSignature(declaration) || ts.isGetAccessorDeclaration(declaration) || ts.isSetAccessorDeclaration(declaration)) inspectCallable(declaration);
-          else inspectType(checker.getTypeOfSymbolAtLocation(property, declaration), property.name, declaration);
+          if (!declaration || declaration.parent === node || standardLibrary(declaration) || privateMember(declaration)) continue;
+          const local = declaration.getSourceFile() === ast;
+          if (local && (ts.isMethodDeclaration(declaration) || ts.isMethodSignature(declaration) || ts.isGetAccessorDeclaration(declaration) || ts.isSetAccessorDeclaration(declaration))) inspectCallable(declaration);
+          else inspectType(checker.getTypeOfSymbolAtLocation(property, node), property.name, local ? declaration : node.name ?? node);
+        }
+        if (ts.isClassDeclaration(node) && node.name) {
+          const symbol = checker.getSymbolAtLocation(node.name);
+          if (symbol) inspectType(checker.getTypeOfSymbolAtLocation(symbol, node), node.name.text, node.name);
         }
       } else if (ts.isFunctionDeclaration(node)) inspectCallable(node);
       else if (ts.isVariableDeclaration(node) && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) inspectCallable(node.initializer);
       else if (node.name) inspectType(checker.getTypeAtLocation(node), node.name.getText(ast), node);
     };
     for (let symbol of checker.getExportsOfModule(ast.symbol)) {
+      const exported = symbol;
       if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      for (const declaration of symbol.declarations ?? []) inspectDeclaration(declaration);
+      for (const declaration of symbol.declarations ?? []) {
+        if (declaration.getSourceFile() === ast) inspectDeclaration(declaration);
+        else {
+          const location = exported.declarations?.find((item) => item.getSourceFile() === ast) ??
+            ast.statements.find((item) => {
+              if (!ts.isExportDeclaration(item) || !item.moduleSpecifier) return false;
+              const module = checker.getSymbolAtLocation(item.moduleSpecifier);
+              return module && checker.getExportsOfModule(module).some((entry) =>
+                (entry.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(entry) : entry) === symbol);
+            }) ?? ast;
+          if (symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum)) {
+            inspectType(checker.getDeclaredTypeOfSymbol(symbol), exported.name, location);
+          }
+          if (symbol.flags & ts.SymbolFlags.Value) inspectType(checker.getTypeOfSymbolAtLocation(symbol, location), exported.name, location);
+        }
+      }
     }
   }
   return diagnostics;
