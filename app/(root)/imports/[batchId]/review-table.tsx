@@ -247,7 +247,7 @@ export default function ReviewTable({
 
       {/* ── Lenses, search, sort ───────────────────────────────────────── */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1 rounded-full border border-(--border) bg-(--bg-surface)/60 p-1">
+        <div className="flex flex-wrap gap-1 rounded-none border border-(--border) bg-(--bg-surface)/60 p-1">
           {LENSES.map((option) => (
             <button
               key={option.key}
@@ -257,7 +257,7 @@ export default function ReviewTable({
                 setPage(0);
               }}
               className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                "rounded-none px-3 py-1.5 text-xs font-medium transition-colors",
                 lens === option.key
                   ? "bg-brand-500/20 text-brand-300"
                   : "text-(--fg-secondary) hover:text-(--fg)",

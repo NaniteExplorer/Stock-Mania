@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -61,7 +62,7 @@ export default function AddInstrumentForm({
     <form action={action} className="grid gap-4 md:grid-cols-3">
       <div className="md:col-span-3 rounded-2xl border border-(--accent)/25 bg-(--accent)/[0.04] p-4">
         <div className="mb-4 flex items-center gap-3">
-          <span className="flex size-8 items-center justify-center rounded-full bg-(--accent) text-sm font-bold text-(--fg)">1</span>
+          <span className="flex size-8 items-center justify-center rounded-none bg-(--accent) text-sm font-bold text-(--fg)">1</span>
           <div><h3 className="font-semibold text-(--fg)">Choose the investment</h3><p className="text-xs text-(--fg-muted)">Start with a broad category, then choose the exact type.</p></div>
         </div>
         <div className="grid gap-4 md:grid-cols-2">
@@ -257,7 +258,7 @@ export default function AddInstrumentForm({
           </Field>
 
           <Field name="expiry" label="Expiry" required error={errors.expiry?.[0]}>
-            {(props) => <Input {...props} name="expiry" type="date" required />}
+            {(props) => <DatePicker {...props} name="expiry" required />}
           </Field>
 
           <Field

@@ -36,24 +36,24 @@ export default function CycleTimeline({
     <div>
       {/* SVG geometry attributes position the bars, so no inline style is needed (F.7). */}
       <svg className="h-5 w-full overflow-visible" aria-hidden>
-        <rect x="0" y="4" width="100%" height="12" rx="6" className="fill-(--border)" />
-        <rect x="0" y="4" width={percent(statement)} height="12" rx="6" className="fill-(--accent)/70" />
+        <rect x="0" y="8" width="100%" height="4" className="fill-(--border)" />
+        <rect x="0" y="8" width={percent(statement)} height="4" className="fill-(--fg-secondary)" />
         {now >= start && now <= due && (
-          <rect x={percent(now)} y="0" width="2" height="20" className="fill-(--fg)" />
+          <rect x={percent(now)} y="2" width="2" height="16" className="fill-(--accent)" />
         )}
       </svg>
 
       <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
         <div>
-          <p className="text-xs text-(--fg-muted)">Cycle opened</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-muted)">Cycle opened</p>
           <p className="tabular-nums text-(--fg-secondary)">{from}</p>
         </div>
         <div>
-          <p className="text-xs text-(--fg-muted)">Statement</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-muted)">Statement</p>
           <p className="tabular-nums text-(--fg-secondary)">{through}</p>
         </div>
         <div className="text-right">
-          <p className="text-xs text-(--fg-muted)">Payment due</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-muted)">Payment due</p>
           <p className="tabular-nums text-(--fg-secondary)">{dueOn}</p>
         </div>
       </div>

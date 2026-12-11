@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { InstitutionMark } from "@/ui/provider-picker";
@@ -94,7 +95,7 @@ export default function PayCardForm({
 
         <Field name="postedOn" label="Paid on" required>
           {(props) => (
-            <Input {...props} name="postedOn" type="date" defaultValue={defaultDate} required />
+            <DatePicker {...props} name="postedOn" defaultValue={defaultDate} required />
           )}
         </Field>
 
@@ -123,17 +124,17 @@ export default function PayCardForm({
           hint="Computed per day from the previous due date, on what your transactions say was owed."
         >
           {(props) => (
-            <Input {...props} name="statementDate" type="date" defaultValue={defaultDate} />
+            <DatePicker {...props} name="statementDate" defaultValue={defaultDate} />
           )}
         </Field>
 
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-sm text-(--fg-secondary)">
-            <input type="checkbox" name="lateFee" className="h-4 w-4 rounded border-(--border) bg-(--bg-surface)" />
+            <input type="checkbox" name="lateFee" className="h-4 w-4" />
             Also charge the late fee
           </label>
           <label className="flex items-center gap-2 text-sm text-(--fg-secondary)">
-            <input type="checkbox" name="annualFee" className="h-4 w-4 rounded border-(--border) bg-(--bg-surface)" />
+            <input type="checkbox" name="annualFee" className="h-4 w-4" />
             Also charge the annual fee
           </label>
         </div>

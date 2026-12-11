@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { useFormStatus } from "react-dom";
 import { ActionForm } from "@/ui/action-form";
@@ -130,10 +131,9 @@ export function OpenLeaseForm({
 
       <Field name="startOn" label="Started on" required error={errors.startOn?.[0]}>
         {(props) => (
-          <Input
+          <DatePicker
             {...props}
             name="startOn"
-            type="date"
             value={startOn}
             onChange={(event) => setStartOn(event.target.value)}
             required
@@ -167,10 +167,9 @@ export function OpenLeaseForm({
         error={errors.closesOn?.[0]}
       >
         {(props) => (
-          <Input
+          <DatePicker
             {...props}
             name="closesOn"
-            type="date"
             key={closesOn}
             defaultValue={closesOn}
             required
@@ -487,13 +486,13 @@ export function LeaseRowActions({
 
               <Field name={`start-${leaseId}`} label="Starts">
                 {(props) => (
-                  <Input {...props} name="startOn" type="date" defaultValue={startOn} />
+                  <DatePicker {...props} name="startOn" defaultValue={startOn} />
                 )}
               </Field>
 
               <Field name={`close-${leaseId}`} label="Closes">
                 {(props) => (
-                  <Input {...props} name="closesOn" type="date" defaultValue={closesOn} />
+                  <DatePicker {...props} name="closesOn" defaultValue={closesOn} />
                 )}
               </Field>
             </>

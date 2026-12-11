@@ -82,7 +82,7 @@ export default function InvestmentActivity({
                 {event.charges.map((charge) => (
                   <span
                     key={charge.label}
-                    className="rounded-full border border-(--border) px-2 py-0.5 text-[11px] text-(--fg-secondary)"
+                    className="rounded-none border border-(--border) px-2 py-0.5 text-[11px] text-(--fg-secondary)"
                   >
                     {charge.label} <FigureText value={charge.amount} />
                   </span>
@@ -182,8 +182,8 @@ function EventKind({ event }: { event: InvestmentEvent }) {
       <span
         className={
           event.side === "BUY"
-            ? "rounded-full border border-(--gain)/50 px-2 py-0.5 text-[11px] text-(--gain)"
-            : "rounded-full border border-(--warn)/50 px-2 py-0.5 text-[11px] text-(--warn)"
+            ? "rounded-none border border-(--gain)/50 px-2 py-0.5 text-[11px] text-(--gain)"
+            : "rounded-none border border-(--warn)/50 px-2 py-0.5 text-[11px] text-(--warn)"
         }
       >
         {event.side === "BUY" ? "Bought" : "Sold"}
@@ -191,7 +191,7 @@ function EventKind({ event }: { event: InvestmentEvent }) {
     );
   }
   return (
-    <span className="rounded-full border border-(--border) px-2 py-0.5 text-[11px] text-(--fg-secondary)">
+    <span className="rounded-none border border-(--border) px-2 py-0.5 text-[11px] text-(--fg-secondary)">
       {event.kind === "INCOME" ? "Income" : "Adjustment"}
     </span>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Scale } from "lucide-react";
 import { Field } from "@/components/ui/field";
@@ -53,10 +54,9 @@ export default function ReconcilePanel({
         <>
           <Field name="asOf" label="Statement date" required>
             {(props) => (
-              <Input
+              <DatePicker
                 {...props}
                 name="asOf"
-                type="date"
                 value={asOf}
                 max={today}
                 onChange={(event) => setAsOf(event.target.value)}

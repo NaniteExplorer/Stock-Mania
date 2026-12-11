@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import Link from "next/link";
 import { ProviderPicker } from "@/ui/provider-picker";
@@ -134,10 +135,9 @@ export default function OpenAccountForm({
           </PopField>
           <PopField name="openingBalanceOn" label="As on" error={errors.openingBalanceOn?.[0]}>
             {(props) => (
-              <input
+              <DatePicker
                 {...props}
                 name="openingBalanceOn"
-                type="date"
                 className={styles.input}
                 defaultValue={today}
                 max={today}

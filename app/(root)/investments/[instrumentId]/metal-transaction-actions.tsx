@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { deleteMetalHoldingAction, updateMetalHoldingAction, type InvestingActionState } from "../actions";
 import { Input } from "../../../../components/ui/input";
@@ -51,7 +52,7 @@ export default function MetalTransactionActions({
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           <option value="OPENING">Already owned — no payment to record</option>
         </NativeSelect>}</Field>
-        <Field name={`date-${tradeId}`} label="Date">{(props) => <Input {...props} name="recordedOn" type="date" defaultValue={recordedOn} required />}</Field>
+        <Field name={`date-${tradeId}`} label="Date">{(props) => <DatePicker {...props} name="recordedOn" defaultValue={recordedOn} required />}</Field>
         <div className="sm:col-span-3"><button type="submit" className="primary-btn h-9 px-4 text-xs" disabled={updating}>{updating ? "Saving…" : "Save changes"}</button></div>
       </form>}
       {confirming && <form action={remove} className="flex items-center justify-end gap-2 rounded-xl border border-(--loss)/30 p-3">

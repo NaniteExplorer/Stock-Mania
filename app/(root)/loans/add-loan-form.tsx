@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { ProviderPicker } from "@/ui/provider-picker";
@@ -81,11 +82,11 @@ export default function AddLoanForm() {
       </Field>
 
       <Field name="disbursedOn" label="Disbursed on" required error={errors.disbursedOn?.[0]}>
-        {(props) => <Input {...props} name="disbursedOn" type="date" required />}
+        {(props) => <DatePicker {...props} name="disbursedOn" required />}
       </Field>
 
       <Field name="firstPaymentOn" label="First instalment" hint="Defaults to one period after disbursement." error={errors.firstPaymentOn?.[0]}>
-        {(props) => <Input {...props} name="firstPaymentOn" type="date" />}
+        {(props) => <DatePicker {...props} name="firstPaymentOn" />}
       </Field>
 
       <Field

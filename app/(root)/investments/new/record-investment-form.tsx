@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { ReceiptText } from "lucide-react";
 import type { CatalogInstrumentType } from "@/domain/instrument-catalog";
@@ -213,7 +214,7 @@ export default function RecordInvestmentForm({
           )}
         </Field>
         <Field name="tradedOn" label="Trade date" required error={errors.tradedOn?.[0]}>
-          {(props) => <Input {...props} name="tradedOn" type="date" value={tradedOn} onChange={(event) => setTradedOn(event.target.value)} required />}
+          {(props) => <DatePicker {...props} name="tradedOn" value={tradedOn} onChange={(event) => setTradedOn(event.target.value)} required />}
         </Field>
         <Field name="quantity" label="Quantity" required error={errors.quantity?.[0]}>
           {(props) => <Input {...props} name="quantity" className="tnum" inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} required />}

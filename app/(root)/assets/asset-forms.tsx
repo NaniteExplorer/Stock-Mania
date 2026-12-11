@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function AddAssetForm() {
         )}
       </Field>
       <Field name="purchaseOn" label="Bought on" error={errors.purchaseOn?.[0]}>
-        {(props) => <Input {...props} name="purchaseOn" type="date" />}
+        {(props) => <DatePicker {...props} name="purchaseOn" />}
       </Field>
       <Field name="purchasePrice" label="Purchase price" error={errors.purchasePrice?.[0]}>
         {(props) => <Input {...props} name="purchasePrice" inputMode="decimal" className="tabular-nums" />}
@@ -67,7 +68,7 @@ export function AddAssetForm() {
         {(props) => <Input {...props} name="basis" placeholder="My own assumption" />}
       </Field>
       <Field name="valuedOn" label="Valued on" error={errors.valuedOn?.[0]}>
-        {(props) => <Input {...props} name="valuedOn" type="date" />}
+        {(props) => <DatePicker {...props} name="valuedOn" />}
       </Field>
       <Field name="value" label="Value" error={errors.value?.[0]}>
         {(props) => <Input {...props} name="value" inputMode="decimal" className="tabular-nums" />}
@@ -170,7 +171,7 @@ export function ValuationForm({ accountId, name }: { accountId: string; name: st
     <form action={action} className="grid gap-3 md:grid-cols-4" aria-label={`New valuation for ${name}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <Field name="valuedOn" id={id("valuedOn")} label="Valued on" required error={errors.valuedOn?.[0]}>
-        {(props) => <Input {...props} name="valuedOn" type="date" required />}
+        {(props) => <DatePicker {...props} name="valuedOn" required />}
       </Field>
       <Field name="value" id={id("value")} label="Value" required error={errors.value?.[0]}>
         {(props) => <Input {...props} name="value" inputMode="decimal" className="tabular-nums" required />}

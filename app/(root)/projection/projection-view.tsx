@@ -5,18 +5,10 @@ import { Banner } from "../../../components/ui/banner";
 import { PROJECTION_TITLE, type FanGeometry, type ProjectionView } from "./projection-model";
 import styles from "./projection.module.css";
 
-/** The fan: 5–95 faded to transparent with no stroke, 10–90, 25–75, median (DESIGN §8.2). */
+/** The fan: 5–95, 10–90, 25–75 as flat white-ramp bands (CRED: no gradient), lime median (DESIGN §8.2). */
 export function FanChart({ fan, label }: { fan: FanGeometry; label: string }) {
   return <svg className={styles.chart} viewBox={`0 0 ${fan.width} ${fan.height}`} role="img" aria-label={label}>
-    <defs>
-      <linearGradient id="projection-outer-fade" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="var(--c1)" stopOpacity="0" />
-        <stop offset="0.3" stopColor="var(--c1)" stopOpacity="0.1" />
-        <stop offset="0.7" stopColor="var(--c1)" stopOpacity="0.1" />
-        <stop offset="1" stopColor="var(--c1)" stopOpacity="0" />
-      </linearGradient>
-    </defs>
-    <path className={styles.outer} d={fan.outer} fill="url(#projection-outer-fade)" />
+    <path className={styles.outer} d={fan.outer} />
     <path className={styles.middle} d={fan.middle} />
     <path className={styles.inner} d={fan.inner} />
     <path className={styles.median} d={fan.median} />

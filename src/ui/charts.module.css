@@ -1,0 +1,31 @@
+/* Chart kit — CRED chart language (plan: _architecture/requirements/app-wide-cred-theme.md, "Charts pass").
+ * Flat: no gradients, glows or shadows. Square corners. Text in the white ramp, never the series colour. */
+
+.figure { padding: 20px; border: 1px solid var(--border); background: var(--bg-surface); border-radius: 0; box-shadow: none; }
+.caption { margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.title { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--fg-muted); }
+.subtitle { margin: 6px 0 0; font-size: 13px; color: var(--fg-secondary); }
+.toggle { border: 1px solid var(--border-strong); border-radius: 0; background: transparent; padding: 4px 10px; font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-muted); cursor: pointer; }
+.toggle:hover { color: var(--fg); border-color: var(--border-hover); }
+.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.legend { margin: 0 0 12px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.legendItem { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-muted); }
+.swatch { width: 8px; height: 8px; flex-shrink: 0; border-radius: 0; }
+
+.loading { background: var(--bg-hover); border-radius: 0; animation: chartPulse 1.6s ease-in-out infinite; }
+@keyframes chartPulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .loading { animation: none; } }
+
+.empty { border: 1px dashed var(--border-strong); padding: 16px; font-size: 13px; color: var(--fg-muted); border-radius: 0; }
+
+.tooltip { min-width: 140px; padding: 8px 12px; background: #141414; border: 1px solid rgba(255, 255, 255, .08); border-radius: 0; box-shadow: none; }
+.tooltipLabel { margin: 0 0 6px; font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.tooltipList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.tooltipRow { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
+.tooltipName { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.tooltipValue { margin-left: auto; font-family: var(--font-pop-display), Georgia, serif; font-size: 14px; font-variant-numeric: lining-nums tabular-nums; color: rgba(255, 255, 255, .9); }
+
+/* Recharts internals: lines never scale their stroke; axis text tabular. */
+.figure :global(.recharts-curve), .figure :global(.recharts-cartesian-grid line), .figure :global(.recharts-reference-line line) { vector-effect: non-scaling-stroke; }
+.figure :global(.recharts-cartesian-axis-tick-value) { font-variant-numeric: tabular-nums; }

@@ -1,0 +1,180 @@
+/* CRED date picker — flat popover (#141414, hairline .08, wash .05), lime only for
+   selected / focus / today, serif month title. Mirrors app/(root)/accounts/pop-select. */
+
+.root {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.input {
+  padding-right: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+.iconButton {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+}
+.iconButton:hover { color: rgba(255, 255, 255, 0.9); }
+.iconButton:disabled { cursor: not-allowed; opacity: 0.5; }
+.icon { width: 16px; height: 16px; }
+
+.popup {
+  /* Popover UA styles reset: we place it ourselves at fixed coordinates. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 288px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  background: #141414;
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow: none;
+  z-index: 1000;
+  animation: dpIn 140ms ease-out;
+}
+
+@keyframes dpIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.header {
+  display: grid;
+  grid-template-columns: 32px 1fr 32px;
+  align-items: center;
+  padding: 2px 0 8px;
+}
+
+.nav,
+.title,
+.day,
+.pick,
+.link {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nav {
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.5);
+}
+.nav svg { width: 16px; height: 16px; }
+.nav:hover { color: rgba(255, 255, 255, 0.9); background: rgba(255, 255, 255, 0.05); }
+
+.title {
+  height: 32px;
+  font-family: var(--font-pop-display), Georgia, serif;
+  font-size: 17px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+}
+.title:hover { background: rgba(255, 255, 255, 0.05); }
+
+.grid { display: grid; gap: 2px; }
+.row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+
+.weekday {
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.day {
+  position: relative;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.9);
+}
+.day:hover { background: rgba(255, 255, 255, 0.05); }
+.day[data-out] { opacity: 0.3; }
+.day[data-today]::after {
+  content: "";
+  position: absolute;
+  left: 30%;
+  right: 30%;
+  bottom: 5px;
+  height: 1px;
+  background: #e5fe40;
+}
+.day[data-selected] {
+  background: #e5fe40;
+  color: #0d0d0d;
+  font-weight: 700;
+  opacity: 1;
+}
+.day[data-selected][data-today]::after { background: #0d0d0d; }
+.day[data-disabled] { opacity: 0.2; cursor: not-allowed; background: transparent; }
+
+.pickGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  min-height: 254px;
+  align-content: start;
+}
+.pick {
+  height: 44px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pick:hover { background: rgba(255, 255, 255, 0.05); }
+.pick[data-current="true"] { background: #e5fe40; color: #0d0d0d; font-weight: 700; }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 8px 6px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.link {
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.link:hover { color: rgba(255, 255, 255, 0.9); }
+.link:disabled { opacity: 0.2; cursor: not-allowed; }
+
+.nav:focus-visible,
+.title:focus-visible,
+.day:focus-visible,
+.pick:focus-visible,
+.link:focus-visible,
+.iconButton:focus-visible {
+  outline: 2px solid #e5fe40;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popup { animation: none; }
+}

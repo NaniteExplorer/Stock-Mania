@@ -414,3 +414,172 @@
 .menuEmail { color: rgba(255,255,255,.5); }
 .menuSep.menuSep { background: rgba(255,255,255,.08); }
 .menuDanger.menuDanger[data-highlighted] { color: #ff8a80; }
+
+/* =====================================================================
+ * App-wide CRED theme layer (plan: _architecture/requirements/app-wide-cred-theme.md)
+ * Remaps the globals.css/tokens.css contract while the shell is mounted.
+ * Declared on body so portaled dialogs/menus/popovers inherit it too.
+ * Aliases are redeclared because :root resolved them against old values.
+ * ===================================================================== */
+:global(body):has(.shell) {
+  --bg-canvas: #0d0d0d; --bg-surface: #121212; --bg-raised: #161616; --bg-sunken: #0d0d0d;
+  --bg-subtle: #161616; --bg-hover: #1a1a1a; --bg-active: #1f1f1f;
+  --bg-selected: rgba(229, 254, 64, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.06); --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-control: rgba(255, 255, 255, 0.38);
+  --border-hover: rgba(255, 255, 255, 0.5); --border-active: rgba(255, 255, 255, 0.7);
+  --fg: rgba(255, 255, 255, 0.9); --fg-secondary: rgba(255, 255, 255, 0.7);
+  --fg-muted: rgba(255, 255, 255, 0.5); --fg-disabled: rgba(255, 255, 255, 0.3);
+  --accent: #e5fe40; --accent-hover: #edfe7a; --accent-active: #d2ea2c; --accent-on: #0d0d0d;
+  --accent-soft: rgba(229, 254, 64, 0.08); --accent-soft-hover: rgba(229, 254, 64, 0.14);
+  --accent-line: #7d8c12;
+  --gain: #06c270; --gain-bg: rgba(6, 194, 112, 0.1); --gain-line: rgba(6, 194, 112, 0.4);
+  --loss: #ee4d37; --loss-bg: rgba(238, 77, 55, 0.1); --loss-line: rgba(238, 77, 55, 0.4);
+  --loss-on: #0d0d0d;
+  --flat: rgba(255, 255, 255, 0.5);
+  --warn: #f0b429; --warn-bg: rgba(240, 180, 41, 0.1); --warn-line: rgba(240, 180, 41, 0.4);
+  --info: rgba(255, 255, 255, 0.7); --info-bg: rgba(255, 255, 255, 0.05);
+  --info-line: rgba(255, 255, 255, 0.2);
+  --inner-hl: none; --inner-hl-2: none;
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-panel: none; --shadow-raised: none; --sheen: transparent;
+  --skel-a: #161616; --skel-b: #1f1f1f;
+  --tip-bg: #1a1a1a; --tip-fg: rgba(255, 255, 255, 0.9);
+  --c1: #d9d9d9; --c2: #2fa3ba; --c3: #c9973a; --c4: #e07a8f; --c5: #6fa14e;
+  --c-other: rgba(255, 255, 255, 0.35);
+  --grid: rgba(255, 255, 255, 0.06);
+  --r-1: 0; --r-2: 0; --r-3: 0; --r-4: 0; --r-5: 0; --radius: 0;
+  --radius-xs: 0; --radius-sm: 0; --radius-md: 0; --radius-lg: 0; --radius-xl: 0;
+  --radius-2xl: 0; --radius-3xl: 0; --radius-4xl: 0;
+  --brand-mark-1: #e5fe40; --brand-mark-2: #e5fe40; --brand-mark-3: #7d8c12;
+
+  --background: var(--bg-canvas); --foreground: var(--fg);
+  --card: var(--bg-surface); --card-foreground: var(--fg);
+  --popover: #141414; --popover-foreground: var(--fg);
+  --primary: var(--accent); --primary-foreground: var(--accent-on);
+  --secondary: var(--bg-hover); --secondary-foreground: var(--fg-secondary);
+  --muted: var(--bg-subtle); --muted-foreground: var(--fg-muted);
+  --accent-foreground: var(--accent-on);
+  --destructive: var(--loss); --input: var(--border-control); --ring: var(--accent);
+  --chart-1: var(--c1); --chart-2: var(--c2); --chart-3: var(--c3);
+  --chart-4: var(--c4); --chart-5: var(--c5);
+  --sidebar: var(--bg-surface); --sidebar-foreground: var(--fg);
+  --sidebar-primary: var(--accent); --sidebar-primary-foreground: var(--accent-on);
+  --sidebar-accent: var(--accent-soft); --sidebar-accent-foreground: var(--accent);
+  --sidebar-border: var(--border); --sidebar-ring: var(--accent);
+  --gray-950: #0a0a0a; --gray-900: var(--bg-canvas); --gray-800: var(--bg-surface);
+  --gray-700: var(--bg-hover); --gray-600: var(--border-strong);
+  --gray-500: var(--fg-muted); --gray-400: var(--fg-secondary); --gray-300: var(--fg-secondary);
+  --gray-100: var(--fg);
+  --pos: var(--gain); --neg: var(--loss);
+  --accent2: rgba(255, 255, 255, 0.7); --teal: var(--c2);
+  --brand: var(--accent); --brand-strong: var(--accent-active);
+}
+
+/* Square corners everywhere except genuinely round marks. */
+:global(body):has(.shell) *:not(:global(.rounded-full)):not([role="switch"]):not([role="switch"] *):not([role="radio"]):not(input[type="radio"]):not([data-slot="radio"] + span):not([data-slot="switch"] + span):not([data-slot*="avatar"]):not(svg *) {
+  border-radius: 0 !important;
+}
+/* No soft shadows or gradient washes from utilities / legacy classes. */
+:global(body):has(.shell) :is(:global([class*="shadow-"]), :global(.panel), :global(.panel-hover), :global(.stat-tile)) {
+  box-shadow: none !important;
+}
+:global(body):has(.shell) :is(:global([class*="bg-gradient"]), :global([class*="bg-linear"]), :global([class*="bg-radial"]), :global(.aurora-bg)),
+:global(body):has(.shell) :is(:global(.networth-hero), :global(.aurora-bg))::before {
+  background-image: none !important;
+}
+:global(body):has(.shell) :global(.gradient-text) {
+  background-image: none !important;
+  color: var(--fg) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+:global(body):has(.shell) :is(:global(.btn-brand), :global(.btn-glow)) {
+  background: var(--accent) !important;
+  background-image: none !important;
+  color: var(--accent-on) !important;
+  box-shadow: 3px 3px 0 var(--accent-line) !important;
+}
+:global(body):has(.shell) :is(:global([class*="backdrop-blur"])) {
+  backdrop-filter: none !important;
+}
+
+/* Typography: serif page titles, tracked-caps table headers. */
+.shell main h1,
+.shell main :global(.page-title) {
+  font-family: var(--pop-serif);
+  font-weight: 500;
+  color: var(--pop-t9);
+  letter-spacing: -0.01em;
+}
+.shell main th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+}
+
+/* Portaled surfaces: flat, hairline, near-black. */
+:global(body):has(.shell) :is([role="menu"], [role="listbox"], :global([data-radix-popper-content-wrapper]) > *) {
+  background-color: #141414;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+:global(body):has(.shell) :is([role="menuitem"], [role="option"])[data-highlighted] {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.9);
+}
+:global(body):has(.shell) :is([role="dialog"], [role="alertdialog"]) {
+  background-color: #121212;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+/* ── CRED follow-up: raised primary button + serif headline figures (2026-12-11) ── */
+:global(body):has(.shell) :global([data-slot="button"][data-variant="default"]):not(:disabled):not([aria-disabled="true"]){
+  box-shadow:3px 3px 0 #8a9a1f;transition:transform .08s ease,box-shadow .08s ease}
+:global(body):has(.shell) :global([data-slot="button"][data-variant="default"]):not(:disabled):active{
+  transform:translate(3px,3px);box-shadow:0 0 0 #8a9a1f}
+:global(body):has(.shell) :global([class$="__hero"]),
+:global(body):has(.shell) :global([class*="__hero "]),
+:global(body):has(.shell) :global([class*="__heroValue"]),
+:global(body):has(.shell) :global([class*="__kpiValue"]),
+:global(body):has(.shell) :global([class*="__mastFigureValue"]){
+  font-family:var(--font-pop-display),Georgia,serif;font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.01em}
+@media (prefers-reduced-motion:reduce){
+  :global(body):has(.shell) :global([data-slot="button"][data-variant="default"]){transition:none}}
+
+/* ── CRED follow-up: banners (2026-12-11) ── flat panel, hairline, 2px tone bar, caps title */
+:global(body):has(.shell) :global(section[data-tone][class*="__banner"]){
+  background:#141414;border:1px solid rgba(255,255,255,.08);border-left:2px solid rgba(255,255,255,.7);
+  border-radius:0;box-shadow:none;color:rgba(255,255,255,.7)}
+:global(body):has(.shell) :global(section[data-tone="warning"][class*="__banner"]){border-left-color:#F0B429}
+:global(body):has(.shell) :global(section[data-tone="error"][class*="__banner"]){border-left-color:#EE4D37}
+:global(body):has(.shell) :global(section[data-tone="success"][class*="__banner"]){border-left-color:#06C270}
+:global(body):has(.shell) :global(section[data-tone][class*="__banner"] > div > strong:first-child){
+  display:block;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.9)}
+:global(body):has(.shell) :global(section[data-tone="info"][class*="__banner"] svg){color:rgba(255,255,255,.7)}
+
+/* ── CRED follow-up: scrollbars (2026-12-11) ── thin, square, no arrows */
+:global(body):has(.shell),
+:global(body):has(.shell) :global(*){scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar{width:6px;height:6px}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar-track{background:transparent}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:0;border:0}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.32)}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar-button{display:none;width:0;height:0}
+:global(body):has(.shell) :global(*)::-webkit-scrollbar-corner{background:transparent}
+
+/* ── CRED follow-up: checkboxes (2026-12-11) ── square, hairline, lime when checked. */
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]){appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;border:1px solid rgba(255,255,255,.32);border-radius:0!important;background:transparent;display:inline-grid;place-content:center;cursor:pointer;flex:none;transition:border-color .12s,background .12s}
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]):hover{border-color:rgba(255,255,255,.6)}
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"])::after{content:"";width:9px;height:5px;border-left:2px solid #0d0d0d;border-bottom:2px solid #0d0d0d;transform:translateY(-1px) rotate(-45deg);opacity:0}
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]):checked,:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]):indeterminate{background:#E5FE40;border-color:#E5FE40}
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]):checked::after{opacity:1}
+:global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]):indeterminate::after{opacity:1;width:8px;height:0;border-left:0;transform:none}
+:global(.shell) input[type="checkbox"]:focus-visible{outline:2px solid #E5FE40;outline-offset:2px}
+:global(.shell) input[type="checkbox"]:disabled{opacity:.4;cursor:not-allowed}
+:global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled) + span{border-radius:0!important;border:1px solid rgba(255,255,255,.32)!important;background:transparent!important;box-shadow:none!important}
+:global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled):checked + span,:global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled)[data-indeterminate] + span{background:#E5FE40!important;border-color:#E5FE40!important;color:#0d0d0d!important}

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { ProviderPicker } from "@/ui/provider-picker";
@@ -47,7 +48,7 @@ export default function AddDepositForm() {
       </Field>
 
       <Field name="openedOn" label="Opened on" required error={errors.openedOn?.[0]}>
-        {(props) => <Input {...props} name="openedOn" type="date" required />}
+        {(props) => <DatePicker {...props} name="openedOn" required />}
       </Field>
 
       <Field name="rate" label="Rate (% p.a.)" hint="FD and RD. PPF and EPF rates are set per year." error={errors.rate?.[0]}>
@@ -92,7 +93,7 @@ export default function AddDepositForm() {
       </Field>
 
       <Field name="maturesOn" label="Matures on" hint="Fixed deposits." error={errors.maturesOn?.[0]}>
-        {(props) => <Input {...props} name="maturesOn" type="date" />}
+        {(props) => <DatePicker {...props} name="maturesOn" />}
       </Field>
 
       <Field name="instalment" label="Monthly instalment" hint="Recurring deposits." error={errors.instalment?.[0]}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { ProviderMark } from "@/ui/provider-picker";
@@ -125,7 +126,7 @@ export default function LoanPaymentForms({
         </Field>
 
         <Field name="paidOn" label="Paid on" hint="Defaults to the scheduled date.">
-          {(props) => <Input {...props} name="paidOn" type="date" />}
+          {(props) => <DatePicker {...props} name="paidOn" />}
         </Field>
 
         <div className="flex items-end">
@@ -159,7 +160,7 @@ export default function LoanPaymentForms({
 
         <Field name="paidOn" label="Paid on" required>
           {(props) => (
-            <Input {...props} name="paidOn" type="date" defaultValue={defaultDate} required />
+            <DatePicker {...props} name="paidOn" defaultValue={defaultDate} required />
           )}
         </Field>
 

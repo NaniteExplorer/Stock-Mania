@@ -1,25 +1,25 @@
 .chart{display:block;width:100%;height:auto;max-height:320px;overflow:visible}
 .chart line,.chart path,.chart circle{vector-effect:non-scaling-stroke}
-.line{fill:none;stroke:var(--c1);stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round}
-.dot{fill:var(--c1)}
-.grid{stroke:var(--border);stroke-width:1;stroke-opacity:.6}
-.zero{stroke:var(--fg-muted);stroke-width:1}
-.axis{font-size:10px;fill:var(--fg-muted);font-variant-numeric:tabular-nums}
-.milestone{stroke:var(--fg-muted);stroke-width:1;stroke-dasharray:4 3}
+.line{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linejoin:miter;stroke-linecap:square}
+.dot{fill:var(--accent)}
+.grid{stroke:var(--grid,rgba(255,255,255,.06));stroke-width:1}
+.zero{stroke:var(--border-strong);stroke-width:1}
+.axis{font-size:10px;fill:rgba(255,255,255,.45);font-variant-numeric:tabular-nums}
+.milestone{stroke:rgba(255,255,255,.3);stroke-width:1;stroke-dasharray:4 3}
 .milestoneQuiet{stroke:var(--border);stroke-width:1;stroke-dasharray:2 3}
-.milestoneLabel{font-size:10px;fill:var(--fg-secondary)}
+.milestoneLabel{font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;fill:rgba(255,255,255,.5)}
 .breakRule{stroke:var(--border);stroke-width:1;stroke-dasharray:3 3}
-.breakLabel{font-size:9px;fill:var(--fg-muted)}
-.segmentLabel{font-size:10px;fill:var(--fg-muted)}
+.breakLabel{font-size:9px;letter-spacing:.12em;text-transform:uppercase;fill:rgba(255,255,255,.45)}
+.segmentLabel{font-size:9px;letter-spacing:.12em;text-transform:uppercase;fill:rgba(255,255,255,.45)}
 .stop{outline:none;cursor:default}
 .hit{fill:transparent}
-.ring{fill:var(--bg-surface);stroke:var(--c1);stroke-width:2;visibility:hidden}
+.ring{fill:var(--bg-surface);stroke:var(--accent);stroke-width:1.5;visibility:hidden}
 .gapRing{fill:none;stroke:var(--fg-muted);stroke-width:1;stroke-dasharray:2 2;visibility:hidden}
-.tip{font-size:10px;fill:var(--fg);visibility:hidden}
+.tip{font-size:10px;fill:rgba(255,255,255,.9);font-variant-numeric:tabular-nums;visibility:hidden}
 .stop:hover .ring,.stop:focus-visible .ring,.stop:hover .gapRing,.stop:focus-visible .gapRing,.stop:hover .tip,.stop:focus-visible .tip{visibility:visible}
-.stop:focus-visible .hit{stroke:var(--accent);stroke-width:2}
-.headline{margin:0;font-size:var(--fs-sec);color:var(--fg)}
-.headlineFigure{font-variant-numeric:tabular-nums;font-weight:600}
+.stop:focus-visible .hit{stroke:var(--accent);stroke-width:1.5}
+.headline{margin:0;font-size:var(--fs-sec);color:var(--fg-muted);letter-spacing:.02em}
+.headlineFigure{font-family:var(--font-pop-display),Georgia,serif;font-size:28px;line-height:1.1;font-weight:400;letter-spacing:-.01em;color:var(--fg);font-variant-numeric:lining-nums tabular-nums}
 .note{margin:0;font-size:var(--fs-sec);color:var(--fg-secondary)}
 .toggle{display:inline-flex;height:var(--h-sm);padding:2px;border:1px solid var(--border);border-radius:var(--r-2);background:var(--bg-sunken)}
 .toggleItem{display:inline-flex;align-items:center;padding:0 10px;border-radius:var(--r-2);color:var(--fg-muted);font-size:var(--fs-sec);font-weight:500;text-decoration:none;white-space:nowrap}

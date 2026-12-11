@@ -26,15 +26,15 @@ export default function MaturityLadder({
         return (
           <div key={`${rung.label}-${rung.maturesOn}`}>
             <div className="mb-1 flex items-baseline justify-between gap-3 text-xs">
-              <span className="truncate text-(--fg-secondary)">{rung.label}</span>
+              <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-secondary)">{rung.label}</span>
               <span className="tabular-nums shrink-0 text-(--fg-muted)">
                 {rung.maturesOn} · ₹{rung.value}
               </span>
             </div>
             {/* SVG geometry attributes size the bar, so no inline style is needed (F.7). */}
-            <svg className="h-2 w-full" aria-hidden>
-              <rect x="0" y="0" width="100%" height="100%" rx="4" className="fill-(--border)" />
-              <rect x="0" y="0" width={`${position}%`} height="100%" rx="4" className="fill-(--accent)/70" />
+            <svg className="h-1 w-full" aria-hidden>
+              <rect x="0" y="0" width="100%" height="100%" className="fill-(--border)" />
+              <rect x="0" y="0" width={`${position}%`} height="100%" className="fill-(--fg-secondary)" />
             </svg>
           </div>
         );

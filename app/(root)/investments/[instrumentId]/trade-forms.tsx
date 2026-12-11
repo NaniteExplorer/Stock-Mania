@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import {
   applySplitAction,
@@ -81,7 +82,7 @@ export default function TradeForms({
 
         <Field name="buyDate" label="Traded on" required>
           {(props) => (
-            <Input {...props} name="tradedOn" type="date" defaultValue={defaultDate} required />
+            <DatePicker {...props} name="tradedOn" defaultValue={defaultDate} required />
           )}
         </Field>
 
@@ -115,7 +116,7 @@ export default function TradeForms({
 
         <Field name="sellDate" label="Traded on" required>
           {(props) => (
-            <Input {...props} name="tradedOn" type="date" defaultValue={defaultDate} required />
+            <DatePicker {...props} name="tradedOn" defaultValue={defaultDate} required />
           )}
         </Field>
 
@@ -169,7 +170,7 @@ export default function TradeForms({
         </Field>
 
         <Field name="exDate" label="Ex-date" hint="The date it takes effect, not the announcement.">
-          {(props) => <Input {...props} name="exDate" type="date" defaultValue={defaultDate} />}
+          {(props) => <DatePicker {...props} name="exDate" defaultValue={defaultDate} />}
         </Field>
 
         <div className="flex items-end">

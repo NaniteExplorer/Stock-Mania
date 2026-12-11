@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ export default function AddStreamForm() {
     <Field name="cadence" label="How often" required error={errors.cadence?.[0]}>{(p) => <NativeSelect {...p} name="cadence" defaultValue="MONTHLY">
       <option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option><option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annually</option>
     </NativeSelect>}</Field>
-    <Field name="anchor" label="First due date" required hint="Every later date is counted from this one." error={errors.anchor?.[0]}>{(p) => <Input {...p} name="anchor" type="date" required />}</Field>
+    <Field name="anchor" label="First due date" required hint="Every later date is counted from this one." error={errors.anchor?.[0]}>{(p) => <DatePicker {...p} name="anchor" required />}</Field>
     <Field name="expected" label="Expected amount" hint="Blank means not known — shown as an em-dash, never zero." error={errors.expected?.[0]}>{(p) => <Input {...p} name="expected" inputMode="decimal" />}</Field>
     <Field name="grace" label="Grace days" required hint="Days after the due date before it counts as missing." error={errors.grace?.[0]}>{(p) => <Input {...p} name="grace" inputMode="numeric" defaultValue="5" required />}</Field>
     <div className={styles.formActions}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -44,7 +45,7 @@ export default function AssumptionsForm({ fields, currentAge, npsVerifiedOn }: A
         </Field>
       ))}
       <Field name="npsVerifiedOn" label="NPS shares verified on" hint="The day you checked both shares against the current PFRDA text. An edit is not a verification." error={errors.npsVerifiedOn?.[0]}>
-        {(p) => <Input {...p} name="npsVerifiedOn" type="date" defaultValue={npsVerifiedOn} />}
+        {(p) => <DatePicker {...p} name="npsVerifiedOn" defaultValue={npsVerifiedOn} />}
       </Field>
       <div className="flex items-center gap-3 md:col-span-2">
         <Button type="submit" loading={pending} disabled={pending}>Save assumptions</Button>

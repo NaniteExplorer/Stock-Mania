@@ -117,8 +117,8 @@ function GramBar({
         <span className="text-(--fg-secondary)">{label}</span>
         <span className="tnum text-(--fg)">{value.toDecimalString()}g</span>
       </div>
-      <svg aria-hidden className="block h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none" viewBox="0 0 100 2">
-        <rect width="100" height="2" fill="var(--bg-hover)" />
+      <svg aria-hidden className="block h-1 w-full" preserveAspectRatio="none" viewBox="0 0 100 2">
+        <rect width="100" height="2" fill="var(--border)" />
         <rect width={width} height="2" fill={tone === "green" ? "var(--gain)" : "var(--warn)"} />
       </svg>
     </div>

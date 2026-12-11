@@ -68,7 +68,7 @@ export default function BudgetForm({
       </Field>
 
       <label className="flex items-center gap-2 text-sm text-(--fg-secondary) md:col-span-2">
-        <input type="checkbox" name="carryover" className="h-4 w-4 rounded border-(--border) bg-(--bg-surface)" />
+        <input type="checkbox" name="carryover" className="h-4 w-4" />
         Carry the leftover — and any overspend — into next month
       </label>
 

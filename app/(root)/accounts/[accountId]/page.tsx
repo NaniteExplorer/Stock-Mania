@@ -1,3 +1,4 @@
+import { DatePicker } from "@/ui/date-picker";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -173,10 +174,9 @@ export default async function Page({
       <form method="get" className="flex flex-wrap items-end gap-3">
         <Field name="balanceAsOf" label="Balance as at">
           {(props) => (
-            <Input
+            <DatePicker
               {...props}
               name="asOf"
-              type="date"
               defaultValue={asOf.toISO()}
               max={today.toISO()}
             />

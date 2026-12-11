@@ -1,3 +1,4 @@
+import { DatePicker } from "@/ui/date-picker";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -176,8 +177,7 @@ export default async function Page({
         {(["from", "to"] as const).map((key) => (
           <Label key={key} className="flex-col items-start text-xs text-(--fg-secondary)">
             {key === "from" ? "From" : "To"}
-            <Input
-              type="date"
+            <DatePicker
               name={key}
               defaultValue={filter[key] ?? ""}
               aria-invalid={errors[key] ? true : undefined}

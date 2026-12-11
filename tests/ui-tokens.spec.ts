@@ -71,11 +71,12 @@ check("charts.tsx never mentions yAxisId", charts.includes("yAxisId"), false);
 
 section("marks follow the house spec");
 
-check("lines are 2px", charts.includes("strokeWidth={2}"), true);
-check("bars are capped, not slot-filling", charts.includes("maxBarSize={24}"), true);
-check("bars have a 4px rounded data-end", charts.includes("radius={stacked ? 0 : [4, 4, 0, 0]}"), true);
+// CRED charts pass (2026-12-11): 1.5px lines, thin square bars, no area wash.
+check("lines are 1.5px", charts.includes("CHART_LINE_WIDTH = 1.5") && charts.includes("strokeWidth={CHART_LINE_WIDTH}"), true);
+check("bars are capped, not slot-filling", charts.includes("maxBarSize={16}"), true);
+check("bars are square-ended", charts.includes("radius={0}"), true);
 check("grid is horizontal only", charts.includes("vertical={false}"), true);
-check("area fill is a 10% wash", charts.includes("fillOpacity={0.1}"), true);
+check("no area wash", charts.includes("fillOpacity") || charts.includes("AreaChart"), false);
 check("reduced motion is honoured", charts.includes("prefers-reduced-motion"), true);
 
 section("the token layer holds the only raw hex");

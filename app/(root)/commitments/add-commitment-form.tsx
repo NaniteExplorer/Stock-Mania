@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Input } from "../../../components/ui/input";
 import { NativeSelect } from "../../../components/ui/native-select";
@@ -36,7 +37,7 @@ export default function AddCommitmentForm({ action }: { action: Action }) {
     <Field name="cadence" label="Cadence" error={errors.cadence?.[0]}>
       <NativeSelect {...aria("cadence")} defaultValue="MONTHLY">{Object.entries(CADENCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
     </Field>
-    <Field name="startsOn" label="First charge on" error={errors.startsOn?.[0]}><Input {...aria("startsOn")} type="date" required /></Field>
+    <Field name="startsOn" label="First charge on" error={errors.startsOn?.[0]}><DatePicker {...aria("startsOn")} required /></Field>
     <Field name="price" label="Price per charge (₹)" hint="Leave blank if not known; it shows as not entered, never ₹0." error={errors.price?.[0]}>
       <Input {...aria("price", true)} inputMode="decimal" placeholder="649.00" />
     </Field>
@@ -44,7 +45,7 @@ export default function AddCommitmentForm({ action }: { action: Action }) {
       <Input {...aria("cancelNoticeDays", true)} inputMode="numeric" />
     </Field>
     <Field name="endsOn" label="Last day it runs" hint="Only for a fixed term or one already cancelled." error={errors.endsOn?.[0]}>
-      <Input {...aria("endsOn", true)} type="date" />
+      <DatePicker {...aria("endsOn", true)} />
     </Field>
     <Checkbox name="autoRenews" label="Auto-renews" description="Charges again without you doing anything." defaultChecked />
     <div className={styles.footer}>

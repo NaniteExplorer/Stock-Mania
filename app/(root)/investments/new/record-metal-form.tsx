@@ -21,6 +21,7 @@
  * that means and what it costs.
  */
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Coins } from "lucide-react";
 import { PlatformSelect, type PlatformOption } from "../platform-select";
@@ -205,10 +206,9 @@ export default function RecordMetalForm({
         </Field>
         <Field name="tradedOn" label="Date" required error={errors.tradedOn?.[0]}>
           {(props) => (
-            <Input
+            <DatePicker
               {...props}
               name="tradedOn"
-              type="date"
               
              value={tradedOn}
               onChange={(event) => setTradedOn(event.target.value)}

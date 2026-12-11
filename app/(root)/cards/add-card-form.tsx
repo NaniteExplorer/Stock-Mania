@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { ProviderPicker } from "@/ui/provider-picker";
@@ -130,7 +131,7 @@ export default function AddCardForm() {
       </Field>
 
       <Field name="openingBalanceOn" label="As on" error={errors.openingBalanceOn?.[0]}>
-        {(props) => <Input {...props} name="openingBalanceOn" type="date" />}
+        {(props) => <DatePicker {...props} name="openingBalanceOn" />}
       </Field>
 
       <div className="md:col-span-3 flex flex-wrap items-center gap-3">

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { recordMetalHoldingAction, type InvestingActionState } from "../actions";
 import { Input } from "../../../../components/ui/input";
@@ -125,10 +126,9 @@ export default function MetalHoldingForm({
       </Field>
       <Field name="recordedOn" label="As of" required error={errors.recordedOn?.[0]}>
         {(props) => (
-          <Input
+          <DatePicker
             {...props}
             name="recordedOn"
-            type="date"
             
            defaultValue={defaultDate}
            required

@@ -36,7 +36,7 @@ export default function UtilisationGauge({
           cy="50"
           r="42"
           fill="none"
-          strokeWidth="8"
+          strokeWidth="6"
           className="stroke-(--border)"
         />
         <circle
@@ -44,15 +44,15 @@ export default function UtilisationGauge({
           cy="50"
           r="42"
           fill="none"
-          strokeWidth="8"
-          strokeLinecap="round"
+          strokeWidth="6"
+          strokeLinecap="butt"
           strokeDasharray={`${filled} ${circumference}`}
           className={cn("stroke-current", tone)}
         />
       </svg>
       <div>
-        <p className="text-xs text-(--fg-muted)">Utilisation</p>
-        <p className={cn("tabular-nums text-xl font-semibold", tone)}>{percentText}%</p>
+        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-(--fg-muted)">Utilisation</p>
+        <p className={cn("font-(family-name:--font-pop-display) tabular-nums text-2xl leading-tight", tone)}>{percentText}%</p>
         {percentValue > 100 && <p className="text-xs text-(--loss)">Over the limit</p>}
       </div>
     </div>

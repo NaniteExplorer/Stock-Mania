@@ -33,7 +33,17 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { CHART_SERIES, Chart, useChartAnimation, type SeriesMeta } from "@/ui/charts";
+import {
+  CHART_AXIS_TEXT,
+  CHART_GRID,
+  CHART_LINE_WIDTH,
+  CHART_SERIES,
+  CHART_SURFACE,
+  Chart,
+  chartStyles,
+  useChartAnimation,
+  type SeriesMeta,
+} from "@/ui/charts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 
 export interface ComparisonSeries {
@@ -52,9 +62,9 @@ export interface ComparisonPoint {
   [seriesId: string]: string | number | undefined;
 }
 
-const GRID = "var(--border)";
-const AXIS_TEXT = "var(--gray-500)";
-const SURFACE = "var(--card)";
+const GRID = CHART_GRID;
+const AXIS_TEXT = CHART_AXIS_TEXT;
+const SURFACE = CHART_SURFACE;
 
 const formatIndex = (value: number): string => (value / 100).toFixed(0);
 
@@ -69,14 +79,14 @@ function IndexTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl border border-(--border) bg-(--bg-surface) px-3 py-2 shadow-lg">
-      {label !== undefined && <p className="mb-1 text-xs font-medium text-(--fg-secondary)">{String(label)}</p>}
-      <ul className="space-y-0.5">
+    <div className={chartStyles.tooltip}>
+      {label !== undefined && <p className={chartStyles.tooltipLabel}>{String(label)}</p>}
+      <ul className={chartStyles.tooltipList}>
         {payload.map((item) => (
-          <li key={String(item.dataKey)} className="flex items-center gap-2 text-xs">
-            <svg aria-hidden className="h-2 w-2 shrink-0" viewBox="0 0 2 2"><circle cx="1" cy="1" r="1" fill={item.color} /></svg>
-            <span className="text-(--fg-secondary)">{item.name}</span>
-            <span className="tnum ml-auto text-(--fg)">
+          <li key={String(item.dataKey)} className={chartStyles.tooltipRow}>
+            <svg aria-hidden className="h-2 w-2 shrink-0" viewBox="0 0 2 2"><rect width="2" height="2" fill={item.color} /></svg>
+            <span className={chartStyles.tooltipName}>{item.name}</span>
+            <span className={chartStyles.tooltipValue}>
               {typeof item.value === "number" ? (item.value / 100).toFixed(2) : "—"}
             </span>
           </li>
@@ -103,11 +113,11 @@ export default function ComparisonChart({
 
   const empty =
     series.length === 0 ? (
-      <p className="rounded-lg border border-(--border)/70 p-4 text-sm text-(--fg-muted)">
+      <p className={chartStyles.empty}>
         Choose at least one holding to compare. A benchmark on its own has nothing to be a benchmark for.
       </p>
     ) : data.length === 0 ? (
-      <p className="rounded-lg border border-(--border)/70 p-4 text-sm text-(--fg-muted)">
+      <p className={chartStyles.empty}>
         None of the chosen series has stored daily bars in a shared window, so there is no common start date to rebase
         from. Back-fill their histories and try again — a chart drawn from one series and a guess is worse than none.
       </p>
@@ -116,7 +126,7 @@ export default function ComparisonChart({
   return (
     <div>
       {partial.length > 0 && (
-        <p role="status" className="mb-3 rounded-lg border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
+        <p role="status" className="mb-3 border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
           Partial coverage: {partial.join(" ")} Those lines begin where their data does, not at the base date, so their
           first visible point is not 100.
         </p>
@@ -159,18 +169,17 @@ export default function ComparisonChart({
       >
         <LineChart data={data as ComparisonPoint[]} margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
           <CartesianGrid stroke={GRID} strokeWidth={1} vertical={false} />
-          <XAxis dataKey="x" stroke={GRID} strokeWidth={1} tickLine={false} tick={{ fill: AXIS_TEXT, fontSize: 11 }} />
+          <XAxis dataKey="x" axisLine={false} tickLine={false} tick={{ fill: AXIS_TEXT, fontSize: 10 }} />
           <YAxis
-            stroke={GRID}
-            strokeWidth={1}
+            axisLine={false}
             tickLine={false}
-            tick={{ fill: AXIS_TEXT, fontSize: 11 }}
+            tick={{ fill: AXIS_TEXT, fontSize: 10 }}
             tickFormatter={formatIndex}
             width={52}
           />
           {/* The base line. Above it the series has gained since the start date. */}
-          <ReferenceLine y={10000} stroke={GRID} strokeDasharray="4 4" />
-          <Tooltip content={<IndexTooltip />} cursor={{ stroke: GRID }} />
+          <ReferenceLine y={10000} stroke="var(--border-strong)" strokeDasharray="4 4" />
+          <Tooltip content={<IndexTooltip />} cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }} />
           {series.map((one, index) => (
             <Line
               key={one.id}
@@ -180,11 +189,12 @@ export default function ComparisonChart({
               stroke={CHART_SERIES[index % CHART_SERIES.length]}
               /* The benchmark is deliberately thinner and dashed: it is the
                  reference, not a holding, and colour alone would not say so. */
-              strokeWidth={one.benchmark ? 1.5 : 2}
+              strokeWidth={one.benchmark ? 1 : CHART_LINE_WIDTH}
               strokeDasharray={one.benchmark ? "5 4" : undefined}
-              strokeLinecap="round"
+              strokeLinecap="square"
+              strokeLinejoin="miter"
               dot={false}
-              activeDot={{ r: 4, strokeWidth: 2, stroke: SURFACE }}
+              activeDot={{ r: 3, strokeWidth: 2, stroke: SURFACE }}
               isAnimationActive={animate}
               connectNulls={false}
             />
@@ -192,13 +202,13 @@ export default function ComparisonChart({
         </LineChart>
       </Chart>
 
-      <ul className="mt-3 space-y-1 text-xs text-(--fg-muted)">
+      <ul className="mt-3 space-y-1 text-xs tabular-nums text-(--fg-muted)">
         {series.map((one, index) => (
           <li key={one.id} className="flex flex-wrap items-center gap-2">
             <svg aria-hidden className="h-2.5 w-2.5 shrink-0" viewBox="0 0 2 2">
-              <circle cx="1" cy="1" r="1" fill={CHART_SERIES[index % CHART_SERIES.length]} />
+              <rect width="2" height="2" fill={CHART_SERIES[index % CHART_SERIES.length]} />
             </svg>
-            <span className="text-(--fg-secondary)">{one.label}</span>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-secondary)">{one.label}</span>
             <span>{one.benchmark ? "benchmark" : "holding"}</span>
             <span>· {one.points} daily bars</span>
             {one.firstPoint && <span>· from {one.firstPoint}</span>}

@@ -70,8 +70,8 @@ if (view.kind === "ready") {
   checkTrue("summary names the middle half", view.summary.startsWith("Real corpus at 60: middle half of scenarios between"));
   const markup = render(h(ProjectionScreen, { view }));
   checkTrue("svg drawn", markup.includes("<svg"));
-  checkTrue("outer band filled by fading gradient", markup.includes('fill="url(#projection-outer-fade)"'));
-  checkTrue("gradient fades to transparent at the edge", markup.includes('offset="0" stop-color="var(--c1)" stop-opacity="0"') || markup.includes('stop-opacity="0"'));
+  // CRED charts pass (2026-12-11): the outer band is a flat fill, never a gradient.
+  checkTrue("outer band is flat (no gradient)", !markup.includes("linearGradient") && !markup.includes("url(#"));
   checkTrue("headline rendered", strip(markup).includes(view.headline));
   checkTrue("caveat rendered", strip(markup).includes(SCENARIO_CAVEAT));
   checkTrue("band labels", ["half of scenarios", "8 in 10", "9 in 10 — and beyond"].every((t) => markup.includes(t)));

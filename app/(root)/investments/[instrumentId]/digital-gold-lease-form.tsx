@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { openLeaseAction, type LeasingActionState } from "../leasing-actions";
 import { Input } from "../../../../components/ui/input";
@@ -31,7 +32,7 @@ export default function DigitalGoldLeaseForm({ instrumentId, platform, available
         {(props) => <Input {...props} name="quantity" className="tnum" inputMode="decimal" min="0.00000001" max={availableGrams} step="0.00000001" placeholder={availableGrams} required />}
       </Field>
       <Field name="startOn" label="Lease starts" required error={state?.fieldErrors?.startOn?.[0]}>
-        {(props) => <Input {...props} name="startOn" type="date" value={startOn} onChange={(event) => setStartOn(event.target.value)} required />}
+        {(props) => <DatePicker {...props} name="startOn" value={startOn} onChange={(event) => setStartOn(event.target.value)} required />}
       </Field>
       <Field name="tenureDays" label="Tenure (days)" required hint={closesOn ? `Matures on ${closesOn}.` : "Enter a positive number of days."}>
         {(props) => <Input {...props} name="tenureDays" className="tnum" inputMode="numeric" min="1" step="1" value={tenureDays} onChange={(event) => setTenureDays(event.target.value)} required />}

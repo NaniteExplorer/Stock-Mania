@@ -2,8 +2,6 @@
 
 import * as React from "react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -22,6 +20,7 @@ import { Money, Currency } from "@/core/money";
 import { cn } from "@/lib/utils";
 import { MoneyText } from "./primitives";
 import { formatMoneyCompact } from "./format";
+import styles from "./charts.module.css";
 
 /**
  * The chart kit.
@@ -60,9 +59,17 @@ export const CHART_SERIES = [
 /** Only the first three slots clear the all-pairs separation check. */
 export const SCATTER_SAFE_SERIES = 3;
 
-const GRID = "var(--border)";
-const AXIS_TEXT = "var(--gray-500)";
-const SURFACE = "var(--card)";
+/** CRED chart language: hairline horizontal grid, white-.45 axis text, flat surface. */
+export const CHART_GRID = "var(--grid, rgba(255, 255, 255, 0.06))";
+export const CHART_AXIS_TEXT = "rgba(255, 255, 255, 0.45)";
+export const CHART_SURFACE = "var(--bg-surface)";
+/** Line weight for every series line; drawn with non-scaling strokes. */
+export const CHART_LINE_WIDTH = 1.5;
+export { styles as chartStyles };
+const GRID = CHART_GRID;
+const AXIS_TEXT = CHART_AXIS_TEXT;
+const SURFACE = CHART_SURFACE;
+const CURSOR = { stroke: "var(--border-strong)", strokeWidth: 1 };
 
 export interface SeriesMeta {
   /** Key into each datum. */
@@ -145,17 +152,17 @@ export function Chart({
 
   return (
     <ChartContext.Provider value={{ animate: !reduced }}>
-      <figure className={cn("panel p-5", className)}>
-        <figcaption className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <figure className={cn(styles.figure, className)}>
+        <figcaption className={styles.caption}>
           <div className="min-w-0">
-            <h3 className="text-base font-semibold text-gray-100">{title}</h3>
-            {subtitle && <p className="mt-1 text-sm text-gray-500">{subtitle}</p>}
+            <h3 className={styles.title}>{title}</h3>
+            {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
           </div>
           {tableView && !empty && (
             <button
               type="button"
               onClick={() => setShowTable((v) => !v)}
-              className="focus-brand rounded-lg border border-gray-600 px-2.5 py-1 text-xs font-medium text-gray-400 transition-colors hover:text-gray-100"
+              className={styles.toggle}
               aria-pressed={showTable}
             >
               {showTable ? "View chart" : "View as table"}
@@ -165,12 +172,12 @@ export function Chart({
 
         {/* A legend is the dependable identity channel: never colour alone. */}
         {series.length > 1 && !empty && (
-          <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5">
+          <ul className={styles.legend}>
             {series.map((item, index) => (
-              <li key={item.id} className="flex items-center gap-1.5 text-xs text-gray-400">
+              <li key={item.id} className={styles.legendItem}>
                 <span
                   aria-hidden
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  className={styles.swatch}
                   style={{ background: CHART_SERIES[index % CHART_SERIES.length] }}
                 />
                 {item.label}
@@ -183,8 +190,9 @@ export function Chart({
           empty
         ) : loading ? (
           <div
-            className="animate-pulse rounded-xl bg-gray-700/40"
+            className={styles.loading}
             style={{ height }}
+            role="status"
             aria-label="Loading chart"
           />
         ) : showTable && tableView ? (
@@ -204,10 +212,10 @@ export function Chart({
 /* ═══ Shared axis / tooltip pieces ═══════════════════════════════════════ */
 
 const axisProps = {
-  stroke: GRID,
-  strokeWidth: 1,
-  tick: { fill: AXIS_TEXT, fontSize: 11 },
+  /* No axis rule and no tick marks: the hairline grid is the only structure. */
+  axisLine: false,
   tickLine: false,
+  tick: { fill: AXIS_TEXT, fontSize: 10 },
 } as const;
 
 /**
@@ -246,21 +254,21 @@ function MoneyTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl border border-gray-600 bg-gray-800 px-3 py-2 shadow-lg">
+    <div className={styles.tooltip}>
       {label !== undefined && (
-        <p className="mb-1 text-xs font-medium text-gray-400">{String(label)}</p>
+        <p className={styles.tooltipLabel}>{String(label)}</p>
       )}
-      <ul className="space-y-0.5">
+      <ul className={styles.tooltipList}>
         {payload.map((item) => (
-          <li key={String(item.dataKey)} className="flex items-center gap-2 text-xs">
+          <li key={String(item.dataKey)} className={styles.tooltipRow}>
             <span
               aria-hidden
-              className="h-2 w-2 shrink-0 rounded-full"
+              className={styles.swatch}
               style={{ background: item.color }}
             />
-            <span className="text-gray-400">{item.name}</span>
+            <span className={styles.tooltipName}>{item.name}</span>
             <MoneyText
-              className="ml-auto"
+              className={styles.tooltipValue}
               tone="neutral"
               value={typeof item.value === "number" ? toMoney(item.value, currency) : null}
             />
@@ -284,46 +292,20 @@ export function LineSeries({
   data,
   series,
   currency = "INR",
-  area = false,
 }: {
   data: readonly SeriesPoint[];
   series: readonly SeriesMeta[];
   currency?: string;
-  /** A single-series line may carry a 10% wash beneath it. Never for several. */
+  /** Retired (CRED: flat, no area wash). Accepted for compatibility; draws the plain line. */
   area?: boolean;
 }) {
   const animate = useChartAnimation();
-  const single = series.length === 1;
-
-  if (area && single) {
-    return (
-      <AreaChart data={data as SeriesPoint[]} margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
-        <CartesianGrid stroke={GRID} strokeWidth={1} vertical={false} />
-        <XAxis dataKey="x" {...axisProps} />
-        <YAxis {...axisProps} tickFormatter={(v: number) => moneyTick(v, currency)} width={64} />
-        <Tooltip content={<MoneyTooltip currency={currency} />} cursor={{ stroke: GRID }} />
-        <Area
-          type="monotone"
-          dataKey={series[0].id}
-          name={series[0].label}
-          stroke={CHART_SERIES[0]}
-          strokeWidth={2}
-          fill={CHART_SERIES[0]}
-          fillOpacity={0.1}
-          isAnimationActive={animate}
-          dot={false}
-          activeDot={{ r: 4, strokeWidth: 2, stroke: SURFACE }}
-        />
-      </AreaChart>
-    );
-  }
-
   return (
     <LineChart data={data as SeriesPoint[]} margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
       <CartesianGrid stroke={GRID} strokeWidth={1} vertical={false} />
       <XAxis dataKey="x" {...axisProps} />
       <YAxis {...axisProps} tickFormatter={(v: number) => moneyTick(v, currency)} width={64} />
-      <Tooltip content={<MoneyTooltip currency={currency} />} cursor={{ stroke: GRID }} />
+      <Tooltip content={<MoneyTooltip currency={currency} />} cursor={CURSOR} />
       {series.map((item, index) => (
         <Line
           key={item.id}
@@ -331,12 +313,12 @@ export function LineSeries({
           dataKey={item.id}
           name={item.label}
           stroke={CHART_SERIES[index % CHART_SERIES.length]}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          strokeWidth={CHART_LINE_WIDTH}
+          strokeLinecap="square"
+          strokeLinejoin="miter"
           dot={false}
-          /* 2px surface ring keeps the marker legible where lines cross. */
-          activeDot={{ r: 4, strokeWidth: 2, stroke: SURFACE }}
+          /* Square-ish focus marker: a small dot with a surface ring, no glow. */
+          activeDot={{ r: 3, strokeWidth: 2, stroke: SURFACE }}
           isAnimationActive={animate}
         />
       ))}
@@ -372,10 +354,10 @@ export function BarSeries({
           name={item.label}
           stackId={stacked ? "one" : undefined}
           fill={CHART_SERIES[index % CHART_SERIES.length]}
-          /* Cap the thickness — never fill the band; the leftover is air. */
-          maxBarSize={24}
-          /* 4px rounded data-end, square at the baseline. */
-          radius={stacked ? 0 : [4, 4, 0, 0]}
+          /* Thin and capped — never fill the band; the leftover is air. */
+          maxBarSize={16}
+          /* Square-ended (CRED): no rounded data-end. */
+          radius={0}
           isAnimationActive={animate}
         />
       ))}
@@ -413,7 +395,7 @@ export function DonutSeries({
         /* 2px of surface between adjacent segments, the same everywhere. */
         paddingAngle={1}
         stroke={SURFACE}
-        strokeWidth={2}
+        strokeWidth={1}
         isAnimationActive={animate}
       >
         {slices.map((slice, index) => (
@@ -422,7 +404,9 @@ export function DonutSeries({
       </Pie>
       <Legend
         verticalAlign="bottom"
-        formatter={(value: string) => <span className="text-xs text-gray-400">{value}</span>}
+        iconType="square"
+        iconSize={8}
+        formatter={(value: string) => <span className={styles.legendItem}>{value}</span>}
       />
     </PieChart>
   );

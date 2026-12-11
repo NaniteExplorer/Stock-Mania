@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import {
   correctTradeAction,
@@ -155,7 +156,7 @@ export default function TradeRowActions({
 
           <Field name={`date-${tradeId}`} label="Traded on">
             {(props) => (
-              <Input {...props} name="tradedOn" type="date" defaultValue={tradedOn} />
+              <DatePicker {...props} name="tradedOn" defaultValue={tradedOn} />
             )}
           </Field>
 

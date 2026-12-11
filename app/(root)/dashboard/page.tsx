@@ -132,14 +132,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             {statements.value.allocation.map((bucket) => (
               <div key={bucket.label}>
                 <div className="mb-1 flex items-baseline justify-between text-xs">
-                  <span className="text-(--fg-secondary)">{bucket.label}</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-secondary)">{bucket.label}</span>
                   <span className="tabular-nums text-(--fg-muted)">
                     <FigureText value={bucket.value} format="compact" /> · {bucket.weight.toFixed(1)}%
                   </span>
                 </div>
-                <svg aria-hidden className="block h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none" viewBox="0 0 100 2">
+                <svg aria-hidden className="block h-1 w-full" preserveAspectRatio="none" viewBox="0 0 100 2">
                   <rect width="100" height="2" fill="var(--border)" />
-                  <rect width={Math.min(100, bucket.weight.toApproximateNumber())} height="2" fill="var(--accent)" fillOpacity={0.7} />
+                  <rect width={Math.min(100, bucket.weight.toApproximateNumber())} height="2" fill="var(--fg-secondary)" />
                 </svg>
               </div>
             ))}

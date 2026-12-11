@@ -1,5 +1,6 @@
 "use client";
 
+import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Input } from "../../../components/ui/input";
 import { NativeSelect } from "../../../components/ui/native-select";
@@ -40,9 +41,9 @@ export default function AddPolicyForm({ action }: { action: Action }) {
       <option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option>
       <option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annually</option>
     </NativeSelect>)}
-    {field("startsOn", "Cover started", (p) => <Input {...p} name="startsOn" type="date" required />, "Premiums fall due from this date.")}
+    {field("startsOn", "Cover started", (p) => <DatePicker {...p} name="startsOn" required />, "Premiums fall due from this date.")}
     {field("cancelNoticeDays", "Notice to cancel (days)", (p) => <Input {...p} name="cancelNoticeDays" inputMode="numeric" />, "Optional. Blank means not known, not zero.")}
-    {field("endsOn", "Cover ends", (p) => <Input {...p} name="endsOn" type="date" />, "Optional. Leave blank while it renews.")}
+    {field("endsOn", "Cover ends", (p) => <DatePicker {...p} name="endsOn" />, "Optional. Leave blank while it renews.")}
     <div className={styles.footer}>
       <Button type="submit" loading={pending} disabled={pending}>Add policy</Button>
       {state && <p role="status" className={state.ok ? undefined : styles.error}>{state.message}</p>}
