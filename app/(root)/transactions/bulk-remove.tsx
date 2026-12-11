@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { ConfirmRemoval, type ConfirmRemovalState } from "@/components/ui/confirm-removal";
 import { filterFields, parseFilter, phraseMatches, removalPhrase, withExclusions } from "./bulk-scope";
 import { removeMatchingTransactionsAction, undoBulkRemovalAction, type BulkRemovalState } from "./actions";
@@ -155,30 +156,33 @@ export default function BulkRemove(props: BulkRemoveProps) {
       {banner && (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-(--border) px-4 py-3">
           <p className="text-xs text-(--fg)">{banner.message}. One undo restores them all.</p>
-          <button type="button" className="ghost-btn h-9 px-3 text-xs" disabled={undoing} onClick={() => undo(banner.requestId)}>
+          <Button type="button" variant="outline" size="sm" disabled={undoing} onClick={() => undo(banner.requestId)}>
             Undo
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="text-xs text-(--fg-secondary) hover:underline"
+            variant="link"
+            size="sm"
             onClick={() => {
               writeBanner(null);
                 }}
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
       <div className="mb-4 flex justify-end" role="group" aria-label="Bulk actions">
-        <button
+        <Button
           ref={triggerRef}
           type="button"
-          className="text-xs text-(--loss) hover:underline"
+          variant="link"
+          size="sm"
+          className="text-(--loss)"
           onClick={() => setOpen(true)}
         >
           Remove all matching…
-        </button>
+        </Button>
       </div>
 
       <ConfirmRemoval

@@ -7,7 +7,8 @@ import { InstitutionMark } from "@/ui/provider-picker";
 import { accrueChargesAction, payCardAction, type CardActionState } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dropdown } from "@/components/ui/dropdown";
 
 export interface PayFromOption {
   id: string;
@@ -54,22 +55,15 @@ export default function PayCardForm({
 
         <Field name="fromAccountId" label="Pay from" required>
           {(props) => (
-            <NativeSelect
+            <Dropdown
               {...props}
               name="fromAccountId"
               required
               defaultValue=""
-              onChange={(event) => setFromId(event.target.value)}
-            >
-              <option value="" disabled>
-                Choose an account
-              </option>
-              {accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.label}
-                </option>
-              ))}
-            </NativeSelect>
+              onValueChange={setFromId}
+              placeholder="Choose an account"
+              options={accounts.map((account) => ({ value: account.id, label: account.label }))}
+            />
           )}
         </Field>
 
@@ -129,14 +123,8 @@ export default function PayCardForm({
         </Field>
 
         <div className="space-y-2">
-          <label className="flex items-center gap-2 text-sm text-(--fg-secondary)">
-            <input type="checkbox" name="lateFee" className="h-4 w-4" />
-            Also charge the late fee
-          </label>
-          <label className="flex items-center gap-2 text-sm text-(--fg-secondary)">
-            <input type="checkbox" name="annualFee" className="h-4 w-4" />
-            Also charge the annual fee
-          </label>
+          <Checkbox name="lateFee" label="Also charge the late fee" />
+          <Checkbox name="annualFee" label="Also charge the annual fee" />
         </div>
 
         <div className="md:col-span-2 flex flex-wrap items-center gap-3">

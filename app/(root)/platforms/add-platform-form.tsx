@@ -6,7 +6,8 @@ import { ProviderPicker } from "@/ui/provider-picker";
 import { INSTITUTION_KINDS, institutionKindLabel } from "@/domain/institutions";
 import { addPlatformAction, type PlatformActionState } from "./actions";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Button } from "@/components/ui/button";
+import { Dropdown } from "@/components/ui/dropdown";
 
 /**
  * Register a platform.
@@ -40,13 +41,7 @@ export default function AddPlatformForm() {
         error={errors.kind?.[0]}
       >
         {(props) => (
-          <NativeSelect {...props} name="kind" defaultValue="BROKER">
-            {INSTITUTION_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {institutionKindLabel(kind)}
-              </option>
-            ))}
-          </NativeSelect>
+          <Dropdown {...props} name="kind" defaultValue="BROKER" options={INSTITUTION_KINDS.map((k) => ({ value: k, label: institutionKindLabel(k) }))} />
         )}
       </Field>
 
@@ -55,9 +50,9 @@ export default function AddPlatformForm() {
       </Field>
 
       <div className="md:col-span-3 flex items-center gap-3">
-        <button type="submit" className="primary-btn h-10 px-5 text-sm" disabled={pending}>
+        <Button type="submit" disabled={pending}>
           {pending ? "Adding…" : "Add platform"}
-        </button>
+        </Button>
         {state && (
           <p className={state.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
             {state.message}

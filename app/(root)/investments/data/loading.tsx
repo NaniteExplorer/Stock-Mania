@@ -1,9 +1,6 @@
-import { Banner } from "../../../../components/ui/banner";
+import { WorkspaceSkeleton } from "@/ui/states/Skeleton";
 
+/** Checking provider configuration, catalogue freshness and tracked instruments. */
 export default function LoadingLiveData() {
-  return (
-    <Banner role="status" aria-live="polite" title="Loading market-data readiness">
-      <p>Checking provider configuration, catalogue freshness and tracked instruments.</p>
-    </Banner>
-  );
+  return <WorkspaceSkeleton label="Loading market-data readiness" layout="list" />;
 }

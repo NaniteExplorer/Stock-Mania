@@ -2,7 +2,7 @@ import Link from "next/link";
 import UserDropdown from "@/components/UserDropdown";
 import { BrandMark } from "@/components/Logo";
 import { User } from "better-auth";
-import { Plus } from "lucide-react";
+import { Home, Plus } from "lucide-react";
 import styles from "@/ui/shell/shell.module.css";
 
 /**
@@ -23,11 +23,15 @@ const Header = ({ user }: { user: User }) => {
   return (
     <header className={styles.header}>
       {/* Mobile brand — the sidebar that normally carries it is hidden here. */}
-      <Link href="/dashboard" className={styles.headerBrand}>
+      <Link href="/" className={styles.headerBrand} aria-label="stockMania home">
         <BrandMark variant="pop" />
       </Link>
 
       <div className={styles.headerActions}>
+        <Link href="/" className={styles.homeLink} aria-label="Go to the home page">
+          <Home className="h-4 w-4" aria-hidden="true" />
+          <span className={styles.homeLinkText}>Home</span>
+        </Link>
         <Link href="/accounts" className={styles.quickAdd}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           Quick add

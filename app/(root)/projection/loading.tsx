@@ -1,5 +1,5 @@
 import { Page, Panel } from "@/components/ui/page-shell";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Bone as Skeleton } from "@/ui/states/Skeleton";
 
 /** The engine is slow: skeleton plus what it is doing (DESIGN §8.2). */
 export default function ProjectionLoading() {

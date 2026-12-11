@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Masthead, Page, Panel } from "@/components/ui/page-shell";
+import s from "@/ui/states/states.module.css";
 
 /**
  * SHELL-001: rendered inside the app shell (sidebar, header, mobile nav) when a
@@ -7,15 +7,13 @@ import { Masthead, Page, Panel } from "@/components/ui/page-shell";
  */
 export default function NotFound() {
   return (
-    <Page>
-      <Masthead title="Page not found" subtitle="This page does not exist, or the record it points to has been removed." />
-      <Panel title="Where to next">
-        <p>
-          <Link href="/dashboard" className="font-semibold text-brand-400 underline underline-offset-4">
-            Back to Net Worth
-          </Link>
-        </p>
-      </Panel>
-    </Page>
+    <section className={s.block}>
+      <span className={s.eyebrow}>Error 404</span>
+      <h1 className={s.title}>Page not found</h1>
+      <p className={s.body}>This page does not exist, or the record it points to has been removed.</p>
+      <div className={s.actions}>
+        <Link href="/dashboard" className={s.cta}>Back to Net Worth</Link>
+      </div>
+    </section>
   );
 }

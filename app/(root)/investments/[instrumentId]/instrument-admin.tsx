@@ -12,6 +12,7 @@ import type { InstrumentKind } from "@/domain/instruments";
 import { hintsFor } from "@/ui/instrument-hints";
 import { Input } from "../../../../components/ui/input";
 import { FormField as Field } from "./form-field";
+import { Button } from "@/components/ui/button";
 
 /**
  * Correct, close or remove a holding's registration.
@@ -135,9 +136,9 @@ export default function InstrumentAdmin({
         </div>
 
         <div className="md:col-span-3">
-          <button type="submit" className="primary-btn h-10 px-5 text-sm" disabled={updating}>
+          <Button type="submit" variant="default" disabled={updating}>
             {updating ? "Saving…" : "Save changes"}
-          </button>
+          </Button>
           {updateState && (
             <p
               className={updateState.ok ? "mt-3 text-sm text-(--gain)" : "mt-3 text-sm text-(--loss)"}
@@ -153,9 +154,9 @@ export default function InstrumentAdmin({
         <form action={close}>
           <input type="hidden" name="instrumentId" value={instrumentId} />
           {isClosed && <input type="hidden" name="reopen" value="on" />}
-          <button type="submit" className="ghost-btn h-9 px-4 text-xs" disabled={closing}>
+          <Button type="submit" variant="outline" size="sm" disabled={closing}>
             {closing ? "Saving…" : isClosed ? "Reopen holding" : "Close holding"}
-          </button>
+          </Button>
         </form>
         <p className="text-xs text-(--fg-muted)">
           Closing keeps every trade and hides it from the pickers. It is the right control for a
@@ -175,13 +176,13 @@ export default function InstrumentAdmin({
         <div className="flex flex-wrap items-center gap-3">
           <form action={remove}>
             <input type="hidden" name="instrumentId" value={instrumentId} />
-            <button
+            <Button
               type="submit"
-              className="ghost-btn h-9 px-4 text-xs text-(--loss)"
+              variant="outline" size="sm" className="text-(--loss)"
               disabled={removing}
             >
               {removing ? "Removing…" : "Remove holding"}
-            </button>
+            </Button>
           </form>
           <p className="text-xs text-(--fg-muted)">
             Only offered because nothing has been traded here — this is the registration typo case.

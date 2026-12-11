@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { useTableKeyboard } from "../../../components/ui/use-table-keyboard";
-import { Input } from "../../../components/ui/input";
+import { SearchInput } from "../../../components/ui/search-input";
+import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
 import { count } from "@/core/format";
 import BulkRemove, { useRemovalUndo, type BulkRemoveProps } from "./bulk-remove";
@@ -163,14 +164,13 @@ export default function RegisterTable({
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Input
+            <SearchInput
               ref={filterRef}
-              type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Filter this page — merchant, category or account"
               aria-label="Filter transactions"
-              className="w-full md:w-96"
+              wrapperClassName="w-full md:w-96"
             />
             <p className="text-xs text-(--fg-muted)">
               {count(filtered.length)} of {count(rows.length)} shown
@@ -188,9 +188,9 @@ export default function RegisterTable({
                   </React.Fragment>
                 ))}
               </dl>
-              <button type="button" className="mt-2 text-xs text-(--fg-secondary) hover:underline" onClick={() => { setHelp(false); gridRef.current?.focus(); }}>
+              <Button type="button" variant="link" size="sm" className="mt-2" onClick={() => { setHelp(false); gridRef.current?.focus(); }}>
                 Close
-              </button>
+              </Button>
             </section>
           )}
 

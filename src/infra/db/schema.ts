@@ -98,6 +98,11 @@ export const users = sqliteTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: integer("emailVerified", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
+  /**
+   * Access scope (access-scopes-rbac.md). Server-authoritative: better-auth marks
+   * it `input: false`; only scripts/grant-admin.mjs changes it.
+   */
+  role: text("role", { enum: ["user", "admin"] }).notNull().default("user"),
   createdAt: integer("createdAt", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),

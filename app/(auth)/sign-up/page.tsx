@@ -1,6 +1,6 @@
 "use client";
 import { useForm } from "react-hook-form";
-import { Button } from "@/components/ui/button";
+import s from "../auth.module.css";
 import InputField from "@/components/forms/InputField";
 import { CountrySelectField } from "@/components/forms/CountrySelectField";
 import { DEFAULT_COUNTRY_CODE } from "@/ui/countries";
@@ -46,13 +46,13 @@ const SignUp = () => {
 
   return (
     <>
-      <h1 className="form-title">Start tracking your net worth</h1>
-      <p className="mb-8 text-sm leading-6 text-gray-500">
+      <h1 className={s.title}>Start tracking your net worth</h1>
+      <p className={s.lede}>
         Create your account to bring accounts, investments, ESOPs and assets
         together in one exact, double-entry ledger.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <form onSubmit={handleSubmit(onSubmit)} className={s.form}>
         <InputField
           name="fullName"
           label="Full Name"
@@ -105,13 +105,9 @@ const SignUp = () => {
           required
         />
 
-        <Button
-          type="submit"
-          disabled={isSubmitting}
-          className="btn-brand w-full mt-5"
-        >
+        <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className={s.ctaFull}>
           {isSubmitting ? "Creating account" : "Create secure workspace"}
-        </Button>
+        </button>
 
         <FooterLink
           text="Already have an account?"

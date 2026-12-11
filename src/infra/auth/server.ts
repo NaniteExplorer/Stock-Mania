@@ -8,6 +8,7 @@ import { db } from "@/infra/db/client";
 import { users, sessions, authAccounts, verifications } from "@/infra/db/schema";
 import { config } from "@/core/config";
 import { sendPasswordResetEmail, sendVerificationEmail } from "./mail";
+import { userAdditionalFields } from "./roles";
 
 const isProduction = config.app().nodeEnv === "production";
 
@@ -42,6 +43,9 @@ export const auth = betterAuth({
     // sequential path is what better-auth defaults to and is sufficient here.
     transaction: false,
   }),
+  // `role` is readable on the session but never settable from a request
+  // (input: false) — see access-scopes-rbac.md.
+  user: { additionalFields: userAdditionalFields },
   secret: config.auth().secret,
   baseURL: config.auth().baseUrl,
   // Only accept auth requests originating from our own app — defence in depth

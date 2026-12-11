@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Search,
   SlidersHorizontal,
   Undo2,
   Wand2,
@@ -19,7 +18,10 @@ import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { Input } from "../../../../components/ui/input";
 import { Label } from "../../../../components/ui/label";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown, type DropdownOption } from "../../../../components/ui/dropdown";
+import { SearchInput } from "../../../../components/ui/search-input";
+import { Button } from "../../../../components/ui/button";
+import { Checkbox } from "../../../../components/ui/checkbox";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import {
   bulkReviewRowsAction,
@@ -249,34 +251,25 @@ export default function ReviewTable({
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1 rounded-none border border-(--border) bg-(--bg-surface)/60 p-1">
           {LENSES.map((option) => (
-            <button
+            <Button
               key={option.key}
               type="button"
+              variant={lens === option.key ? "secondary" : "ghost"}
+              size="sm"
               onClick={() => {
                 setLens(option.key);
                 setPage(0);
               }}
-              className={cn(
-                "rounded-none px-3 py-1.5 text-xs font-medium transition-colors",
-                lens === option.key
-                  ? "bg-brand-500/20 text-brand-300"
-                  : "text-(--fg-secondary) hover:text-(--fg)",
-              )}
               aria-pressed={lens === option.key}
             >
               {option.label}
               <span className="tnum ml-1.5 text-(--fg-muted)">{counts[option.key]}</span>
-            </button>
+            </Button>
           ))}
         </div>
 
-        <div className="relative min-w-52 flex-1">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-(--fg-muted)"
-            aria-hidden
-          />
-          <Input
-            type="search"
+        <SearchInput
+            wrapperClassName="min-w-52 flex-1"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -284,37 +277,32 @@ export default function ReviewTable({
             }}
             placeholder="Search narration, reference or category"
             aria-label="Search staged rows"
-            className="h-10 w-full pl-9! text-xs"
+            className="h-10 w-full text-xs"
           />
-        </div>
 
-        <NativeSelect
+        <Dropdown
           className="h-10 text-xs"
           value={sort}
           onChange={(event) => setSort(event.target.value as typeof sort)}
           aria-label="Sort rows"
-        >
-          <option value="index">File order</option>
-          <option value="date">Date</option>
-          <option value="amount">Amount, largest first</option>
-          <option value="description">Narration A–Z</option>
-        </NativeSelect>
+          options={[
+            { value: "index", label: "File order" },
+            { value: "date", label: "Date" },
+            { value: "amount", label: "Amount, largest first" },
+            { value: "description", label: "Narration A–Z" },
+          ]}
+        />
 
-        <NativeSelect
+        <Dropdown
           className="h-10 text-xs"
-          value={pageSize}
+          value={String(pageSize)}
           onChange={(event) => {
             setPageSize(Number(event.target.value));
             setPage(0);
           }}
           aria-label="Rows per page"
-        >
-          {[25, 50, 100, 250].map((size) => (
-            <option key={size} value={size}>
-              {size} per page
-            </option>
-          ))}
-        </NativeSelect>
+          options={[25, 50, 100, 250].map((size) => ({ value: String(size), label: `${size} per page` }))}
+        />
       </div>
 
       {/* ── Bulk bar ───────────────────────────────────────────────────── */}
@@ -325,39 +313,22 @@ export default function ReviewTable({
             {effective.length} row{effective.length === 1 ? "" : "s"} selected
           </p>
 
-          <NativeSelect
+          <Dropdown
             className="h-9 text-xs"
             value={bulkAccount}
             onChange={(event) => setBulkAccount(event.target.value)}
             aria-label="Category to apply to the selected rows"
-          >
-            <option value="">Keep each row&rsquo;s own category</option>
-            <optgroup label="Categories">
-              {categories.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Move to / from one of your accounts">
-              {transferTargets
+            options={[
+              { value: "", label: "Keep each row\u2019s own category" },
+              ...categories.map((option) => ({ value: option.id, label: option.label, group: "Categories" })),
+              ...transferTargets
                 .filter((option) => !option.isGroup)
-                .map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="Chart groups (not a real account)">
-              {transferTargets
+                .map((option) => ({ value: option.id, label: option.label, group: "Move to / from one of your accounts" })),
+              ...transferTargets
                 .filter((option) => option.isGroup)
-                .map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-            </optgroup>
-          </NativeSelect>
+                .map((option) => ({ value: option.id, label: option.label, group: "Chart groups (not a real account)" })),
+            ]}
+          />
 
           <BulkButton
             batchId={batchId}
@@ -390,13 +361,15 @@ export default function ReviewTable({
             onDone={() => setSelected(new Set())}
           />
 
-          <button
+          <Button
             type="button"
-            className="ml-auto text-xs text-(--fg-secondary) underline-offset-2 hover:underline"
+            variant="link"
+            size="sm"
+            className="ml-auto"
             onClick={() => setSelected(new Set())}
           >
             Clear selection
-          </button>
+          </Button>
         </div>
       )}
 
@@ -409,16 +382,12 @@ export default function ReviewTable({
             <TableHeader>
               <TableRow>
                 <TableHead>
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-brand-500"
+                  <Checkbox
                     checked={allSelected}
-                    ref={(node) => {
-                      if (node) node.indeterminate = someSelected;
-                    }}
+                    indeterminate={someSelected}
                     onChange={toggleAll}
                     disabled={selectable.length === 0}
-                    aria-label={`Select all ${selectable.length} rows in this view`}
+                    label={<span className="sr-only">{`Select all ${selectable.length} rows in this view`}</span>}
                   />
                 </TableHead>
                 <TableHead>Date</TableHead>
@@ -449,13 +418,11 @@ export default function ReviewTable({
                       )}
                     >
                       <TableCell className="whitespace-normal!">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 accent-brand-500"
+                        <Checkbox
                           checked={selected.has(row.id)}
                           onChange={() => toggleRow(row.id)}
                           disabled={row.posted}
-                          aria-label={`Select ${row.description}`}
+                          label={<span className="sr-only">{`Select ${row.description}`}</span>}
                         />
                       </TableCell>
                       <TableCell className="tnum text-(--fg-secondary)">{row.date}</TableCell>
@@ -539,14 +506,16 @@ export default function ReviewTable({
                               />
                             </div>
                           ) : (
-                            <button
+                            <Button
                               type="button"
+                              variant="link"
+                              size="sm"
                               onClick={() => setNewFor(row.id)}
-                              className="mt-2 text-xs text-brand-400 underline-offset-2 hover:underline"
+                              className="mt-2"
                             >
                               <Plus className="mr-1 inline h-3 w-3" aria-hidden />
                               The other account is not in the list
-                            </button>
+                            </Button>
                           )
                         )}
                       </TableCell>
@@ -596,14 +565,16 @@ export default function ReviewTable({
                               />
                             </div>
                           ) : (
-                            <button
+                            <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
                               onClick={() => setRuleFor(row.id)}
-                              className="ghost-btn mt-4 h-9 px-3 text-xs"
+                              className="mt-4"
                             >
                               <Wand2 className="h-3.5 w-3.5" aria-hidden />
                               Make a rule from this row
-                            </button>
+                            </Button>
                           )}
                         </TableCell>
                       </TableRow>
@@ -632,27 +603,29 @@ export default function ReviewTable({
               {filtered.length !== rows.length && ` (of ${rows.length} in the file)`}
             </p>
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 type="button"
-                className="ghost-btn h-9 px-3 text-xs"
+                variant="outline"
+                size="sm"
                 onClick={() => setPage(safePage - 1)}
                 disabled={safePage === 0}
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
                 Previous
-              </button>
+              </Button>
               <span className="tnum text-xs text-(--fg-secondary)">
                 {safePage + 1} / {pageCount}
               </span>
-              <button
+              <Button
                 type="button"
-                className="ghost-btn h-9 px-3 text-xs"
+                variant="outline"
+                size="sm"
                 onClick={() => setPage(safePage + 1)}
                 disabled={safePage >= pageCount - 1}
               >
                 Next
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -687,49 +660,24 @@ function AccountSelect({
   const own = transferTargets.filter((option) => !option.isGroup);
   const buckets = transferTargets.filter((option) => option.isGroup);
 
-  const transfers = (
-    <React.Fragment key="transfers">
-      {own.length > 0 && (
-        <optgroup label="Move to / from one of your accounts">
-          {own.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {buckets.length > 0 && (
-        <optgroup label="Chart groups (not a real account)">
-          {buckets.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </optgroup>
-      )}
-    </React.Fragment>
-  );
-
-  const spending = (
-    <optgroup key="categories" label="Treat as a category">
-      {categories.map((option) => (
-        <option key={option.id} value={option.id}>
-          {option.label}
-        </option>
-      ))}
-    </optgroup>
-  );
+  const transfers: DropdownOption[] = [
+    ...own.map((option) => ({ value: option.id, label: option.label, group: "Move to / from one of your accounts" })),
+    ...buckets.map((option) => ({ value: option.id, label: option.label, group: "Chart groups (not a real account)" })),
+  ];
+  const spending: DropdownOption[] = categories.map((option) => ({
+    value: option.id,
+    label: option.label,
+    group: "Treat as a category",
+  }));
 
   return (
-    <NativeSelect
+    <Dropdown
       name="accountId"
       className="h-9 min-w-52 text-xs"
       defaultValue={defaultValue}
       aria-label={label}
-    >
-      <option value="">Choose…</option>
-      {transfersFirst ? [transfers, spending] : [spending, transfers]}
-    </NativeSelect>
+      options={[{ value: "", label: "Choose…" }, ...(transfersFirst ? [...transfers, ...spending] : [...spending, ...transfers])]}
+    />
   );
 }
 
@@ -774,26 +722,21 @@ function NewAccountForm({
 
         <Label className="flex-col items-start gap-1 text-xs text-(--fg-muted)">
           Kind
-          <NativeSelect
+          <Dropdown
             name="kind"
             className="mt-1 h-9 w-full text-xs"
             defaultValue={row.intent === "INVESTMENT" ? "BROKERAGE" : "BANK"}
-          >
-            {counterAccountKinds.map((kind) => (
-              <option key={kind.value} value={kind.value}>
-                {kind.label}
-              </option>
-            ))}
-          </NativeSelect>
+            options={counterAccountKinds.map((kind) => ({ value: kind.value, label: kind.label }))}
+          />
         </Label>
 
         <div className="flex items-end gap-2">
           <SubmitButton icon={<Plus aria-hidden />} className="h-9 px-3 text-xs">
             Create &amp; confirm
           </SubmitButton>
-          <button type="button" className="text-xs text-(--fg-secondary) hover:underline" onClick={onDone}>
+          <Button type="button" variant="link" size="sm" onClick={onDone}>
             Cancel
-          </button>
+          </Button>
         </div>
       </>
     </ActionForm>
@@ -899,11 +842,16 @@ function RuleForm({
       <>
         <Label className="flex-col items-start gap-1 text-xs text-(--fg-muted)">
           When the narration
-          <NativeSelect name="matchType" className="mt-1 h-9 w-full text-xs" defaultValue="CONTAINS">
-            <option value="CONTAINS">contains</option>
-            <option value="STARTS_WITH">starts with</option>
-            <option value="EXACT">is exactly</option>
-          </NativeSelect>
+          <Dropdown
+            name="matchType"
+            className="mt-1 h-9 w-full text-xs"
+            defaultValue="CONTAINS"
+            options={[
+              { value: "CONTAINS", label: "contains" },
+              { value: "STARTS_WITH", label: "starts with" },
+              { value: "EXACT", label: "is exactly" },
+            ]}
+          />
         </Label>
 
         <Label className="flex-col items-start gap-1 text-xs text-(--fg-muted)">
@@ -920,41 +868,39 @@ function RuleForm({
 
         <Label className="flex-col items-start gap-1 text-xs text-(--fg-muted)">
           Post it to
-          <NativeSelect
+          <Dropdown
             name="accountId"
             className="mt-1 h-9 w-full text-xs"
             defaultValue={row.proposedAccountId ?? ""}
             required
-          >
-            <option value="">Choose a category…</option>
-            {categories.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect>
+            options={[
+              { value: "", label: "Choose a category…" },
+              ...categories.map((option) => ({ value: option.id, label: option.label })),
+            ]}
+          />
         </Label>
 
         <Label className="flex-col items-start gap-1 text-xs text-(--fg-muted)">
           Applies to
-          <NativeSelect
+          <Dropdown
             name="appliesTo"
             className="mt-1 h-9 w-full text-xs"
             defaultValue={row.direction}
-          >
-            <option value="ANY">Money in or out</option>
-            <option value="DEBIT">Money out only</option>
-            <option value="CREDIT">Money in only</option>
-          </NativeSelect>
+            options={[
+              { value: "ANY", label: "Money in or out" },
+              { value: "DEBIT", label: "Money out only" },
+              { value: "CREDIT", label: "Money in only" },
+            ]}
+          />
         </Label>
 
         <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-4">
           <SubmitButton icon={<Wand2 aria-hidden />} className="h-9 px-3 text-xs">
             Save rule
           </SubmitButton>
-          <button type="button" className="text-xs text-(--fg-secondary) hover:underline" onClick={onDone}>
+          <Button type="button" variant="link" size="sm" onClick={onDone}>
             Cancel
-          </button>
+          </Button>
           <p className="text-xs text-(--fg-muted)">
             Applies to future imports. This row keeps whatever you choose above.
           </p>

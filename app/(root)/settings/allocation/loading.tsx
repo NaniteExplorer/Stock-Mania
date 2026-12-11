@@ -1,5 +1,5 @@
 import { Page } from "../../../../components/ui/page-shell";
-import { Skeleton } from "../../../../components/ui/skeleton";
+import { Bone as Skeleton } from "@/ui/states/Skeleton";
 import styles from "./allocation.module.css";
 
 /** Skeleton hero + 3 rows (DESIGN §9d part 2 states). */

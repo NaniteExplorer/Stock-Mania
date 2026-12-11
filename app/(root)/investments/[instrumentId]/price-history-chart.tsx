@@ -31,6 +31,7 @@ import { DatabaseZap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Chart, LineSeries, type SeriesPoint } from "@/ui/charts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
+import { Button } from "@/components/ui/button";
 
 export interface PriceHistoryPoint {
   /** ISO date. */
@@ -199,15 +200,15 @@ export default function PriceHistoryChart({
         );
         })}
       </div>
-      <button
+      <Button
         type="button"
         onClick={loadHistory}
         disabled={historyState.status === "loading"}
-        className="ghost-btn h-8 gap-2 px-3 text-xs disabled:cursor-wait disabled:opacity-60"
+        variant="outline" size="xs" className="gap-2"
       >
         <DatabaseZap aria-hidden="true" className="h-3.5 w-3.5" />
         {historyState.status === "loading" ? "Loading history" : "Retry price history"}
-      </button>
+      </Button>
     </div>
   );
 

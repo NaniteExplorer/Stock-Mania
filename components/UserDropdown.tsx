@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Home, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { User } from "better-auth";
 import { signOut } from "@/infra/auth/actions";
 import styles from "@/ui/shell/shell.module.css";
@@ -55,6 +55,12 @@ const UserDropdown = ({ user }: { user: User }) => {
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator className={styles.menuSep} />
+        <DropdownMenuItem asChild className={`text-sm font-medium ${styles.menuItem}`}>
+          <Link href="/">
+            <Home className="mr-2 h-4 w-4" />
+            Home
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild className={`text-sm font-medium ${styles.menuItem}`}>
           <Link href="/dashboard">
             <UserRound className="mr-2 h-4 w-4" />

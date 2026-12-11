@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { MailCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import s from "../auth.module.css";
 import InputField from "@/components/forms/InputField";
 import { requestPasswordReset } from "@/infra/auth/actions";
 
@@ -40,20 +40,20 @@ const ForgotPassword = () => {
 
   if (sentTo) {
     return (
-      <div className="text-center">
-        <span className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-green-500/25 bg-green-500/10 text-green-500">
-          <MailCheck className="h-7 w-7" />
+      <div className={s.center}>
+        <span className={s.sentIcon}>
+          <MailCheck className="h-7 w-7" aria-hidden />
         </span>
-        <h1 className="form-title">Check your email</h1>
-        <p className="mb-8 text-sm leading-6 text-gray-500">
+        <h1 className={s.title}>Check your email</h1>
+        <p className={s.lede}>
           If an account exists for{" "}
-          <span className="font-semibold text-gray-300">{sentTo}</span>,
+          <strong>{sentTo}</strong>,
           we&apos;ve sent a link to reset your password. The link expires in 1
           hour.
         </p>
         <Link
           href="/sign-in"
-          className="btn-brand inline-flex items-center justify-center px-6"
+          className={s.cta}
         >
           Back to sign in
         </Link>
@@ -63,13 +63,13 @@ const ForgotPassword = () => {
 
   return (
     <>
-      <h1 className="form-title">Forgot password?</h1>
-      <p className="mb-8 text-sm leading-6 text-gray-500">
+      <h1 className={s.title}>Forgot password?</h1>
+      <p className={s.lede}>
         Enter the email linked to your account and we&apos;ll send you a secure
         link to reset your password.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <form onSubmit={handleSubmit(onSubmit)} className={s.form}>
         <InputField
           name="email"
           label="Email"
@@ -85,17 +85,13 @@ const ForgotPassword = () => {
           }}
         />
 
-        <Button
-          type="submit"
-          disabled={isSubmitting}
-          className="btn-brand mt-2 w-full"
-        >
+        <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className={s.ctaFull}>
           {isSubmitting ? "Sending link…" : "Send reset link"}
-        </Button>
+        </button>
 
-        <p className="text-center text-sm text-gray-500">
+        <p className={s.muted}>
           Remembered it?{" "}
-          <Link href="/sign-in" className="footer-link">
+          <Link href="/sign-in" className={s.textLink}>
             Back to sign in
           </Link>
         </p>

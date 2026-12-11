@@ -28,6 +28,8 @@ export function proxy(request: NextRequest) {
 
   // Public marketing landing + auth pages stay open to signed-out visitors.
   if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  // Public market explorer (plan: _architecture/requirements/public-stock-explorer.md).
+  if (pathname.startsWith("/markets/")) return NextResponse.next();
 
   const sessionCookie = getSessionCookie(request);
 

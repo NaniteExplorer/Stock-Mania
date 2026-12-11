@@ -42,6 +42,9 @@ const MobileNav = () => {
           className={styles.sheet}
         >
           <nav aria-label="All pages">
+            <Link href="/" className={styles.backHome} onClick={() => setOpen(false)}>
+              Back to home
+            </Link>
             {NAV_GROUPS.map((group) => (
               <div key={group.label} className={styles.group}>
                 <p className={styles.groupLabel}>{group.label}</p>

@@ -10,10 +10,10 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Money } from "@/core/money";
 import { CalendarDate, DateRange } from "@/core/time";
-import { AccountType } from "@/domain/accounts";
-import { CashAsset } from "@/domain/assets";
+import { todayInIST } from "@/core/time/today";
+import type { AccountId } from "@/domain/accounts";
+import type { Transaction } from "@/domain/transactions";
 import { Field } from "@/components/ui/field";
 import { rupee, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
@@ -39,6 +39,8 @@ import LedgerTable from "./ledger-table";
 import { Count } from "@/core/units";
 import { gapNotice, newAccountNotice } from "./gap-notice";
 import { GapNoticeView } from "./gap-notice-view";
+import { accountMonthFlows } from "./month-flows";
+import { ACCOUNT_KINDS, closeRefusal, kindLabel } from "../kinds";
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -69,7 +71,7 @@ export default async function Page({
   await ensureSeeded(userId);
 
   const { banking, repositories } = services();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
 
   // A hand-edited `?asOf=` should not take the whole page down with a parse error.
   let asOf = today;
@@ -88,8 +90,10 @@ export default async function Page({
   const page = Math.max(0, Number.parseInt(query.page ?? "0", 10) || 0);
   const window = DateRange.of(asOf.plusDays(-365), asOf);
 
-  const [balance, postingCount, ledger, series, flows, coverage] = await Promise.all([
+  const [balance, balanceToday, postingCount, ledger, series, monthLedger, coverage] = await Promise.all([
     repositories.balances.balanceOf(userId, account.id, asOf),
+    // The close action checks today's balance, so the close control does too.
+    repositories.balances.balanceOf(userId, account.id, today),
     repositories.accounts.countPostings(userId, account.id),
     repositories.journal.find(userId, {
       accountIds: [account.id],
@@ -98,13 +102,14 @@ export default async function Page({
       offset: Count(page * PAGE_SIZE),
     }),
     repositories.balances.balanceSeries(userId, account.id, window),
-    repositories.balances.monthlyFlows(userId, DateRange.monthOf(asOf)),
+    // This account's own postings in the month of `asOf` — not the ledger-wide flows.
+    monthTransactions(userId, account.id, DateRange.monthOf(asOf)),
     banking.coverageGaps.execute({ userId, accountId: account.id }),
   ]);
 
   const byId = new Map(accounts.map((candidate) => [candidate.id.value, candidate]));
-  const thisMonth = flows.find((flow) => flow.month === asOf.toMonthKey());
-  const asset = CashAsset.classify(account);
+  const thisMonth = accountMonthFlows(monthLedger, account.id, account.currency);
+  const closeBlocked = closeRefusal(account.displayName, balanceToday);
 
   const points: SeriesPoint[] = series.map((point) => ({
     x: point.date.toISO(),
@@ -139,7 +144,7 @@ export default async function Page({
         <InstitutionMark institution={account.institution} />
         <p className="text-sm text-(--fg-secondary)">
           {account.institution ?? "No institution recorded"}
-          {asset && <span className="text-(--fg-muted)"> · {KIND_LABELS[asset.kind] ?? asset.kind}</span>}
+          {!account.isSystem && <span className="text-(--fg-muted)"> · {kindLabel(account.subtype)}</span>}
           <span className="text-(--fg-muted)">
             {" · "}
             {account.accountNumberSuffix
@@ -164,8 +169,8 @@ export default async function Page({
       <KpiStrip>
         <Kpi label="Balance" value={rupee(balance)} detail={`As at ${asOf.toISO()}`} />
         <Kpi label="Postings" value={String(postingCount) as Figure} detail="Lines behind that figure" />
-        <Kpi label="Money in" value={rupee(thisMonth?.income ?? Money.zero())} detail="Across all accounts, this month" />
-        <Kpi label="Money out" value={rupee(thisMonth?.expense ?? Money.zero())} detail="Across all accounts, this month" />
+        <Kpi label="Money in" value={rupee(thisMonth.moneyIn)} detail={`This account, ${asOf.toMonthKey()}`} />
+        <Kpi label="Money out" value={rupee(thisMonth.moneyOut)} detail={`This account, ${asOf.toMonthKey()}`} />
       </KpiStrip>
 
       {/* `Field` derives the input id from `name`, and the reconcile panel below
@@ -233,10 +238,11 @@ export default async function Page({
                     name="subtype"
                     defaultValue={account.subtype ?? "BANK"}
                   >
-                    <option value="BANK">Bank account</option>
-                    <option value="SAVINGS">Savings account</option>
-                    <option value="WALLET">Wallet (Paytm, PhonePe)</option>
-                    <option value="CASH">Cash in hand</option>
+                    {ACCOUNT_KINDS.map((kind) => (
+                      <option key={kind.value} value={kind.value}>
+                        {kind.label}
+                      </option>
+                    ))}
                   </NativeSelect>
                 )}
               </Field>
@@ -373,13 +379,19 @@ export default async function Page({
           description="Closing is reversible and keeps everything. Deleting is not, which is why it insists the account is closed first."
         >
           <div className="flex flex-wrap gap-3">
-            {!account.isClosed && (
+            {!account.isClosed && closeBlocked && (
+              <p className="self-center text-xs text-(--fg-muted)" role="note">
+                {closeBlocked}
+              </p>
+            )}
+
+            {!account.isClosed && !closeBlocked && (
               <ActionForm
                 action={closeCashAccountAction}
                 fields={{ accountId: account.id.value }}
                 confirm={{
                   title: `Close ${account.displayName}?`,
-                  body: "It stops accepting new postings and disappears from the account pickers. Its balance and history are kept, and you can reopen it at any time.",
+                  body: "Its balance is zero. It stops accepting new postings and disappears from the account pickers. Its history is kept, and you can reopen it at any time.",
                   confirmLabel: "Close it",
                 }}
               >
@@ -457,8 +469,26 @@ function pageHref(
   return suffix ? `/accounts/${accountId}?${suffix}` : `/accounts/${accountId}`;
 }
 
-const KIND_LABELS: Record<string, string> = {
-  BANK_ACCOUNT: "Bank",
-  WALLET: "Wallet",
-  CASH_IN_HAND: "Cash",
-};
+/**
+ * Every transaction touching one account in a range, paged through so a busy
+ * month is not cut off at the repository's default page size.
+ */
+async function monthTransactions(
+  userId: Awaited<ReturnType<typeof currentUserId>>,
+  accountId: AccountId,
+  range: DateRange,
+): Promise<Transaction[]> {
+  const { repositories } = services();
+  const all: Transaction[] = [];
+  const size = 500;
+  for (let offset = 0; ; offset += size) {
+    const batch = await repositories.journal.find(userId, {
+      accountIds: [accountId],
+      range,
+      limit: Count(size),
+      offset: Count(offset),
+    });
+    all.push(...batch.transactions);
+    if (batch.transactions.length < size || all.length >= batch.totalCount) return all;
+  }
+}

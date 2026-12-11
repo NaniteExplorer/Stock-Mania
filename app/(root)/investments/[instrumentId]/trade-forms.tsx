@@ -9,8 +9,9 @@ import {
   type InvestingActionState,
 } from "../actions";
 import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
+import { Button } from "@/components/ui/button";
 
 export interface AccountOption {
   id: string;
@@ -52,16 +53,14 @@ export default function TradeForms({
   const accountField = (name: string, label: string) => (
     <Field name={name} label={label} required>
       {(props) => (
-        <NativeSelect {...props} name="accountId" required defaultValue="">
-          <option value="" disabled>
-            Choose an account
-          </option>
-          {accounts.map((account) => (
-            <option key={`${name}-${account.id}`} value={account.id}>
-              {account.label}
-            </option>
-          ))}
-        </NativeSelect>
+        <Dropdown
+          {...props}
+          name="accountId"
+          required
+          defaultValue=""
+          placeholder="Choose an account"
+          options={accounts.map((account) => ({ value: account.id, label: account.label }))}
+        />
       )}
     </Field>
   );
@@ -91,9 +90,9 @@ export default function TradeForms({
         </Field>
 
         <div className="md:col-span-5 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-glow" disabled={buying || accounts.length === 0}>
+          <Button type="submit" variant="default" disabled={buying || accounts.length === 0}>
             {buying ? "Recording…" : "Record buy"}
-          </button>
+          </Button>
           {buyState && (
             <p className={buyState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
               {buyState.message}
@@ -136,20 +135,20 @@ export default function TradeForms({
 
         <Field name="method" label="Lot method" hint="Overrides the default for this sale.">
           {(props) => (
-            <NativeSelect {...props} name="method" defaultValue="FIFO">
-              <option value="FIFO">FIFO — the statutory default</option>
-              <option value="LIFO">LIFO</option>
-              <option value="HIFO">HIFO — least gain</option>
-              <option value="AVERAGE_COST">Average cost</option>
-              <option value="SPECIFIC_ID">Specific lots</option>
-            </NativeSelect>
+            <Dropdown {...props} name="method" defaultValue="FIFO" options={[
+              { value: "FIFO", label: "FIFO — the statutory default", },
+              { value: "LIFO", label: "LIFO", },
+              { value: "HIFO", label: "HIFO — least gain", },
+              { value: "AVERAGE_COST", label: "Average cost", },
+              { value: "SPECIFIC_ID", label: "Specific lots", },
+            ]} />
           )}
         </Field>
 
         <div className="md:col-span-6 flex flex-wrap items-center gap-3">
-          <button type="submit" className="ghost-btn h-10 px-4 text-xs" disabled={selling || accounts.length === 0}>
+          <Button type="submit" variant="outline" disabled={selling || accounts.length === 0}>
             {selling ? "Recording…" : "Record sell"}
-          </button>
+          </Button>
           {sellState && (
             <p className={sellState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
               {sellState.message}
@@ -174,9 +173,9 @@ export default function TradeForms({
         </Field>
 
         <div className="flex items-end">
-          <button type="submit" className="ghost-btn h-10 px-4 text-xs" disabled={splitting}>
+          <Button type="submit" variant="outline" disabled={splitting}>
             {splitting ? "Applying…" : "Apply split"}
-          </button>
+          </Button>
         </div>
 
         {splitState && (

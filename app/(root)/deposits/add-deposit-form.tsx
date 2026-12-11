@@ -7,7 +7,7 @@ import { ProviderPicker } from "@/ui/provider-picker";
 import { openDepositAction, type DepositActionState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 
 /**
  * Add a deposit.
@@ -33,13 +33,7 @@ export default function AddDepositForm() {
 
       <Field name="kind" label="Kind" required error={errors.kind?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="kind" defaultValue="FIXED_DEPOSIT">
-            <option value="FIXED_DEPOSIT">Fixed deposit</option>
-            <option value="RECURRING_DEPOSIT">Recurring deposit</option>
-            <option value="PPF">PPF</option>
-            <option value="EPF">EPF</option>
-            <option value="NPS">NPS</option>
-          </NativeSelect>
+          <Dropdown {...props} name="kind" defaultValue="FIXED_DEPOSIT" options={[{ value: "FIXED_DEPOSIT", label: "Fixed deposit" }, { value: "RECURRING_DEPOSIT", label: "Recurring deposit" }, { value: "PPF", label: "PPF" }, { value: "EPF", label: "EPF" }, { value: "NPS", label: "NPS" }]} />
         )}
       </Field>
 
@@ -57,32 +51,19 @@ export default function AddDepositForm() {
 
       <Field name="compounding" label="Compounding" error={errors.compounding?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="compounding" defaultValue="QUARTERLY">
-            <option value="QUARTERLY">Quarterly (Indian bank default)</option>
-            <option value="MONTHLY">Monthly</option>
-            <option value="HALF_YEARLY">Half-yearly</option>
-            <option value="ANNUALLY">Annually</option>
-            <option value="DAILY">Daily</option>
-            <option value="AT_MATURITY">At maturity</option>
-          </NativeSelect>
+          <Dropdown {...props} name="compounding" defaultValue="QUARTERLY" options={[{ value: "QUARTERLY", label: "Quarterly (Indian bank default)" }, { value: "MONTHLY", label: "Monthly" }, { value: "HALF_YEARLY", label: "Half-yearly" }, { value: "ANNUALLY", label: "Annually" }, { value: "DAILY", label: "Daily" }, { value: "AT_MATURITY", label: "At maturity" }]} />
         )}
       </Field>
 
       <Field name="accrualBasis" label="Interest basis" error={errors.accrualBasis?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="accrualBasis" defaultValue="COMPOUND">
-            <option value="COMPOUND">Compound</option>
-            <option value="SIMPLE">Simple</option>
-          </NativeSelect>
+          <Dropdown {...props} name="accrualBasis" defaultValue="COMPOUND" options={[{ value: "COMPOUND", label: "Compound" }, { value: "SIMPLE", label: "Simple" }]} />
         )}
       </Field>
 
       <Field name="payout" label="Interest" hint="A payout deposit's value never grows — the interest leaves." error={errors.payout?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="payout" defaultValue="CUMULATIVE">
-            <option value="CUMULATIVE">Reinvested (cumulative)</option>
-            <option value="PERIODIC_PAYOUT">Paid out each period</option>
-          </NativeSelect>
+          <Dropdown {...props} name="payout" defaultValue="CUMULATIVE" options={[{ value: "CUMULATIVE", label: "Reinvested (cumulative)" }, { value: "PERIODIC_PAYOUT", label: "Paid out each period" }]} />
         )}
       </Field>
 
@@ -119,11 +100,7 @@ export default function AddDepositForm() {
 
       <Field name="npsTier" label="NPS tier" error={errors.npsTier?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="npsTier" defaultValue="">
-            <option value="">Not applicable</option>
-            <option value="TIER_I">Tier I (locked to 60)</option>
-            <option value="TIER_II">Tier II (withdrawable)</option>
-          </NativeSelect>
+          <Dropdown {...props} name="npsTier" defaultValue="" options={[{ value: "", label: "Not applicable" }, { value: "TIER_I", label: "Tier I (locked to 60)" }, { value: "TIER_II", label: "Tier II (withdrawable)" }]} />
         )}
       </Field>
 

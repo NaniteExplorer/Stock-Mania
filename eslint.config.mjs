@@ -105,18 +105,6 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // TODO(ist-today-and-loan-rounding): these files are owned by other open work
-  // and still use the UTC pattern. Remove each entry once its owner migrates it.
-  {
-    files: [
-      "app/(root)/accounts/export/route.ts",
-      "app/(root)/accounts/[[]accountId]/page.tsx",
-      "app/(root)/cards/actions.ts",
-      "app/api/cron/market-data/route.ts",
-    ],
-    rules: { "no-restricted-syntax": "off" },
-  },
-
   // Tests generate random inputs and assert on formatted output; the runner and
   // the lint rules themselves are plain scripts.
   {

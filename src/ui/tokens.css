@@ -215,6 +215,43 @@
   }
 }
 
+/*
+ * Marketing surface (`/`) — reuses the app shell's NeoPOP values
+ * (src/ui/shell/shell.module.css .shell/.popTokens), including its one accent,
+ * the dashboard yellow (owner 2026-12-11: accent matches dashboard yellow).
+ * Accent is used only for the primary CTA, active tab, focus ring and hero
+ * chart line, and only on the dark ground. Plan: _architecture/requirements/landing-cred-markets.md step 3.
+ * Add-only block, scoped to the (marketing) layout root.
+ */
+.marketing {
+  --mk-bg: #0d0d0d;
+  --mk-s1: #121212;
+  --mk-s2: #161616;
+  --mk-menu: #141414;
+  --mk-hl: #3d3d3d;
+  --mk-edge: #8a8a8a;
+  --mk-ink: rgba(255, 255, 255, 0.9);
+  --mk-t7: rgba(255, 255, 255, 0.7);
+  --mk-t5: rgba(255, 255, 255, 0.5);
+  /* Third tier, decoration only: 2.84:1 on --mk-bg (below AA) — never information-bearing text. */
+  --mk-t3: rgba(255, 255, 255, 0.32);
+  /* Hero ambient glow (accent at low alpha; the one approved gradient). */
+  --mk-glow: rgba(229, 254, 64, 0.05);
+  --mk-line: #1f1f1f;
+  --mk-hair: rgba(255, 255, 255, 0.08);
+  --mk-accent: #e5fe40;
+  --mk-accent-edge: #7d8c12;
+  --mk-on-accent: #0d0d0d;
+  --mk-on-ink: #0d0d0d;
+  --mk-up: #06c270;
+  --mk-dn: #ee4d37;
+  --mk-ease: 0.12s ease-in-out;
+  --mk-serif: var(--font-pop-display), Georgia, serif;
+  --mk-sans: var(--font-mk-sans), system-ui, sans-serif;
+  --mk-mono: var(--font-mk-mono), ui-monospace, monospace;
+  color-scheme: dark;
+}
+
 /* ───────────────────────── Core surface system ───────────────────────── */
 @layer utilities {
   .container {
@@ -567,3 +604,4 @@
 .scrollbar-hide-default::-webkit-scrollbar-thumb:hover {
   background-color: var(--gray-500);
 }
+

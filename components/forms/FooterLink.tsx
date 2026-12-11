@@ -1,15 +1,14 @@
 import Link from "next/link";
+import s from "./forms.module.css";
 
 const FooterLink = ({ text, linkText, href }: FooterLinkProps) => {
   return (
-    <div className="text-center pt-4">
-      <p className="text-gray-500">
-        {text}{" "}
-        <Link href={href} className="footer-link">
-          {linkText}
-        </Link>
-      </p>
-    </div>
+    <p className={s.footer}>
+      {text}{" "}
+      <Link href={href} className={s.footerLink}>
+        {linkText}
+      </Link>
+    </p>
   );
 };
 

@@ -20,6 +20,8 @@
  */
 
 import { gunzipSync } from "node:zlib";
+import type { PublicQuoteSnapshot, PublicQuoteSourcePort } from "@/app/public-quotes.usecases";
+import type { PublicMarketSourcePort } from "@/app/public-market.usecases";
 
 import { extractPdfLines } from "@/infra/pdf-statements";
 
@@ -2397,3 +2399,244 @@ export const DEFAULT_BENCHMARK_SYMBOLS: BenchmarkSymbols = {
   GOLD_ETF: { symbol: "GOLDBEES.NS", assetClass: "ETF" },
   NIFTY_50: { symbol: "^NSEI", assetClass: "EQUITY" },
 };
+
+/* ═══ Public landing quotes — display-only snapshots ═══════════════════ */
+
+/**
+ * The narrow source the public landing quotes use case reads
+ * (`src/app/public-quotes.usecases.ts`). Prices are decimal strings so nothing
+ * passes through a float on the way to the conversion arithmetic. Each method
+ * throws on failure; the use case turns a throw into a stale, null quote.
+ *
+ * Display only: nothing here writes to the ledger or the price store.
+ */
+export type { PublicQuoteSnapshot, PublicQuoteSourcePort };
+
+interface YahooMetaPayload {
+  chart?: {
+    result?: {
+      meta?: {
+        currency?: string;
+        regularMarketPrice?: number;
+        chartPreviousClose?: number;
+        previousClose?: number;
+        regularMarketTime?: number;
+      };
+      indicators?: { quote?: { close?: (number | null)[] }[] };
+    }[];
+    error?: { code?: string } | null;
+  };
+}
+
+/**
+ * Yahoo's chart `meta` block (last trade price, previous close, trade time) through
+ * the same base class — breaker, token bucket, timeout, retry — as the ledger
+ * provider. It emits one quote per symbol and keeps the meta it read beside it,
+ * because the landing page wants "as of HH:MM", which a daily close cannot carry.
+ *
+ * A larger bucket than `YahooQuoteProvider`: one landing refresh asks for ~31
+ * symbols, at most once a minute per server instance (the use case memoises).
+ */
+export class PublicYahooSnapshotProvider extends YahooQuoteProvider {
+  private readonly meta = new Map<string, { previousClose: string | null; asOf: Date; spark: string[] }>();
+
+  override rateLimit(): RateLimitBudget {
+    return { requests: Count(90), perMillis: Millis(60_000), burst: Count(40) };
+  }
+
+  protected override async fetchRaw(request: QuoteRequest): Promise<readonly Quote[]> {
+    const quotes: Quote[] = [];
+    for (const ref of request.instruments) {
+      const symbol = this.codeFor(ref);
+      const payload = await this.getJson<YahooMetaPayload>(
+        `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=15m`,
+      );
+      if (payload.chart?.error) throw ProviderError.unknownSymbol(this.id, symbol);
+      const meta = payload.chart?.result?.[0]?.meta;
+      // Intraday closes for the landing sparkline; nulls/non-finite points are skipped, never zeroed.
+      const closes = payload.chart?.result?.[0]?.indicators?.quote?.[0]?.close ?? [];
+      const spark = closes
+        .filter((c): c is number => typeof c === "number" && Number.isFinite(c) && c > 0)
+        .map((c) => c.toFixed(8));
+      const price = meta?.regularMarketPrice;
+      if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) {
+        throw ProviderError.unknownSymbol(this.id, symbol);
+      }
+      const reported = meta?.currency?.toUpperCase() ?? ref.currency.code;
+      if (reported !== ref.currency.code) {
+        throw new ProviderError("MALFORMED_RESPONSE", this.id, `${symbol} quoted in ${reported}, expected ${ref.currency.code}.`);
+      }
+      // range=1d: chartPreviousClose is the prior session close (with 5d it is the close before the window).
+      const previous = meta?.previousClose ?? meta?.chartPreviousClose;
+      const asOf = meta?.regularMarketTime ? new Date(meta.regularMarketTime * 1000) : new Date(this.runtime.now());
+      this.meta.set(symbol, {
+        previousClose: typeof previous === "number" && Number.isFinite(previous) && previous > 0 ? previous.toFixed(8) : null,
+        asOf,
+        spark,
+      });
+      quotes.push(this.quote({ ref, asOf: CalendarDate.fromUtcInstant(asOf), quoteType: "CLOSE", price: UnitPrice.of(price.toFixed(8), ref.currency) }));
+    }
+    return quotes;
+  }
+
+  async snapshot(symbol: string, currency: "INR" | "USD"): Promise<PublicQuoteSnapshot> {
+    const today = CalendarDate.fromUtcInstant(new Date(this.runtime.now()));
+    const result = await this.fetchQuotes({
+      instruments: [{ instrumentId: `public:${symbol}`, symbol, assetClass: "COMMODITY", currency: Currency.of(currency), identifierType: "TICKER" }],
+      range: DateRange.of(today.plusDays(-7), today.plusDays(1)),
+      quoteType: "CLOSE",
+    });
+    if (!result.ok) throw result.error;
+    const quote = result.value[result.value.length - 1];
+    const meta = this.meta.get(symbol);
+    if (!quote || !meta) throw ProviderError.unknownSymbol(this.id, symbol);
+    return {
+      last: unitPriceDecimal(quote.price.scaled),
+      previousClose: meta.previousClose,
+      asOf: meta.asOf,
+      ...(meta.spark.length >= 2 ? { spark: meta.spark } : {}),
+    };
+  }
+}
+
+function unitPriceDecimal(scaled: bigint): string {
+  const negative = scaled < 0n;
+  const digits = (negative ? -scaled : scaled).toString().padStart(9, "0");
+  return `${negative ? "-" : ""}${digits.slice(0, -8)}.${digits.slice(-8)}`;
+}
+
+/** Wires the public landing source to the existing Yahoo and IBJA providers. */
+export function createPublicQuoteSource(runtime: ProviderRuntime = systemRuntime()): PublicQuoteSourcePort {
+  const fast: ProviderOptions = { maxAttempts: 1, requestTimeoutMs: 4_000 };
+  const yahoo = new PublicYahooSnapshotProvider(runtime, fast);
+  const ibja = new IbjaMetalProvider(runtime, fast);
+  return {
+    yahoo: (symbol, currency) => yahoo.snapshot(symbol, currency),
+    async ibjaPerGram() {
+      const today = CalendarDate.fromUtcInstant(new Date(runtime.now()));
+      const ref = (code: string): InstrumentRef => ({
+        instrumentId: `public:${code}`, symbol: code, assetClass: "COMMODITY", currency: Currency.INR, identifierType: "METAL",
+      });
+      const result = await ibja.fetchQuotes({
+        instruments: [ref("GOLD999"), ref("SILVER999")],
+        range: DateRange.of(today.plusDays(-10), today.plusDays(1)),
+        quoteType: "CLOSE",
+      });
+      if (!result.ok) throw result.error;
+      const latest = (id: string) => [...result.value].reverse().find((q) => q.instrumentId === id);
+      const gold = latest("public:GOLD999");
+      const silver = latest("public:SILVER999");
+      const newest = [gold, silver].filter((q) => q !== undefined).map((q) => q!.asOf.toISO()).sort().pop();
+      return {
+        gold: gold ? unitPriceDecimal(gold.price.scaled) : null,
+        silver: silver ? unitPriceDecimal(silver.price.scaled) : null,
+        asOf: newest ? new Date(`${newest}T00:00:00Z`) : new Date(runtime.now()),
+      };
+    },
+  };
+}
+
+/* ═══ Public market explorer — search, detail, history (display only) ══ */
+
+/**
+ * The narrow source `src/app/public-market.usecases.ts` reads. It returns Yahoo's
+ * JSON untouched (loosely typed) so the mapping — and every null it has to
+ * tolerate — lives in the use case where stubs can test it. Each method throws
+ * on failure; a `ProviderError` of kind `UNKNOWN_SYMBOL` means "no such symbol".
+ *
+ * Public scope: no user, no session, no DB. Display only, nothing is persisted.
+ */
+export type { PublicMarketSourcePort };
+
+/**
+ * Yahoo's free search and chart endpoints behind the base class's circuit
+ * breaker and the HTTP client's per-request timeout. The base token bucket only
+ * wraps `fetchQuotes`, so callers bound traffic themselves (per-IP limiter +
+ * memo in the public routes). A 404 / unknown symbol is a user typo, not an
+ * outage, so it does not count against the breaker.
+ */
+export class PublicYahooMarketProvider extends PublicYahooSnapshotProvider {
+  /** Cookie + crumb for quoteSummary, kept 30 min. Only a successful handshake is cached. */
+  private session: { cookie: string; crumb: string; at: number } | null = null;
+  private sessionLoad: Promise<{ cookie: string; crumb: string }> | null = null;
+
+  async rawJson(url: string, headers?: Record<string, string>): Promise<unknown> {
+    if (!this.breaker.allowsRequest) {
+      throw ProviderError.circuitOpen(this.id, this.breaker.openUntil ?? new Date(this.runtime.now()));
+    }
+    try {
+      const payload = await this.getJson<unknown>(url, headers);
+      this.breaker.recordSuccess();
+      return payload;
+    } catch (thrown) {
+      const unknownSymbol = thrown instanceof ProviderError && thrown.kind === "UNKNOWN_SYMBOL";
+      if (!unknownSymbol) this.breaker.recordFailure(thrown instanceof Error ? thrown.message : String(thrown));
+      throw thrown;
+    }
+  }
+
+  /**
+   * Yahoo's cookie + crumb handshake (research 2026-12-12): GET fc.yahoo.com for
+   * the A1/A3 cookies, then /v1/test/getcrumb with them. Server-side only; the
+   * cookie is Yahoo's anonymous consent cookie, never a user's.
+   */
+  private async yahooSession(): Promise<{ cookie: string; crumb: string }> {
+    const now = this.runtime.now();
+    if (this.session && now - this.session.at < 30 * 60_000) return this.session;
+    this.sessionLoad ??= (async () => {
+      const first = await this.runtime.http.get("https://fc.yahoo.com/", { timeoutMs: 4_000 });
+      const raw = Object.entries(first.headers ?? {}).find(([k]) => k.toLowerCase() === "set-cookie")?.[1] ?? "";
+      const cookie = raw
+        .split(/,(?=\s*[A-Za-z0-9_]+=)/)
+        .map((part) => part.split(";")[0].trim())
+        .filter((part) => /^[A-Za-z0-9_]+=/.test(part))
+        .join("; ");
+      if (!cookie) throw new ProviderError("UPSTREAM", this.id, "Yahoo session cookie missing.", false);
+      const crumb = (await this.getText("https://query2.finance.yahoo.com/v1/test/getcrumb", { cookie })).trim();
+      if (!/^[A-Za-z0-9./_-]{5,40}$/.test(crumb)) throw new ProviderError("UPSTREAM", this.id, "Yahoo crumb malformed.", false);
+      this.session = { cookie, crumb, at: this.runtime.now() };
+      return this.session;
+    })().finally(() => {
+      this.sessionLoad = null;
+    });
+    return this.sessionLoad;
+  }
+
+  /** v10 quoteSummary for one validated symbol; one retry with a fresh crumb on 401/403. */
+  async quoteSummary(symbol: string): Promise<unknown> {
+    const modules = "summaryDetail,defaultKeyStatistics,assetProfile,price";
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { cookie, crumb } = await this.yahooSession();
+      try {
+        return await this.rawJson(
+          `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
+            `?modules=${modules}&crumb=${encodeURIComponent(crumb)}`,
+          { cookie },
+        );
+      } catch (thrown) {
+        const rejected = thrown instanceof ProviderError && thrown.kind === "UPSTREAM" && /\((401|403)\)/.test(thrown.message);
+        if (!rejected || attempt === 1) throw thrown;
+        this.session = null;
+      }
+    }
+    throw new ProviderError("UPSTREAM", this.id, "quoteSummary unavailable.", false);
+  }
+}
+
+/** Wires the public explorer source. Inputs must already be validated by the use case. */
+export function createPublicMarketSource(runtime: ProviderRuntime = systemRuntime()): PublicMarketSourcePort {
+  const yahoo = new PublicYahooMarketProvider(runtime, { maxAttempts: 1, requestTimeoutMs: 4_000 });
+  return {
+    search: (query) =>
+      yahoo.rawJson(
+        `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}` +
+          "&quotesCount=10&newsCount=0&listsCount=0&enableFuzzyQuery=false",
+      ),
+    chart: (symbol, range, interval) =>
+      yahoo.rawJson(
+        `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
+          `?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}&includePrePost=false`,
+      ),
+    quoteSummary: (symbol) => yahoo.quoteSummary(symbol),
+  };
+}

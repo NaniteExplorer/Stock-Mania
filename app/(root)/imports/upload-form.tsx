@@ -5,7 +5,7 @@ import { InstitutionMark } from "@/ui/provider-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 import { Checkbox } from "@/components/ui/checkbox";
 import { stageStatementAction, type ImportActionState } from "./actions";
 
@@ -72,22 +72,15 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
     <form action={action} className="grid gap-4 md:grid-cols-2">
       <Field name="accountId" label="Account" required error={errors.accountId?.[0]}>
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             name="accountId"
             required
             defaultValue=""
+            placeholder="Choose an account"
             onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="" disabled>
-              Choose an account
-            </option>
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.label}
-              </option>
-            ))}
-          </NativeSelect>
+            options={accounts.map((account) => ({ value: account.id, label: account.label }))}
+          />
         )}
       </Field>
 

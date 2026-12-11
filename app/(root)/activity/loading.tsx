@@ -1,5 +1,5 @@
 import { Page, Panel } from "@/components/ui/page-shell";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Bone as Skeleton } from "@/ui/states/Skeleton";
 
 /** Three skeleton day groups (DESIGN §9e states). */
 export default function ActivityLoading() {

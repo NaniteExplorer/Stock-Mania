@@ -1,0 +1,228 @@
+/*
+ * CRED auth surface — sign-in, sign-up, forgot/reset password.
+ * Tokens only (.popTokens); plan: _architecture/requirements/cred-auth-404-logo.md
+ */
+.page {
+  composes: popTokens from "@/ui/shell/shell.module.css";
+  display: grid;
+  min-height: 100vh;
+  background: var(--pop-base);
+  color: var(--pop-t5);
+  font-family: var(--font-mk-sans), system-ui, sans-serif;
+}
+:global(body):has(.page) {
+  background-color: var(--pop-base);
+  background-image: none;
+}
+@media (min-width: 1024px) {
+  .page {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.page :focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.formCol {
+  display: flex;
+  flex-direction: column;
+  padding: 32px 24px;
+}
+@media (min-width: 640px) {
+  .formCol {
+    padding: 40px 40px;
+  }
+}
+@media (min-width: 1024px) {
+  .formCol {
+    padding: 48px 64px;
+  }
+}
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+.homeLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+  text-decoration: none;
+  transition: color var(--pop-ease);
+}
+.homeLink:hover {
+  color: var(--pop-t9);
+}
+.formWrap {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  padding: 40px 0;
+}
+.formInner {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* ---------- Right column: flat CRED panel ---------- */
+.aside {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  padding: 56px;
+  background: var(--pop-surface-1);
+  border-left: 1px solid var(--pop-divider);
+}
+@media (min-width: 1024px) {
+  .aside {
+    display: flex;
+  }
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+}
+.asideTitle {
+  margin: 0;
+  max-width: 480px;
+  font-family: var(--pop-serif);
+  font-weight: 500;
+  font-size: clamp(32px, 3.2vw, 44px);
+  line-height: 1.1;
+  color: var(--pop-t9);
+}
+.asideTitle em {
+  font-style: italic;
+  color: var(--pop-accent);
+}
+.asideLede {
+  margin: 0;
+  max-width: 440px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--pop-t5);
+}
+.list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-width: 480px;
+  border-top: 1px solid var(--pop-divider);
+}
+.listItem {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 14px;
+  align-items: start;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--pop-divider);
+}
+.listIcon {
+  width: 18px;
+  height: 18px;
+  color: var(--pop-t7);
+}
+.listLabel {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pop-t9);
+}
+.listDesc {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--pop-t5);
+}
+
+/* ---------- Screen content ---------- */
+.title {
+  margin: 0 0 12px;
+  font-family: var(--pop-serif);
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 1.1;
+  color: var(--pop-t9);
+}
+.lede {
+  margin: 0 0 32px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--pop-t5);
+}
+.lede strong {
+  font-weight: 600;
+  color: var(--pop-t9);
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.rowEnd {
+  display: flex;
+  justify-content: flex-end;
+}
+.center {
+  text-align: center;
+}
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pop-t9);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--pop-line);
+}
+.textLink:hover {
+  color: var(--pop-accent);
+  text-decoration-color: var(--pop-accent);
+}
+.muted {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--pop-t5);
+}
+.sentIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 20px;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-2);
+  color: var(--pop-gain);
+}
+/* One raised (plunk) primary CTA — shares the states recipe. */
+.cta {
+  composes: cta from "@/ui/states/states.module.css";
+}
+.ctaFull {
+  composes: cta from "@/ui/states/states.module.css";
+  width: 100%;
+  margin-top: 8px;
+}

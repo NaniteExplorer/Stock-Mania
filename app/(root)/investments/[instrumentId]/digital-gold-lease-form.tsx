@@ -5,6 +5,7 @@ import * as React from "react";
 import { openLeaseAction, type LeasingActionState } from "../leasing-actions";
 import { Input } from "../../../../components/ui/input";
 import { FormField as Field } from "./form-field";
+import { Button } from "@/components/ui/button";
 
 export default function DigitalGoldLeaseForm({ instrumentId, platform, availableGrams, defaultDate }: { instrumentId: string; platform: string; availableGrams: string; defaultDate: string }) {
   const [state, action, pending] = React.useActionState<LeasingActionState | null, FormData>(openLeaseAction, null);
@@ -47,7 +48,7 @@ export default function DigitalGoldLeaseForm({ instrumentId, platform, available
         {(props) => <Input {...props} name="sourceReference"  maxLength={120} />}
       </Field>
       <div className="md:col-span-3 flex items-center gap-3">
-        <button type="submit" className="btn-glow" disabled={pending || !closesOn}>{pending ? "Opening…" : "Open lease"}</button>
+        <Button type="submit" variant="default" disabled={pending || !closesOn}>{pending ? "Opening…" : "Open lease"}</Button>
         {state && <p className={state.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">{state.message}</p>}
       </div>
     </form>

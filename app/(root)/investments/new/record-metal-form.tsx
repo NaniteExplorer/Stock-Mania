@@ -36,8 +36,9 @@ import {
   type MetalKind,
 } from "./metal-identity";
 import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "../[instrumentId]/form-field";
+import { Button } from "@/components/ui/button";
 
 export default function RecordMetalForm({
   accounts,
@@ -129,19 +130,15 @@ export default function RecordMetalForm({
             hint="Part of the holding's identity — 999 and 995 fine are different grams."
           >
             {(props) => (
-              <NativeSelect
+              <Dropdown
                 {...props}
                 name="purity"
                 
                value={purity}
                 onChange={(event) => setPurity(event.target.value)}
-              >
-                {lane.purities.map((option) => (
-                  <option key={option.slug} value={option.slug}>
-                    {option.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[
+                ...lane.purities.map((option) => ({ value: option.slug, label: option.label, })),
+              ]} />
             )}
           </Field>
           <PlatformSelect
@@ -192,16 +189,16 @@ export default function RecordMetalForm({
 
         <Field name="side" label="Side" required error={errors.side?.[0]}>
           {(props) => (
-            <NativeSelect
+            <Dropdown
               {...props}
               name="side"
               
              value={side}
               onChange={(event) => setSide(event.target.value as "BUY" | "SELL")}
-            >
-              <option value="BUY">Buy</option>
-              <option value="SELL">Sell</option>
-            </NativeSelect>
+              options={[
+              { value: "BUY", label: "Buy", },
+              { value: "SELL", label: "Sell", },
+            ]} />
           )}
         </Field>
         <Field name="tradedOn" label="Date" required error={errors.tradedOn?.[0]}>
@@ -271,16 +268,9 @@ export default function RecordMetalForm({
             error={errors.settlementAccountId?.[0]}
           >
             {(props) => (
-              <NativeSelect {...props} name="settlementAccountId" required defaultValue="">
-                <option value="" disabled>
-                  Choose an account
-                </option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.label}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Dropdown {...props} name="settlementAccountId" required defaultValue="" options={[
+                ...accounts.map((account) => ({ value: account.id, label: account.label, })),
+              ]} placeholder={"Choose an account"} />
             )}
           </Field>
         )}
@@ -325,13 +315,13 @@ export default function RecordMetalForm({
         {side === "SELL" && (
           <Field name="method" label="Lot method">
             {(props) => (
-              <NativeSelect {...props} name="method" defaultValue="FIFO">
-                <option value="FIFO">FIFO</option>
-                <option value="LIFO">LIFO</option>
-                <option value="HIFO">HIFO</option>
-                <option value="AVERAGE_COST">Average cost</option>
-                <option value="SPECIFIC_ID">Specific lots</option>
-              </NativeSelect>
+              <Dropdown {...props} name="method" defaultValue="FIFO" options={[
+                { value: "FIFO", label: "FIFO", },
+                { value: "LIFO", label: "LIFO", },
+                { value: "HIFO", label: "HIFO", },
+                { value: "AVERAGE_COST", label: "Average cost", },
+                { value: "SPECIFIC_ID", label: "Specific lots", },
+              ]} />
             )}
           </Field>
         )}
@@ -372,15 +362,15 @@ export default function RecordMetalForm({
         </div>
 
         <div className="md:col-span-4 flex flex-wrap items-center gap-3">
-          <button
+          <Button
             type="submit"
-            className="btn-glow"
+            variant="default"
             disabled={
               pending || !identified || !preview.ok || (side === "SELL" && accounts.length === 0)
             }
           >
             {pending ? "Recording..." : `Record ${lane.noun}`}
-          </button>
+          </Button>
           {!preview.ok && identified && (
             <p className="text-xs text-(--fg-muted)">{preview.message}</p>
           )}

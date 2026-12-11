@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { saveTaxSettingsAction, type SettingsActionState } from "./actions";
@@ -98,10 +98,7 @@ export default function TaxSettingsForm(props: TaxSettingsFormProps) {
 
       <Field name="regimeKey" label="Statutory regime" error={errors.regimeKey?.[0]}>
         {(fieldProps) => (
-          <NativeSelect {...fieldProps} name="regimeKey" defaultValue={props.regimeKey}>
-            <option value="india-fy2025">India — from 23 July 2024</option>
-            <option value="india-fy2024">India — to 22 July 2024</option>
-          </NativeSelect>
+          <Dropdown {...fieldProps} name="regimeKey" defaultValue={props.regimeKey} options={[{ value: "india-fy2025", label: "India — from 23 July 2024" }, { value: "india-fy2024", label: "India — to 22 July 2024" }]} />
         )}
       </Field>
 

@@ -10,6 +10,8 @@ import { ChartPanel, Page as Shell, Masthead, Panel } from "../../../../componen
 import { Banner } from "../../../../components/ui/banner";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import ComparisonChart, { type ComparisonPoint, type ComparisonSeries } from "./comparison-chart";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export const metadata: Metadata = { title: "Compare holdings" };
 
@@ -186,24 +188,15 @@ export default async function ComparePage({
             ) : (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {holdings.map((instrument) => (
-                  <label
-                    key={instrument.id.value}
-                    className="flex items-start gap-2 rounded-lg border border-(--border)/70 p-3 text-sm text-(--fg-secondary)"
-                  >
-                    <input
-                      type="checkbox"
+                  <div key={instrument.id.value} className="rounded-lg border border-(--border)/70 p-3 text-sm text-(--fg-secondary)">
+                    <Checkbox
                       name="ids"
                       value={instrument.id.value}
                       defaultChecked={selectedIds.includes(instrument.id.value)}
-                      className="mt-0.5 size-4 shrink-0"
+                      label={instrument.symbol}
+                      description={`${instrument.name} · ${instrument.currency.code}`}
                     />
-                    <span className="min-w-0">
-                      <span className="block font-medium text-(--fg)">{instrument.symbol}</span>
-                      <span className="block text-xs text-(--fg-muted)">
-                        {instrument.name} · {instrument.currency.code}
-                      </span>
-                    </span>
-                  </label>
+                  </div>
                 ))}
               </div>
             )}
@@ -235,9 +228,9 @@ export default async function ComparePage({
             </div>
           </fieldset>
 
-          <button type="submit" className="btn-glow h-10 px-4 text-xs">
+          <Button type="submit" variant="default">
             Compare
-          </button>
+          </Button>
         </form>
       </Panel>
 

@@ -183,6 +183,13 @@
       "when": 1793811317639,
       "tag": "0025_bands_and_card_minimums",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797020774159,
+      "tag": "0026_user_role",
+      "breakpoints": true
     }
   ]
 }

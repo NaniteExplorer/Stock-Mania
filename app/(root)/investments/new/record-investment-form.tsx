@@ -13,8 +13,9 @@ import InstrumentSearch, { type ConfirmedInstrument } from "./instrument-search"
 import type { EntryLane } from "./entry-lane-nav";
 import { estimateInvestmentCharges, formatChargeMinor } from "./investment-charge-estimate";
 import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "../[instrumentId]/form-field";
+import { Button } from "@/components/ui/button";
 
 export interface AccountOption {
   id: string;
@@ -160,9 +161,9 @@ export default function RecordInvestmentForm({
             </Field>
             <Field name="kind" label="Investment type" required error={errors.kind?.[0]}>
               {(props) => (
-                <NativeSelect {...props} name="kind" value={manualKind} onChange={(event) => setManualKind(event.target.value as InstrumentKind)}>
-                  {MANUAL_KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
-                </NativeSelect>
+                <Dropdown {...props} name="kind" value={manualKind} onChange={(event) => setManualKind(event.target.value as InstrumentKind)} options={[
+                  ...MANUAL_KINDS.map((kind) => ({ value: kind, label: kindLabel(kind), })),
+                ]} />
               )}
             </Field>
             <Field name="isin" label="ISIN" error={errors.isin?.[0]}>
@@ -173,10 +174,10 @@ export default function RecordInvestmentForm({
             </Field>
             <Field name="currency" label="Currency" required error={errors.currency?.[0]}>
               {(props) => (
-                <NativeSelect {...props} name="currency" value={manualCurrency} onChange={(event) => setManualCurrency(event.target.value as "INR" | "USD")}>
-                  <option value="INR">INR</option>
-                  <option value="USD">USD</option>
-                </NativeSelect>
+                <Dropdown {...props} name="currency" value={manualCurrency} onChange={(event) => setManualCurrency(event.target.value as "INR" | "USD")} options={[
+                  { value: "INR", label: "INR", },
+                  { value: "USD", label: "USD", },
+                ]} />
               )}
             </Field>
             </div>
@@ -207,10 +208,10 @@ export default function RecordInvestmentForm({
 
         <Field name="side" label="Side" required error={errors.side?.[0]}>
           {(props) => (
-            <NativeSelect {...props} name="side" value={side} onChange={(event) => setSide(event.target.value as "BUY" | "SELL")}>
-              <option value="BUY">Buy</option>
-              <option value="SELL">Sell</option>
-            </NativeSelect>
+            <Dropdown {...props} name="side" value={side} onChange={(event) => setSide(event.target.value as "BUY" | "SELL")} options={[
+              { value: "BUY", label: "Buy", },
+              { value: "SELL", label: "Sell", },
+            ]} />
           )}
         </Field>
         <Field name="tradedOn" label="Trade date" required error={errors.tradedOn?.[0]}>
@@ -225,10 +226,9 @@ export default function RecordInvestmentForm({
 
         <Field name="settlementAccountId" label={side === "BUY" ? "Paid from" : "Proceeds to"} required error={errors.settlementAccountId?.[0]}>
           {(props) => (
-            <NativeSelect {...props} name="settlementAccountId" required defaultValue="">
-              <option value="" disabled>Choose an account</option>
-              {accounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
-            </NativeSelect>
+            <Dropdown {...props} name="settlementAccountId" required defaultValue="" options={[
+              ...accounts.map((account) => ({ value: account.id, label: account.label, })),
+            ]} placeholder={"Choose an account"} />
           )}
         </Field>
         <PlatformSelect platforms={platforms} instrumentKind={selectedKind} error={errors.institutionId?.[0] ?? errors.newPlatformName?.[0]} onPlatformNameChange={setPlatformName} />
@@ -236,10 +236,10 @@ export default function RecordInvestmentForm({
         {(selectedKind === "LISTED_EQUITY" || selectedKind === "ETF") && (
           <Field name="segment" label="Product" hint="Delivery and intraday have different STT, stamp and brokerage rules.">
             {(props) => (
-              <NativeSelect {...props} name="segment" value={segment} onChange={(event) => setSegment(event.target.value as typeof segment)}>
-                <option value="EQ_DELIVERY">Delivery</option>
-                <option value="EQ_INTRADAY">Intraday</option>
-              </NativeSelect>
+              <Dropdown {...props} name="segment" value={segment} onChange={(event) => setSegment(event.target.value as typeof segment)} options={[
+                { value: "EQ_DELIVERY", label: "Delivery", },
+                { value: "EQ_INTRADAY", label: "Intraday", },
+              ]} />
             )}
           </Field>
         )}
@@ -265,9 +265,9 @@ export default function RecordInvestmentForm({
                 <p className="mt-1 text-xs text-(--fg-secondary)">{estimate.note}</p>
               </div>
               {estimate.supported && (
-                <button
+                <Button
                   type="button"
-                  className="ghost-btn h-9 px-3 text-xs"
+                  variant="outline" size="sm"
                   onClick={() => {
                     setBrokerage(formatChargeMinor(estimate.brokerageMinor));
                     setExchangeFees(formatChargeMinor(estimate.exchangeFeesMinor));
@@ -275,7 +275,7 @@ export default function RecordInvestmentForm({
                   }}
                 >
                   Use estimate
-                </button>
+                </Button>
               )}
             </div>
             {estimate.lines.length > 0 && (
@@ -305,13 +305,13 @@ export default function RecordInvestmentForm({
             </Field>
             <Field name="method" label="Lot method">
               {(props) => (
-                <NativeSelect {...props} name="method" defaultValue="FIFO">
-                  <option value="FIFO">FIFO</option>
-                  <option value="LIFO">LIFO</option>
-                  <option value="HIFO">HIFO</option>
-                  <option value="AVERAGE_COST">Average cost</option>
-                  <option value="SPECIFIC_ID">Specific lots</option>
-                </NativeSelect>
+                <Dropdown {...props} name="method" defaultValue="FIFO" options={[
+                  { value: "FIFO", label: "FIFO", },
+                  { value: "LIFO", label: "LIFO", },
+                  { value: "HIFO", label: "HIFO", },
+                  { value: "AVERAGE_COST", label: "Average cost", },
+                  { value: "SPECIFIC_ID", label: "Specific lots", },
+                ]} />
               )}
             </Field>
           </>
@@ -325,9 +325,9 @@ export default function RecordInvestmentForm({
         </div>
 
         <div className="md:col-span-4 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-glow" disabled={pending || !addable || accounts.length === 0}>
+          <Button type="submit" variant="default" disabled={pending || !addable || accounts.length === 0}>
             {pending ? "Recording..." : "Record investment"}
-          </button>
+          </Button>
           {state && (
             <p className={state.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
               {state.message}

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { NAV_GROUPS, activeNavHref } from "@/ui/nav";
 import { BrandMark } from "@/components/Logo";
 import type { DebtHeaderFigures } from "@/ui/debt-header";
-import { ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { ArrowUpRight, ArrowDownRight, ArrowLeft } from "lucide-react";
 import styles from "@/ui/shell/shell.module.css";
 
 export interface SidebarSummary {
@@ -20,7 +20,7 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
 
   return (
     <aside className={styles.sidebar}>
-      <Link href="/dashboard" className={styles.sidebarBrand}>
+      <Link href="/" className={styles.sidebarBrand} aria-label="stockMania home">
         <BrandMark variant="pop" subtitle="Wealth OS" />
       </Link>
 
@@ -98,6 +98,11 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
           Your entries change only when you edit them or request a price refresh.
         </p>
       </div>
+
+      <Link href="/" className={styles.backHome}>
+        <ArrowLeft className={styles.itemIcon} aria-hidden="true" />
+        Back to home
+      </Link>
     </aside>
   );
 };

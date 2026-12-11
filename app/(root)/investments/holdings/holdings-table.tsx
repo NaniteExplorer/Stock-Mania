@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
 import { Currency, Money } from "@/core/money";
 import { groupLabel, kindLabel } from "@/domain/asset-groups";
 import type { InstrumentKind } from "@/domain/instruments";
@@ -8,9 +7,10 @@ import { formatMoney } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
-import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { Banner } from "../../../../components/ui/banner";
+import { Button } from "../../../../components/ui/button";
+import { SearchInput } from "../../../../components/ui/search-input";
 
 export type HoldingStatusFilter = "" | "priced" | "stale" | "unpriced" | "fx-unavailable";
 
@@ -47,35 +47,26 @@ export default function HoldingsTable({
       ) : undefined}
     >
       <form className="mb-3 grid gap-2 md:grid-cols-[minmax(16rem,1fr)_12rem_14rem_auto]" action="/investments/holdings">
-        <label className="relative">
-          <span className="sr-only">Search holdings</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-(--fg-muted)" aria-hidden />
-          <Input
+        <SearchInput
+            aria-label="Search holdings"
             name="q"
-            type="search"
             defaultValue={query}
-            className="pl-9"
             placeholder="Search symbol, name, platform or currency"
           />
-        </label>
         <label>
           <span className="sr-only">Price status</span>
-          <NativeSelect name="status" defaultValue={status}>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </NativeSelect>
+          <Dropdown name="status" defaultValue={status} options={[
+            ...STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label, })),
+          ]} />
         </label>
         <label>
           <span className="sr-only">Investment type</span>
-          <NativeSelect name="kind" defaultValue={kind}>
-            <option value="">All investment types</option>
-            {kinds.map((item) => (
-              <option key={item.kind} value={item.kind}>{item.label}</option>
-            ))}
-          </NativeSelect>
+          <Dropdown name="kind" defaultValue={kind} options={[
+            { value: "", label: "All investment types", },
+            ...kinds.map((item) => ({ value: item.kind, label: item.label, })),
+          ]} />
         </label>
-        <button type="submit" className="primary-btn h-10 px-4 text-xs">Apply</button>
+        <Button type="submit" variant="default">Apply</Button>
       </form>
 
       {rows.length === 0 ? (

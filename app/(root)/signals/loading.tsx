@@ -1,5 +1,5 @@
 import { Page, Panel } from "../../../components/ui/page-shell";
-import { Skeleton } from "../../../components/ui/skeleton";
+import { Bone as Skeleton } from "@/ui/states/Skeleton";
 
 /** Skeleton masthead and one skeleton per panel (DESIGN §5, §8.3 states). */
 export default function SignalsLoading() {

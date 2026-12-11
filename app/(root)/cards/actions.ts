@@ -1,5 +1,6 @@
 "use server";
 
+import { todayInIST } from "@/core/time/today";
 import { safeError } from "@/infra/safe-log";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -208,7 +209,7 @@ export async function recordMinimumDueAction(_previous: CardActionState | null, 
   const { accountId, statementThrough, amount } = parsed.data;
   try {
     const { userId, record } = await services().cards.minimumDues.writes();
-    const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const today = todayInIST();
     const result = await record.execute({ userId, accountId: AccountId.from(accountId), statementThrough, amount, asOf: today });
     if (!result.ok) return { ok: false, message: result.error.message, fieldErrors: { amount: [result.error.message] } };
   } catch (error) {

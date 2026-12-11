@@ -1,0 +1,53 @@
+/*
+ * Analysis chart chrome (plan: public-stock-explorer.md, "Analysis chart").
+ * Tokens only: the `.marketing` block in src/ui/tokens.css. Square corners, flat.
+ */
+
+.wrap {
+  display: grid;
+  gap: 8px;
+}
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 22px;
+  font-size: 12px;
+  color: var(--mk-t5);
+  font-variant-numeric: tabular-nums;
+}
+.readout b {
+  color: var(--mk-ink);
+  font-weight: 500;
+}
+.when {
+  color: var(--mk-t7);
+}
+.up {
+  color: var(--mk-up);
+}
+.dn {
+  color: var(--mk-dn);
+}
+.canvas {
+  position: relative;
+  width: 100%;
+  height: clamp(360px, 58vh, 620px);
+  touch-action: pan-y;
+}
+.loading {
+  width: 100%;
+  height: clamp(360px, 58vh, 620px);
+  background: var(--mk-s2);
+  animation: pulse 1.6s ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+  }
+}

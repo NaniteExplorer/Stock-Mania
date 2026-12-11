@@ -43,10 +43,15 @@ section("A03 — nothing is hard-deleted");
  *                     nothing and tombstoning it would mean filtering it out of
  *                     every lookup forever.
  *
+ *   tier-history-store.ts  `dailyWriteQueues.delete(db)` removes an in-memory
+ *                     Map entry (a per-database write queue), not a table row.
+ *                     The `db` here is the Map key; no row is deleted.
+ *
  * Anything else deleting rows is a bug, not a style choice.
  */
 const DELETE_ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "src/infra/unit-of-work.ts": ["projectionCache"],
+  "src/infra/tier-history-store.ts": ["db"],
 };
 
 const offenders: string[] = [];

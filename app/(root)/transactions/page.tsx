@@ -12,9 +12,9 @@ import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { Kpi, KpiStrip, Masthead, Page as PageShell } from "../../../components/ui/page-shell";
 import { Banner } from "../../../components/ui/banner";
 import { Button } from "../../../components/ui/button";
-import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { Dropdown } from "../../../components/ui/dropdown";
+import { SearchInput } from "../../../components/ui/search-input";
 import RegisterTable, { type RegisterRow } from "./register-table";
 import { Count } from "@/core/units";
 import {
@@ -167,12 +167,14 @@ export default async function Page({
       <form method="get" action="/transactions" className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter the register">
         <Label className="flex-col items-start text-xs text-(--fg-secondary)">
           Account
-          <NativeSelect name="accountId" defaultValue={filter.accountId ?? ""}>
-            <option value="">Any</option>
-            {accounts.filter((account) => account.type.isBalanceSheet).map((account) => (
-              <option key={account.id.value} value={account.id.value}>{account.displayName}</option>
-            ))}
-          </NativeSelect>
+          <Dropdown
+            name="accountId"
+            defaultValue={filter.accountId ?? ""}
+            options={[
+              { value: "", label: "Any" },
+              ...accounts.filter((account) => account.type.isBalanceSheet).map((account) => ({ value: account.id.value, label: account.displayName })),
+            ]}
+          />
         </Label>
         {(["from", "to"] as const).map((key) => (
           <Label key={key} className="flex-col items-start text-xs text-(--fg-secondary)">
@@ -190,18 +192,17 @@ export default async function Page({
         ))}
         <Label className="flex-col items-start text-xs text-(--fg-secondary)">
           Type
-          <NativeSelect name="kind" defaultValue={filter.kind ?? ""}>
-            <option value="">Any</option>
-            {FILTER_KINDS.map((kind) => (
-              <option key={kind} value={kind}>{KIND_LABELS[kind] ?? kind}</option>
-            ))}
-          </NativeSelect>
+          <Dropdown
+            name="kind"
+            defaultValue={filter.kind ?? ""}
+            options={[{ value: "", label: "Any" }, ...FILTER_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] ?? kind }))]}
+          />
         </Label>
         <Label className="flex-col items-start text-xs text-(--fg-secondary)">
           Narration or reference
-          <Input type="search" name="q" defaultValue={filter.q ?? ""} />
+          <SearchInput name="q" defaultValue={filter.q ?? ""} />
         </Label>
-        <button type="submit" className="ghost-btn h-10 px-4 text-xs">Apply filter</button>
+        <Button type="submit" variant="outline">Apply filter</Button>
         {(isFiltered(filter) || fieldErrors) && (
           <Link href="/transactions" className="text-xs text-(--fg-secondary) hover:underline">Clear filter</Link>
         )}

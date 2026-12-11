@@ -26,11 +26,12 @@
  */
 
 import * as React from "react";
-import { Check, Search, TriangleAlert } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import type { InvestmentSearchCandidate, InvestmentSearchResult } from "../catalog-actions";
 import { searchInstrumentCatalogAction } from "../catalog-actions";
 import { addableReference } from "../entry-identity";
-import { Input } from "../../../../components/ui/input";
+import { Button } from "@/components/ui/button";
+import { SearchInput } from "@/components/ui/search-input";
 
 export interface ConfirmedInstrument {
   candidate: InvestmentSearchCandidate | null;
@@ -165,8 +166,7 @@ export default function InstrumentSearch({
     <div className="space-y-4">
       <div className="flex gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-(--fg-muted)" aria-hidden />
-          <Input
+          <SearchInput
             id="instrumentSearch"
             aria-label="Search the instrument catalogue"
             aria-describedby="instrument-search-hint"
@@ -196,7 +196,7 @@ export default function InstrumentSearch({
             /* The library Input carries its own horizontal padding, which ties on specificity
                with a plain `pl-9` and wins on order — the magnifier then sits on
                top of the first character. The important flag settles it. */
-            className="w-full !pl-9 !pr-10"
+            className="!pr-10"
             placeholder="NSE ticker, AMFI scheme code, ISIN or US ticker"
          />
           {/* The spinner is a static ring under reduced motion: `motion-safe`
@@ -208,9 +208,9 @@ export default function InstrumentSearch({
            />
           )}
         </div>
-        <button type="button" className="ghost-btn h-10 px-4 text-xs" disabled={pending} onClick={submitSearch}>
+        <Button type="button" variant="outline" disabled={pending} onClick={submitSearch}>
           {pending ? "Searching..." : "Search"}
-        </button>
+        </Button>
       </div>
 
       <p id="instrument-search-hint" className="text-xs text-(--fg-muted)">
@@ -236,12 +236,12 @@ export default function InstrumentSearch({
           <div className="min-w-0">
             <p className="text-sm text-(--loss)">{failure}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className="ghost-btn h-9 px-3 text-xs" onClick={submitSearch}>
+              <Button type="button" variant="outline" size="sm" onClick={submitSearch}>
                 Retry
-              </button>
-              <button type="button" className="ghost-btn h-9 px-3 text-xs" onClick={confirmManual}>
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={confirmManual}>
                 Manual historical entry
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -347,21 +347,21 @@ export default function InstrumentSearch({
                   ? `Quote reference: ${stagedReference.quoteRef}. This reference never fills the execution price.`
                   : (stagedReference?.reason ?? "")}
               </p>
-              <button
+              <Button
                 type="button"
-                className="btn-glow mt-3 h-10 px-4 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                variant="default" className="mt-3"
                 disabled={!stagedReference?.ok}
                 onClick={confirmStaged}
               >
                 Use this identity
-              </button>
+              </Button>
             </div>
           )}
 
           {result.manualEntryAllowed && (
-            <button type="button" className="ghost-btn mt-3 h-10 px-4 text-xs" onClick={confirmManual}>
+            <Button type="button" variant="outline" className="mt-3" onClick={confirmManual}>
               Manual historical entry
-            </button>
+            </Button>
           )}
         </div>
       )}

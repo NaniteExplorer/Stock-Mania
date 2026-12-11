@@ -20,10 +20,11 @@
  * un-cache it, because there is nothing to undo.
  */
 
+import { todayInIST } from "@/core/time/today";
 import { revalidatePath } from "next/cache";
 import { UserId } from "@/core/kernel";
 import { Currency } from "@/core/money";
-import { CalendarDate, DateRange } from "@/core/time";
+import { DateRange } from "@/core/time";
 import type { IdentifierType, InstrumentRef, QuoteType } from "@/domain/pricing";
 import { services } from "@/infra/container";
 import { listMarketSyncUserIds } from "@/infra/market-sync-users";
@@ -78,7 +79,7 @@ export async function GET(request: Request): Promise<Response> {
       }
     }
 
-    const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const today = todayInIST();
     const currencies = [...new Set(instruments
       .map((instrument) => instrument.currency.code)
       .filter((currency) => currency !== Currency.reporting.code))];

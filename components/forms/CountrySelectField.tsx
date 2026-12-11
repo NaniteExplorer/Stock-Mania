@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import s from "./forms.module.css";
 import { COUNTRIES, countryByCode, flagEmoji } from "@/ui/countries";
 
 type CountrySelectProps<T extends FieldValues> = {
@@ -42,7 +43,7 @@ const CountrySelect = ({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="country-select-trigger"
+          className={s.trigger}
         >
           {selected ? (
             <span className="flex items-center gap-2">
@@ -55,12 +56,12 @@ const CountrySelect = ({
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-full p-0 bg-gray-800 border-gray-600" align="start">
-        <Command className="bg-gray-800 border-gray-600">
+      <PopoverContent className={cn("w-full p-0", s.menu)} align="start">
+        <Command className={s.menuInner}>
           <CommandInput placeholder="Search countries..." className="country-select-input" />
           <CommandEmpty className="country-select-empty">No country found.</CommandEmpty>
-          <CommandList className="max-h-60 bg-gray-800 scrollbar-hide-default">
-            <CommandGroup className="bg-gray-800">
+          <CommandList className={cn("max-h-60 scrollbar-hide-default", s.menuInner)}>
+            <CommandGroup className={s.menuInner}>
               {COUNTRIES.map((country) => (
                 <CommandItem
                   key={country.code}
@@ -69,11 +70,11 @@ const CountrySelect = ({
                     onChange(country.code);
                     setOpen(false);
                   }}
-                  className="country-select-item"
+                  className={s.menuItem}
                 >
                   <Check
                     className={cn(
-                      "mr-2 h-4 w-4 text-brand-500",
+                      "mr-2 h-4 w-4", s.check,
                       value === country.code ? "opacity-100" : "opacity-0",
                     )}
                   />
@@ -99,8 +100,8 @@ export const CountrySelectField = <T extends FieldValues>({
   required = false,
 }: CountrySelectProps<T>) => {
   return (
-    <div className="space-y-2">
-      <Label htmlFor={name} className="form-label">
+    <div className={s.field}>
+      <Label htmlFor={name} className={s.label}>
         {label}
       </Label>
       <Controller
@@ -111,8 +112,8 @@ export const CountrySelectField = <T extends FieldValues>({
           <CountrySelect value={field.value} onChange={field.onChange} />
         )}
       />
-      {error && <p className="text-sm text-red-500">{error.message}</p>}
-      <p className="text-xs text-gray-500">
+      {error && <p className={s.error} role="alert">{error.message}</p>}
+      <p className={s.hint}>
         Used to pick sensible currency and market defaults.
       </p>
     </div>

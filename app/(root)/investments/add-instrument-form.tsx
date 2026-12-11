@@ -4,12 +4,14 @@ import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "../../../components/ui/input";
-import { NativeSelect } from "../../../components/ui/native-select";
 import type { InstrumentKind } from "@/domain/instruments";
 import { ASSET_GROUPS, groupBlurb, groupLabel, kindLabel, kindsIn, type AssetGroup } from "@/domain/asset-groups";
 import { hintsFor } from "@/ui/instrument-hints";
 import { addInstrumentAction, type InvestingActionState } from "./actions";
 import { PlatformSelect, type PlatformOption } from "./platform-select";
+import { Button } from "@/components/ui/button";
+import { Dropdown } from "@/components/ui/dropdown";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /**
  * Add an instrument.
@@ -68,20 +70,21 @@ export default function AddInstrumentForm({
         <div className="grid gap-4 md:grid-cols-2">
           <Field name="category" label="Investment category" hint={groupBlurb(category)}>
             {(props) => (
-              <NativeSelect {...props} name="category" value={category} onChange={(event) => {
+              <Dropdown {...props} name="category" value={category} onChange={(event) => {
                 const next = event.target.value as AssetGroup;
                 setCategory(next);
                 setKind(kindsIn(next)[0]);
-              }}>
-                {ASSET_GROUPS.map((group) => <option key={group} value={group}>{groupLabel(group)}</option>)}
-              </NativeSelect>
+              }}
+                options={[
+                ...ASSET_GROUPS.map((group) => ({ value: group, label: groupLabel(group), })),
+              ]} />
             )}
           </Field>
           <Field name="kind" label="Investment type" required error={errors.kind?.[0]}>
             {(props) => (
-              <NativeSelect {...props} name="kind" value={kind} onChange={(event) => setKind(event.target.value as InstrumentKind)}>
-                {kindsIn(category).map((item) => <option key={item} value={item}>{kindLabel(item)}</option>)}
-              </NativeSelect>
+              <Dropdown {...props} name="kind" value={kind} onChange={(event) => setKind(event.target.value as InstrumentKind)} options={[
+                ...kindsIn(category).map((item) => ({ value: item, label: kindLabel(item), })),
+              ]} />
             )}
           </Field>
         </div>
@@ -111,44 +114,32 @@ export default function AddInstrumentForm({
       <div className="hidden">
       <Field name="legacyKindPicker" label="Kind">
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             name="legacyKindPicker"
             value={kind}
             onChange={(event) => setKind(event.target.value as InstrumentKind)}
-          >
-            <optgroup label="Equity">
-              <option value="LISTED_EQUITY">Listed equity</option>
-              <option value="ETF">ETF</option>
-            </optgroup>
-            <optgroup label="Mutual funds">
-              <option value="INDEX_FUND">Index fund</option>
-              <option value="MUTUAL_FUND">Mutual fund (equity)</option>
-              <option value="ELSS_FUND">ELSS (3-year lock)</option>
-              <option value="LIQUID_FUND">Liquid fund (slab-taxed)</option>
-              <option value="DEBT_FUND">Debt fund (slab-taxed)</option>
-            </optgroup>
-            <optgroup label="Digital metals">
-              <option value="DIGITAL_GOLD">Digital gold (grams)</option>
-              <option value="DIGITAL_SILVER">Digital silver (grams)</option>
-              <option value="DIGITAL_PLATINUM">Digital platinum (grams)</option>
-              <option value="SOVEREIGN_GOLD_BOND">Sovereign gold bond</option>
-            </optgroup>
-            <optgroup label="Fixed income">
-              <option value="BOND">Bond</option>
-              <option value="GOVT_SECURITY">Government security</option>
-            </optgroup>
-            <optgroup label="Real estate">
-              <option value="REIT">REIT</option>
-            </optgroup>
-            <optgroup label="Crypto">
-              <option value="CRYPTO">Crypto (VDA)</option>
-            </optgroup>
-            <optgroup label="Derivatives">
-              <option value="OPTION">Option (F&amp;O — business income)</option>
-              <option value="FUTURE">Future (F&amp;O — business income)</option>
-            </optgroup>
-          </NativeSelect>
+          
+            options={[
+              { value: "LISTED_EQUITY", label: "Listed equity", group: "Equity" },
+              { value: "ETF", label: "ETF", group: "Equity" },
+              { value: "INDEX_FUND", label: "Index fund", group: "Mutual funds" },
+              { value: "MUTUAL_FUND", label: "Mutual fund (equity)", group: "Mutual funds" },
+              { value: "ELSS_FUND", label: "ELSS (3-year lock)", group: "Mutual funds" },
+              { value: "LIQUID_FUND", label: "Liquid fund (slab-taxed)", group: "Mutual funds" },
+              { value: "DEBT_FUND", label: "Debt fund (slab-taxed)", group: "Mutual funds" },
+              { value: "DIGITAL_GOLD", label: "Digital gold (grams)", group: "Digital metals" },
+              { value: "DIGITAL_SILVER", label: "Digital silver (grams)", group: "Digital metals" },
+              { value: "DIGITAL_PLATINUM", label: "Digital platinum (grams)", group: "Digital metals" },
+              { value: "SOVEREIGN_GOLD_BOND", label: "Sovereign gold bond", group: "Digital metals" },
+              { value: "BOND", label: "Bond", group: "Fixed income" },
+              { value: "GOVT_SECURITY", label: "Government security", group: "Fixed income" },
+              { value: "REIT", label: "REIT", group: "Real estate" },
+              { value: "CRYPTO", label: "Crypto (VDA)", group: "Crypto" },
+              { value: "OPTION", label: "Option (F&O — business income)", group: "Derivatives" },
+              { value: "FUTURE", label: "Future (F&O — business income)", group: "Derivatives" },
+            ]}
+          />
         )}
       </Field>
       </div>
@@ -161,10 +152,10 @@ export default function AddInstrumentForm({
         error={errors.currency?.[0]}
       >
         {(props) => (
-          <NativeSelect {...props} name="currency" defaultValue="INR">
-            <option value="INR">INR — Indian rupee</option>
-            <option value="USD">USD — US dollar</option>
-          </NativeSelect>
+          <Dropdown {...props} name="currency" defaultValue="INR" options={[
+            { value: "INR", label: "INR — Indian rupee", },
+            { value: "USD", label: "USD — US dollar", },
+          ]} />
         )}
       </Field>
 
@@ -196,12 +187,12 @@ export default function AddInstrumentForm({
         error={errors.quoteRef?.[0]}
       >
         {(props) => isDigitalMetal ? (
-          <NativeSelect {...props} name="quoteRef" key={kind} defaultValue={hint.quoteRef}>
-            {kind === "DIGITAL_GOLD" && <option key="gold-999" value="GOLD999">24K gold (99.9% purity)</option>}
-            {kind === "DIGITAL_GOLD" && <option key="gold-995" value="GOLD995">22K gold (99.5% benchmark)</option>}
-            {kind === "DIGITAL_SILVER" && <option key="silver-999" value="SILVER999">Fine silver (99.9% purity)</option>}
-            {kind === "DIGITAL_PLATINUM" && <option key="platinum-999" value="PLATINUM999">Fine platinum (99.9% purity)</option>}
-          </NativeSelect>
+          <Dropdown {...props} name="quoteRef" key={kind} defaultValue={hint.quoteRef} options={[
+            ...(kind === "DIGITAL_GOLD" ? [{ value: "GOLD999", label: "24K gold (99.9% purity)", }] : []),
+            ...(kind === "DIGITAL_GOLD" ? [{ value: "GOLD995", label: "22K gold (99.5% benchmark)", }] : []),
+            ...(kind === "DIGITAL_SILVER" ? [{ value: "SILVER999", label: "Fine silver (99.9% purity)", }] : []),
+            ...(kind === "DIGITAL_PLATINUM" ? [{ value: "PLATINUM999", label: "Fine platinum (99.9% purity)", }] : []),
+          ]} />
         ) : (
           <Input
             {...props}
@@ -227,20 +218,19 @@ export default function AddInstrumentForm({
           error={errors.underlying?.[0]}
         >
           {(props) => (
-            <NativeSelect {...props} name="underlying" defaultValue="EQUITY">
-              <option value="EQUITY">Equity</option>
-              <option value="DEBT">Debt (slab-taxed)</option>
-              <option value="GOLD">Gold</option>
-            </NativeSelect>
+            <Dropdown {...props} name="underlying" defaultValue="EQUITY" options={[
+              { value: "EQUITY", label: "Equity", },
+              { value: "DEBT", label: "Debt (slab-taxed)", },
+              { value: "GOLD", label: "Gold", },
+            ]} />
           )}
         </Field>
       )}
 
       {kind === "DEBT_FUND" && (
-        <label className="flex items-center gap-2 text-sm text-(--fg-secondary) md:col-span-3">
-          <input type="checkbox" name="legacyUnits" className="h-4 w-4" />
-          These units were bought before 1 April 2023 (they keep indexation and the 20% long-term rate)
-        </label>
+        <div className="md:col-span-3">
+          <Checkbox name="legacyUnits" label="These units were bought before 1 April 2023 (they keep indexation and the 20% long-term rate)" />
+        </div>
       )}
 
       {isContract && (
@@ -286,10 +276,10 @@ export default function AddInstrumentForm({
         <>
           <Field name="right" label="Call or put" required error={errors.right?.[0]}>
             {(props) => (
-              <NativeSelect {...props} name="right" defaultValue="CALL">
-                <option value="CALL">Call</option>
-                <option value="PUT">Put</option>
-              </NativeSelect>
+              <Dropdown {...props} name="right" defaultValue="CALL" options={[
+                { value: "CALL", label: "Call", },
+                { value: "PUT", label: "Put", },
+              ]} />
             )}
           </Field>
 
@@ -330,9 +320,9 @@ export default function AddInstrumentForm({
       )}
 
       <div className="md:col-span-3 flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-glow" disabled={pending}>
+        <Button type="submit" variant="default" disabled={pending}>
           {pending ? "Adding…" : "Add instrument"}
-        </button>
+        </Button>
         {state && (
           <p className={state.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
             {state.message}

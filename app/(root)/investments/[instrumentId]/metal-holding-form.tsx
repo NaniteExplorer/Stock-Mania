@@ -4,8 +4,9 @@ import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { recordMetalHoldingAction, type InvestingActionState } from "../actions";
 import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
+import { Button } from "@/components/ui/button";
 
 export interface FundingAccount {
   id: string;
@@ -108,20 +109,16 @@ export default function MetalHoldingForm({
         hint="The account the money left. Buying gold does not change your net worth — it moves it."
       >
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             name="fundingAccountId"
             
            defaultValue={accounts[0]?.id ?? "OPENING"}
            required
-          >
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.label}
-              </option>
-            ))}
-            <option value="OPENING">Already owned — no payment to record</option>
-          </NativeSelect>
+            options={[
+            ...accounts.map((account) => ({ value: account.id, label: account.label, })),
+            { value: "OPENING", label: "Already owned — no payment to record", },
+          ]} />
         )}
       </Field>
       <Field name="recordedOn" label="As of" required error={errors.recordedOn?.[0]}>
@@ -136,9 +133,9 @@ export default function MetalHoldingForm({
         )}
       </Field>
       <div className="flex items-center gap-3 md:col-span-3">
-        <button type="submit" className="btn-glow" disabled={pending}>
+        <Button type="submit" variant="default" disabled={pending}>
           {pending ? "Recording…" : "Add investment"}
-        </button>
+        </Button>
         {state && (
           <p className={state.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"} role="status">
             {state.message}

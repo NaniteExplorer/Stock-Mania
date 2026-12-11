@@ -4,6 +4,8 @@ import "./globals.css";
 import React from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { BRAND } from "@/branding/brand";
+import { displayFont, sansFont } from "@/ui/fonts";
+import states from "@/ui/states/states.module.css";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -30,10 +32,29 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${plexMono.variable}`} data-scroll-behavior="smooth">
+    <html lang="en" className={`${inter.variable} ${plexMono.variable} ${displayFont.variable} ${sansFont.variable}`} data-scroll-behavior="smooth">
       <body className="antialiased">
         {children}
-        <Toaster />
+        {/* CRED toasts: flat #141414-ish surface, hairline, square, gain/loss edge. Library
+            defaults (components/ui/sonner.tsx, Codex) are overridden from the mount point. */}
+        <Toaster
+          theme="dark"
+          className={states.toaster}
+          style={{ "--border-radius": "0px", "--normal-bg": "var(--pop-menu)", "--normal-text": "var(--pop-t9)", "--normal-border": "var(--pop-hairline)" } as React.CSSProperties}
+          toastOptions={{
+            classNames: {
+              toast: states.toast,
+              title: states.toastTitle,
+              description: states.toastDescription,
+              success: states.toastSuccess,
+              error: states.toastError,
+              warning: states.toastWarning,
+              info: states.toastInfo,
+              closeButton: states.toastClose,
+              actionButton: states.toastAction,
+            },
+          }}
+        />
       </body>
     </html>
   );

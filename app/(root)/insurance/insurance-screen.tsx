@@ -5,7 +5,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from ".
 import { TextCell } from "../../../components/ui/data-cell";
 import { UnknownFigure } from "../../../components/ui/data-cell";
 import { Banner } from "../../../components/ui/banner";
-import { Skeleton } from "../../../components/ui/skeleton";
+import { Bone as Skeleton } from "@/ui/states/Skeleton";
 import shell from "../../../components/ui/page-shell.module.css";
 import styles from "./insurance.module.css";
 import type { InsuranceView, PresenceCell } from "./insurance-view";

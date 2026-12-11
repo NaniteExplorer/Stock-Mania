@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import s from "../auth.module.css";
 import InputField from "@/components/forms/InputField";
 import { resetPassword } from "@/infra/auth/actions";
 
@@ -27,12 +27,12 @@ export default function ResetForm({ token }: { token: string }) {
 
   if (!token) {
     return (
-      <div className="text-center">
-        <h1 className="form-title">Invalid reset link</h1>
-        <p className="mb-8 text-sm leading-6 text-gray-500">
+      <div className={s.center}>
+        <h1 className={s.title}>Invalid reset link</h1>
+        <p className={s.lede}>
           This link is missing its token or has expired. Request a new one to continue.
         </p>
-        <Link href="/forgot-password" className="btn-brand inline-flex items-center justify-center px-6">
+        <Link href="/forgot-password" className={s.cta}>
           Request a new link
         </Link>
       </div>
@@ -59,12 +59,12 @@ export default function ResetForm({ token }: { token: string }) {
 
   return (
     <>
-      <h1 className="form-title">Set a new password</h1>
-      <p className="mb-8 text-sm leading-6 text-gray-500">
+      <h1 className={s.title}>Set a new password</h1>
+      <p className={s.lede}>
         Choose a strong password you don&apos;t use anywhere else.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <form onSubmit={handleSubmit(onSubmit)} className={s.form}>
         <InputField
           name="newPassword"
           label="New password"
@@ -92,12 +92,12 @@ export default function ResetForm({ token }: { token: string }) {
           }}
         />
 
-        <Button type="submit" disabled={isSubmitting} className="btn-brand mt-2 w-full">
+        <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className={s.ctaFull}>
           {isSubmitting ? "Updating…" : "Update password"}
-        </Button>
+        </button>
 
-        <p className="text-center text-sm text-gray-500">
-          <Link href="/sign-in" className="footer-link">
+        <p className={s.muted}>
+          <Link href="/sign-in" className={s.textLink}>
             Back to sign in
           </Link>
         </p>

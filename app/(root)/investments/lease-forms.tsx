@@ -6,7 +6,7 @@ import { useFormStatus } from "react-dom";
 import { ActionForm } from "@/ui/action-form";
 import { Field } from "@/components/ui/field";
 import { Input } from "../../../components/ui/input";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { Dropdown } from "../../../components/ui/dropdown";
 import { ProviderPicker } from "@/ui/provider-picker";
 import {
   accrueLeaseAction,
@@ -16,6 +16,7 @@ import {
 } from "./leasing-actions";
 import { deleteLeaseAction, updateLeaseAction } from "./admin-actions";
 import type { InvestingActionState } from "./actions";
+import { Button } from "@/components/ui/button";
 
 /** A gram-denominated holding a lease can be opened against. */
 export interface LeasableHolding {
@@ -86,16 +87,9 @@ export function OpenLeaseForm({
     <form action={action} className="grid gap-4 md:grid-cols-3">
       <Field name="instrumentId" label="Gold holding" required error={errors.instrumentId?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="instrumentId" required defaultValue="">
-            <option value="" disabled>
-              Choose a holding
-            </option>
-            {holdings.map((holding) => (
-              <option key={holding.id} value={holding.id}>
-                {holding.label} — {holding.held}g held
-              </option>
-            ))}
-          </NativeSelect>
+          <Dropdown {...props} name="instrumentId" required defaultValue="" options={[
+            ...holdings.map((holding) => ({ value: holding.id, label: `${holding.label} — ${holding.held}g held`, })),
+          ]} placeholder={"Choose a holding"} />
         )}
       </Field>
 
@@ -143,19 +137,19 @@ export function OpenLeaseForm({
 
       <Field name="tenure" label="Tenure" hint="The way the product is sold. Sets the closing date.">
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             value={tenure}
             onChange={(event) => setTenure(event.target.value)}
-          >
-            <option value="3">3 months</option>
-            <option value="6">6 months</option>
-            <option value="12">12 months</option>
-            <option value="18">18 months</option>
-            <option value="24">24 months</option>
-            <option value="36">36 months</option>
-            <option value="CUSTOM">Custom — pick a date</option>
-          </NativeSelect>
+            options={[
+            { value: "3", label: "3 months", },
+            { value: "6", label: "6 months", },
+            { value: "12", label: "12 months", },
+            { value: "18", label: "18 months", },
+            { value: "24", label: "24 months", },
+            { value: "36", label: "36 months", },
+            { value: "CUSTOM", label: "Custom — pick a date", },
+          ]} />
         )}
       </Field>
 
@@ -197,13 +191,13 @@ export function OpenLeaseForm({
         error={errors.payoutFrequency?.[0]}
       >
         {(props) => (
-          <NativeSelect {...props} name="payoutFrequency" defaultValue="MONTHLY">
-            <option value="MONTHLY">Monthly</option>
-            <option value="QUARTERLY">Quarterly</option>
-            <option value="HALF_YEARLY">Every six months</option>
-            <option value="ANNUAL">Yearly</option>
-            <option value="ON_MATURITY">Once, at maturity</option>
-          </NativeSelect>
+          <Dropdown {...props} name="payoutFrequency" defaultValue="MONTHLY" options={[
+            { value: "MONTHLY", label: "Monthly", },
+            { value: "QUARTERLY", label: "Quarterly", },
+            { value: "HALF_YEARLY", label: "Every six months", },
+            { value: "ANNUAL", label: "Yearly", },
+            { value: "ON_MATURITY", label: "Once, at maturity", },
+          ]} />
         )}
       </Field>
 
@@ -215,15 +209,15 @@ export function OpenLeaseForm({
         error={errors.payoutMode?.[0]}
       >
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             name="payoutMode"
             value={payoutMode}
             onChange={(event) => setPayoutMode(event.target.value as "GRAMS" | "CASH")}
-          >
-            <option value="GRAMS">More gold — grams into the holding</option>
-            <option value="CASH">Rupees — into an account</option>
-          </NativeSelect>
+            options={[
+            { value: "GRAMS", label: "More gold — grams into the holding", },
+            { value: "CASH", label: "Rupees — into an account", },
+          ]} />
         )}
       </Field>
 
@@ -236,16 +230,9 @@ export function OpenLeaseForm({
           error={errors.payoutAccountId?.[0]}
         >
           {(props) => (
-            <NativeSelect {...props} name="payoutAccountId" required defaultValue="">
-              <option value="" disabled>
-                Choose an account
-              </option>
-              {accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Dropdown {...props} name="payoutAccountId" required defaultValue="" options={[
+              ...accounts.map((account) => ({ value: account.id, label: account.label, })),
+            ]} placeholder={"Choose an account"} />
           )}
         </Field>
       )}
@@ -275,9 +262,9 @@ export function OpenLeaseForm({
       </Field>
 
       <div className="md:col-span-3 flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-glow" disabled={pending}>
+        <Button type="submit" variant="default" disabled={pending}>
           {pending ? "Opening…" : "Open lease"}
-        </button>
+        </Button>
         <Result state={state} />
       </div>
     </form>
@@ -359,9 +346,9 @@ export function LeaseRowActions({
         <form action={accrue}>
           <input type="hidden" name="leaseId" value={leaseId} />
           <input type="hidden" name="asOf" value={defaultDate} />
-          <button type="submit" className="ghost-btn h-8 px-3 text-xs" disabled={accruing}>
+          <Button type="submit" variant="outline" size="xs" disabled={accruing}>
             {accruing ? "Booking…" : "Add due grams"}
-          </button>
+          </Button>
         </form>
 
         {isActive && (
@@ -378,39 +365,39 @@ export function LeaseRowActions({
               tone: "danger",
             }}
           >
-            <NativeSelect
+            <Dropdown
               name="outcome"
               className="h-8 w-auto py-0 text-xs"
               defaultValue="MATURED"
               aria-label={`How ${reference} ended`}
-            >
-              <option value="MATURED">Matured</option>
-              <option value="CANCELLED">Cancelled early</option>
-            </NativeSelect>
+              options={[
+              { value: "MATURED", label: "Matured", },
+              { value: "CANCELLED", label: "Cancelled early", },
+            ]} />
             <CloseLeaseButton />
           </ActionForm>
         )}
 
-        <button
+        <Button
           type="button"
-          className="ghost-btn h-8 px-3 text-xs"
+          variant="outline" size="xs"
           onClick={() => setEditing((open) => !open)}
           aria-expanded={editing}
         >
           {editing ? "Cancel" : "Edit"}
-        </button>
+        </Button>
 
         {!hasBookedInterest && (
           <form action={remove}>
             <input type="hidden" name="leaseId" value={leaseId} />
-            <button
+            <Button
               type="submit"
-              className="ghost-btn h-8 px-3 text-xs text-(--loss)"
+              variant="outline" size="xs" className="text-(--loss)"
               disabled={removing}
               title={`Remove ${reference}. Only possible because it has earned nothing yet.`}
             >
               {removing ? "Removing…" : "Remove"}
-            </button>
+            </Button>
           </form>
         )}
       </div>
@@ -499,9 +486,9 @@ export function LeaseRowActions({
           )}
 
           <div className="md:col-span-3">
-            <button type="submit" className="primary-btn h-9 px-4 text-xs" disabled={saving}>
+            <Button type="submit" variant="default" size="sm" disabled={saving}>
               {saving ? "Saving…" : "Save the lease"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -532,8 +519,8 @@ export function LeaseRowActions({
 function CloseLeaseButton() {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className="ghost-btn h-8 px-3 text-xs" disabled={pending}>
+    <Button type="submit" variant="outline" size="xs" disabled={pending}>
       {pending ? "Closing…" : "Close"}
-    </button>
+    </Button>
   );
 }

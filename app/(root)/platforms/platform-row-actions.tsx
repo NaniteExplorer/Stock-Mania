@@ -6,7 +6,7 @@ import { ActionForm } from "@/ui/action-form";
 import { INSTITUTION_KINDS, institutionKindLabel, type InstitutionKind } from "@/domain/institutions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 import {
   archivePlatformAction,
   deletePlatformAction,
@@ -108,18 +108,14 @@ export default function PlatformRowActions({
             required
             aria-label={`Name for ${name}`}
           />
-          <NativeSelect
+          <Dropdown
             name="kind"
             className="h-8 w-auto py-0 text-xs"
             defaultValue={kind}
             aria-label={`What sort of platform ${name} is`}
-          >
-            {INSTITUTION_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {institutionKindLabel(kind)}
-              </option>
-            ))}
-          </NativeSelect>
+            size="sm"
+            options={INSTITUTION_KINDS.map((k) => ({ value: k, label: institutionKindLabel(k) }))}
+          />
           <label className="flex items-center gap-1.5 text-xs text-(--fg-secondary)">
             <span className="whitespace-nowrap">Buys back</span>
             <Input

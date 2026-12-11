@@ -5,17 +5,12 @@ import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 import { assertValuationAction, createAssetAction, linkAcquisitionAction, replaceModelAction, type AssetActionState } from "./actions";
 
-function SourceSelect(props: React.ComponentProps<typeof NativeSelect>) {
+function SourceSelect(props: Omit<React.ComponentProps<typeof Dropdown>, "options">) {
   return (
-    <NativeSelect {...props} name="source" defaultValue="SELF_ASSESSED">
-      <option value="PROFESSIONAL_VALUATION">Professional valuation</option>
-      <option value="MARKET_COMPARABLE">Market comparable</option>
-      <option value="PURCHASE_PRICE">Purchase price</option>
-      <option value="SELF_ASSESSED">Self-assessed</option>
-    </NativeSelect>
+    <Dropdown {...props} name="source" defaultValue="SELF_ASSESSED" options={[{ value: "PROFESSIONAL_VALUATION", label: "Professional valuation" }, { value: "MARKET_COMPARABLE", label: "Market comparable" }, { value: "PURCHASE_PRICE", label: "Purchase price" }, { value: "SELF_ASSESSED", label: "Self-assessed" }]} />
   );
 }
 
@@ -35,11 +30,7 @@ export function AddAssetForm() {
       </Field>
       <Field name="kind" label="Kind" required error={errors.kind?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="kind" defaultValue="VEHICLE">
-            <option value="REAL_ESTATE">Property</option>
-            <option value="VEHICLE">Vehicle</option>
-            <option value="OTHER">Other</option>
-          </NativeSelect>
+          <Dropdown {...props} name="kind" defaultValue="VEHICLE" options={[{ value: "REAL_ESTATE", label: "Property" }, { value: "VEHICLE", label: "Vehicle" }, { value: "OTHER", label: "Other" }]} />
         )}
       </Field>
       <Field name="purchaseOn" label="Bought on" error={errors.purchaseOn?.[0]}>
@@ -50,12 +41,7 @@ export function AddAssetForm() {
       </Field>
       <Field name="model" label="Depreciation model" hint="A model, shown beside valuations, never stored as one." error={errors.model?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="model" defaultValue="NONE">
-            <option value="NONE">None</option>
-            <option value="DECLINING">Declining balance</option>
-            <option value="STRAIGHT">Straight line</option>
-            <option value="SCHEDULE">Motor IDV schedule</option>
-          </NativeSelect>
+          <Dropdown {...props} name="model" defaultValue="NONE" options={[{ value: "NONE", label: "None" }, { value: "DECLINING", label: "Declining balance" }, { value: "STRAIGHT", label: "Straight line" }, { value: "SCHEDULE", label: "Motor IDV schedule" }]} />
         )}
       </Field>
       <Field name="rate" label="Rate (% a year)" error={errors.rate?.[0]}>
@@ -104,12 +90,7 @@ export function ModelForm({ accountId, name, defaults }: { accountId: string; na
       <input type="hidden" name="accountId" value={accountId} />
       <Field name="model" id={id("model")} label="Depreciation model" error={errors.model?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="model" defaultValue={defaults.model}>
-            <option value="NONE">None</option>
-            <option value="DECLINING">Declining balance</option>
-            <option value="STRAIGHT">Straight line</option>
-            <option value="SCHEDULE">Motor IDV schedule</option>
-          </NativeSelect>
+          <Dropdown {...props} name="model" defaultValue={defaults.model} options={[{ value: "NONE", label: "None" }, { value: "DECLINING", label: "Declining balance" }, { value: "STRAIGHT", label: "Straight line" }, { value: "SCHEDULE", label: "Motor IDV schedule" }]} />
         )}
       </Field>
       <Field name="rate" id={id("rate")} label="Rate (% a year)" error={errors.rate?.[0]}>
@@ -147,10 +128,7 @@ export function LinkAcquisitionForm({ accountId, name, candidates }: { accountId
       <div className="md:col-span-3">
         <Field name="postingId" id={`posting-${accountId}`} label="Expense that paid for it" required error={errors.postingId?.[0]}>
           {(props) => (
-            <NativeSelect {...props} name="postingId" defaultValue="" required>
-              <option value="" disabled>Choose an expense</option>
-              {candidates.map((c) => <option key={c.postingId} value={c.postingId}>{c.label}</option>)}
-            </NativeSelect>
+            <Dropdown {...props} name="postingId" defaultValue="" required placeholder="Choose an expense" options={candidates.map((c) => ({ value: c.postingId, label: c.label }))} />
           )}
         </Field>
       </div>

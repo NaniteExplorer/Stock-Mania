@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "../../../components/ui/input";
-import { NativeSelect } from "../../../components/ui/native-select";
+import { Dropdown } from "../../../components/ui/dropdown";
 import { groupOfKind, type AssetGroup } from "@/domain/asset-groups";
 import type { InstrumentKind } from "@/domain/instruments";
 import type { InstitutionKind } from "@/domain/institutions";
@@ -77,7 +77,7 @@ export function PlatformSelect({
         error={error}
       >
         {(props) => (
-          <NativeSelect
+          <Dropdown
             {...props}
             name="institutionId"
             value={value}
@@ -89,24 +89,13 @@ export function PlatformSelect({
                 existing?.name ?? (next.startsWith(SUGGESTED) ? next.slice(SUGGESTED.length) : ""),
               );
             }}
-          >
-            <option value="">Not recorded</option>
-            {list.map((platform) => (
-              <option key={platform.id} value={platform.id}>
-                {platform.name}
-              </option>
-            ))}
-            {suggested.length > 0 && (
-              <optgroup label="Popular platforms">
-                {suggested.map((platform) => (
-                  <option key={platform.id} value={`${SUGGESTED}${platform.name}`}>
-                    {platform.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <option value={NEW}>Add a platform…</option>
-          </NativeSelect>
+            options={[
+              { value: "", label: "Not recorded" },
+              ...list.map((platform) => ({ value: platform.id, label: platform.name })),
+              ...suggested.map((platform) => ({ value: `${SUGGESTED}${platform.name}`, label: platform.name, group: "Popular platforms" })),
+              { value: NEW, label: "Add a platform…" },
+            ]}
+          />
         )}
       </Field>
 

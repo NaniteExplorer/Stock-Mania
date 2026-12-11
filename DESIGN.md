@@ -399,7 +399,7 @@ by id in the refusal, not yet as links.
 ## 8. Charts
 
 - **Real terms by default**, nominal as a toggle, on every trajectory.
-- **A fan chart's outer band is faded and explicitly open-ended.** A crisp edge is read as
+- **A fan chart's outer band is the faintest, unstroked, and explicitly open-ended.** A crisp edge is read as
   a hard bound.
 - **A percentile never appears next to an action, and never without its dispersion** — on
   its own it reads as "rare, therefore an opportunity".
@@ -494,7 +494,9 @@ what the path set contains.
 **Bands, and what they are called.** Three nested bands around a median line, from the
 path set's percentiles: 25–75 (`--c1` at 32% opacity), 10–90 (16%), and the **outer
 band, 5–95, faded to transparent at its outer edge** with a linear gradient: no stroke, no
-crisp boundary, because a sharp edge is read as a hard bound (BoE 1998). Labels on the
+crisp boundary, because a sharp edge is read as a hard bound (BoE 1998). *(Amended 2026-12-11, CRED charts pass: the gradient is gone. The three bands are flat
+white washes at .04 (5–95) / .08 (10–90) / .14 (25–75) with no stroke, and the median is lime.
+The outer band stays the faintest and unstroked, so it still reads as open-ended.)* Labels on the
 right margin say **"half of scenarios"**, **"8 in 10"**, **"9 in 10 — and beyond"**. The
 words *probability*, *likely*, *chance*, *confidence* and *%* **do not appear anywhere on
 the screen**: a test greps the rendered copy for them.
@@ -529,7 +531,7 @@ empty (no investments recorded); error; unknown (current corpus unknown → refu
 it); stale (assumptions edited since the last run → amber, *Re-run*).
 
 **Build notes *(5.3.b — 2026-10-30)*.** The view model is `app/(root)/projection/projection-model.ts`;
-the screen is pure SVG (`projection-view.tsx`). The outer band is a vertical
+the screen is pure SVG (`projection-view.tsx`). *(Superseded 2026-12-11: flat bands, see Bands above.)* The outer band was a vertical
 `linearGradient` whose stops reach `stop-opacity: 0` at both edges and the path has
 `stroke: none`; the 10–90 and 25–75 bands are `--c1` at 16% / 32% fill opacity (CSS only,
 never in copy). Refusal reasons are listed **all at once** in a warning banner above the
@@ -849,6 +851,15 @@ tokens (`--h-md`, `--r-2`, `--border-control`) and **no client JavaScript**. It 
 forms posted to server actions, where the field must post its value without hydration.
 F.1's custom select stays for client-side interaction. One rule decides between them: if
 the value only matters when the form is submitted, it is a `NativeSelect`.
+
+> **Amended 2026-12-11 (F.7a, Claude).** The paragraph above no longer describes the code:
+> since 2026-11-05 `NativeSelect` renders the custom `Dropdown` for every single-select, and
+> `Dropdown` renders a visually hidden native `<select>` carrying `name`, `form`, `required`
+> and `disabled`. Codex's spike (`tmp/codex-f7-spike/evidence.json`, 24/24) shows the two emit
+> identical server markup, so the initial value posts without hydration either way; changing
+> the value needs hydration in both. Decision: screens use `Dropdown` directly (F.7a);
+> `NativeSelect` remains only as a drop-in adapter and for `multiple` selects, which keep the
+> platform control. Plan: `_architecture/requirements/f7-abc-control-swaps.md`.
 
 ### Fonts — the app is not running the designed typefaces
 
@@ -1286,6 +1297,10 @@ Repairs the independent QA FAIL (`tmp/scoring-independent-review.md`,
 - **10x vs 15x income stays pending, unscored**: its axis status reads "Pending owner decision —
   unscored" (not "Not computable"); no carrier is invented and there is no insurance income score.
 
+## 9g. Marketing surface — the public home page *(2026-12-11)*
+
+`/` uses the app shell's CRED values (`src/ui/shell/shell.module.css` `.popTokens`) re-declared in the `.marketing` block of `src/ui/tokens.css`: base `#0d0d0d`, surfaces `#121212`/`#161616`, text ramp 0.9/0.7/0.5, gain `#06c270` ▲, loss `#ee4d37` ▼, one accent — the dashboard yellow `#e5fe40` (edge `#7d8c12`) — on the primary CTA, active tab, focus ring and hero chart line only. Fraunces (`--font-pop-display`) for headlines and hero figures, Manrope for UI, mono tabular numerals. 3px plunk on the CTA and hero card only. Live prices come from `GET /api/public/quotes`; every price shows source and "as of HH:MM IST", and a failed source reads "unavailable", never 0. Plan: `_architecture/requirements/landing-cred-markets.md`.
+
 ## 10. Known gaps
 
 - **No artifact has been inspected visually.** No agent in this session had a browser or
@@ -1295,3 +1310,9 @@ Repairs the independent QA FAIL (`tmp/scoring-independent-review.md`,
 - ~~The debt-aggregates navigation placement is inconsistent between artifacts~~
   Reconciled in §9c (D.2, 2026-10-27). The mirrors were corrected on 2026-11-03, and
   the published artifacts await republishing.
+
+## Brand mark and state surfaces (2026-12-11, plan `cred-auth-404-logo.md`)
+- One mark: `BrandMark` / `Logo` from `components/Logo.tsx` (pop lockup, tokens from `.popTokens`). No other logo drawing anywhere; `app/icon.svg` and `app/favicon.ico` mirror it.
+- Off-shell states (404, global-error, admin placeholder, ServiceUnavailable) use `src/ui/states/states.module.css` `.screen`; in-shell 404/error use `.block`. One plunk `.cta` per screen; secondary actions are underlined text links.
+- Loading: `WorkspaceSkeleton` / `Bone` from `src/ui/states/Skeleton.tsx` — square bones on `--pop-surface-1/2`, hairline, shimmer removed under `prefers-reduced-motion`.
+- Toasts: flat `--pop-menu` surface, `--pop-hairline` border, square, 2px left edge `--pop-gain` (success) / `--pop-loss` (error), 140ms fade/slide, no shadow; styled from the mount in `app/layout.tsx`.

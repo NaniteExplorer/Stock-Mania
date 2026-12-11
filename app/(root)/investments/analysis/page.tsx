@@ -10,10 +10,11 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { count, unknown, type Figure } from "@/core/format";
 import { Page as Shell, Kpi, KpiStrip, Masthead, Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { Banner } from "../../../../components/ui/banner";
 import AnalysisChart from "./analysis-chart";
 import { formatAnalysisValue } from "@/ui/format-analysis-value";
+import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Investment analysis" };
 
@@ -44,7 +45,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
           <Filter label="Range" name="range" defaultValue={rangeKey} options={Object.keys(RANGES).map((key) => [key, key])} />
           <Filter label="Asset family" name="family" defaultValue={family ?? ""} options={[["", "All eligible families"], ...FAMILIES.map((value) => [value, assetFamilyLabel(value)])]} />
           <Filter label="Instrument" name="instrument" defaultValue={instrumentId ?? ""} options={[["", "Automatic selection"], ...output.rows.map((row) => [row.instrumentId, `${row.symbol} - ${row.name}`])]} />
-          <div className="md:col-span-3 flex flex-wrap items-center gap-3"><button className="primary-btn h-10 px-4 text-xs" type="submit">Apply scope</button><Link className="ghost-btn h-10 px-4 text-xs" href="/investments/analysis">Reset</Link><p className="text-xs text-(--fg-muted)">{from.toISO()} through {through.toISO()}</p></div>
+          <div className="md:col-span-3 flex flex-wrap items-center gap-3"><Button variant="default" type="submit">Apply scope</Button><Link className="ghost-btn h-10 px-4 text-xs" href="/investments/analysis">Reset</Link><p className="text-xs text-(--fg-muted)">{from.toISO()} through {through.toISO()}</p></div>
         </form>
       </Panel>
 
@@ -76,7 +77,9 @@ function AnalysisWorkspace({ row, rows, rangeKey, family }: { row: InvestmentAna
 
 // formatAnalysisValue is the analysis module's own display formatter (units vary per metric); its digits are display text, so it is a Figure.
 function MetricStat({ label, metric }: { label: string; metric: { status: string; value?: number | null; unit?: string; message?: string; reason?: string } | null }) { const text = metric?.status === "AVAILABLE" ? formatAnalysisValue(metric.value, metric.unit) : "—"; const available = /\d/.test(text); return <Kpi label={label} value={available ? text as Figure : unknown(metric?.message || metric?.reason || "Insufficient stored daily bars for this metric")} detail={available ? "Stored daily bars" : undefined} />; }
-function Filter({ label, name, defaultValue, options }: { label: string; name: string; defaultValue: string; options: readonly (readonly string[])[] }) { return <label className="space-y-2"><span className="form-label">{label}</span><NativeSelect name={name} defaultValue={defaultValue}>{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</NativeSelect></label>; }
+function Filter({ label, name, defaultValue, options }: { label: string; name: string; defaultValue: string; options: readonly (readonly string[])[] }) { return <label className="space-y-2"><span className="form-label">{label}</span><Dropdown name={name} defaultValue={defaultValue} options={[
+  ...options.map(([value, text]) => ({ value: value, label: text, })),
+]} /></label>; }
 function Fact({ term, value }: { term: string; value: string }) { return <div><dt className="text-xs text-(--fg-muted)">{term}</dt><dd className="mt-1 text-(--fg)">{value}</dd></div>; }
 function one(value: string | string[] | undefined): string { return Array.isArray(value) ? value[0] ?? "" : value ?? ""; }
 function cleanId(value: string): string | null { return /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null; }

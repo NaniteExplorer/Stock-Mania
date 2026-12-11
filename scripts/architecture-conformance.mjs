@@ -348,8 +348,8 @@ function analyzeNumericBoundaries(files) {
           const location = exported.declarations?.find((item) => item.getSourceFile() === ast) ??
             ast.statements.find((item) => {
               if (!ts.isExportDeclaration(item) || !item.moduleSpecifier) return false;
-              const module = checker.getSymbolAtLocation(item.moduleSpecifier);
-              return module && checker.getExportsOfModule(module).some((entry) =>
+              const moduleSymbol = checker.getSymbolAtLocation(item.moduleSpecifier);
+              return moduleSymbol && checker.getExportsOfModule(moduleSymbol).some((entry) =>
                 (entry.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(entry) : entry) === symbol);
             }) ?? ast;
           if (symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Enum)) {

@@ -8,8 +8,9 @@ import {
 } from "../admin-actions";
 import type { InvestingActionState } from "../actions";
 import { Input } from "../../../../components/ui/input";
-import { NativeSelect } from "../../../../components/ui/native-select";
+import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
+import { Button } from "@/components/ui/button";
 
 export interface TradeRowAccount {
   id: string;
@@ -68,9 +69,9 @@ export default function TradeRowActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <Button
           type="button"
-          className="ghost-btn h-8 px-3 text-xs"
+          variant="outline" size="xs"
           onClick={() => {
             setEditing((open) => !open);
             setConfirming(false);
@@ -78,10 +79,10 @@ export default function TradeRowActions({
           aria-expanded={editing}
         >
           {editing ? "Cancel" : "Edit"}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="ghost-btn h-8 px-3 text-xs text-(--loss)"
+          variant="outline" size="xs" className="text-(--loss)"
           onClick={() => {
             setConfirming((open) => !open);
             setEditing(false);
@@ -89,7 +90,7 @@ export default function TradeRowActions({
           aria-expanded={confirming}
         >
           {confirming ? "Keep it" : "Undo"}
-        </button>
+        </Button>
       </div>
 
       {confirming && (
@@ -102,15 +103,15 @@ export default function TradeRowActions({
           <form action={undo} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="instrumentId" value={instrumentId} />
             <input type="hidden" name="tradeId" value={tradeId} />
-            <NativeSelect
+            <Dropdown
               name="mode"
               className="h-8 w-auto py-0 text-xs"
              defaultValue="REVERSE"
               aria-label="How to undo this trade"
-            >
-              <option value="REVERSE">Reverse — it happened, recorded wrongly</option>
-              <option value="DELETE">Delete — it never happened</option>
-            </NativeSelect>
+              options={[
+              { value: "REVERSE", label: "Reverse — it happened, recorded wrongly", },
+              { value: "DELETE", label: "Delete — it never happened", },
+            ]} />
             <Input
               name="reason"
               className="h-8 w-48 py-0 text-xs"
@@ -118,9 +119,9 @@ export default function TradeRowActions({
               maxLength={200}
               aria-label="Reason"
            />
-            <button type="submit" className="ghost-btn h-8 px-3 text-xs text-(--loss)" disabled={undoing}>
+            <Button type="submit" variant="outline" size="xs" className="text-(--loss)" disabled={undoing}>
               {undoing ? "Undoing…" : "Undo the trade"}
-            </button>
+            </Button>
           </form>
         </div>
       )}
@@ -190,13 +191,13 @@ export default function TradeRowActions({
                 hint="The original sale did not record which it used, so this re-matches."
               >
                 {(props) => (
-                  <NativeSelect {...props} name="method" defaultValue="FIFO">
-                    <option value="FIFO">FIFO</option>
-                    <option value="LIFO">LIFO</option>
-                    <option value="HIFO">HIFO</option>
-                    <option value="AVERAGE_COST">Average cost</option>
-                    <option value="SPECIFIC_ID">Specific id</option>
-                  </NativeSelect>
+                  <Dropdown {...props} name="method" defaultValue="FIFO" options={[
+                    { value: "FIFO", label: "FIFO", },
+                    { value: "LIFO", label: "LIFO", },
+                    { value: "HIFO", label: "HIFO", },
+                    { value: "AVERAGE_COST", label: "Average cost", },
+                    { value: "SPECIFIC_ID", label: "Specific id", },
+                  ]} />
                 )}
               </Field>
             </>
@@ -204,19 +205,15 @@ export default function TradeRowActions({
 
           <Field name={`account-${tradeId}`} label="Settled through">
             {(props) => (
-              <NativeSelect
+              <Dropdown
                 {...props}
                 name="settlementAccountId"
                 
                defaultValue={settlementAccountId ?? ""}
-              >
-                <option value="">Unchanged</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[
+                { value: "", label: "Unchanged", },
+                ...accounts.map((account) => ({ value: account.id, label: account.label, })),
+              ]} />
             )}
           </Field>
 
@@ -233,9 +230,9 @@ export default function TradeRowActions({
           </Field>
 
           <div className="md:col-span-3">
-            <button type="submit" className="primary-btn h-9 px-4 text-xs" disabled={correcting}>
+            <Button type="submit" variant="default" size="sm" disabled={correcting}>
               {correcting ? "Correcting…" : "Save the correction"}
-            </button>
+            </Button>
           </div>
         </form>
       )}

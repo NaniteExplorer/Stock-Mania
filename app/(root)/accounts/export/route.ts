@@ -1,5 +1,7 @@
-import { CalendarDate } from "@/core/time";
-import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { UserId } from "@/core/kernel";
+import { todayInIST } from "@/core/time/today";
+import { getCurrentSession } from "@/infra/auth/session";
+import { ensureSeeded, services } from "@/infra/container";
 
 /**
  * The account list as a CSV.
@@ -10,12 +12,20 @@ import { currentUserId, ensureSeeded, services } from "@/infra/container";
  *
  * Not cached: it is per-user data behind a session, and a stale export of
  * someone's balances is worse than a slow one.
+ *
+ * Without a session it answers 401 with an empty body, before any service work:
+ * a route handler is not behind the (root) layout's redirect.
  */
 export async function GET(): Promise<Response> {
-  const userId = await currentUserId();
+  const session = await getCurrentSession();
+  const id = session?.user?.id;
+  if (!id) {
+    return new Response(null, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
+  const userId = UserId.from(id);
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { banking, repositories } = services();
 
   const result = await banking.listCashPositions.execute({

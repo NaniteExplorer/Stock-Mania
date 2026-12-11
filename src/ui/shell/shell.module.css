@@ -20,6 +20,9 @@
   --pop-accent-edge: #7d8c12;
   --pop-on-accent: #0d0d0d;
   --pop-gain: #06c270;
+  --pop-loss: #ee4d37;
+  --pop-menu: #141414;
+  --pop-hairline: rgba(255, 255, 255, 0.08);
   --pop-ease: 0.12s ease-in-out;
   --pop-serif: var(--font-pop-display), Georgia, serif;
 }
@@ -583,3 +586,58 @@
 :global(.shell) input[type="checkbox"]:disabled{opacity:.4;cursor:not-allowed}
 :global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled) + span{border-radius:0!important;border:1px solid rgba(255,255,255,.32)!important;background:transparent!important;box-shadow:none!important}
 :global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled):checked + span,:global(.shell) [data-slot="checkbox"]:not([aria-invalid="true"]):not(:disabled)[data-indeterminate] + span{background:#E5FE40!important;border-color:#E5FE40!important;color:#0d0d0d!important}
+
+/* Dashboard → public home traversal (landing-cred-markets step 6). */
+.backHome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0 16px 16px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pop-t5);
+  border: 1px solid var(--pop-line);
+  text-decoration: none;
+  transition: background-color var(--pop-ease), color var(--pop-ease);
+}
+.backHome:hover {
+  background: var(--pop-hover);
+  color: var(--pop-t9);
+}
+.backHome:focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+
+/* Header "Home" link — visible dashboard → public home route at every width. */
+.homeLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--pop-t7);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border-radius: 0;
+  transition: color 0.12s ease-in-out;
+}
+.homeLink:hover {
+  color: var(--pop-t9);
+}
+.homeLink:focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.homeLinkText {
+  display: none;
+}
+@media (min-width: 640px) {
+  .homeLinkText {
+    display: inline;
+  }
+}

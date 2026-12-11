@@ -11,7 +11,7 @@
  * audit event.
  */
 
-import { AppError, FixedClock, Result, UserId, newUuid } from "@/core/kernel";
+import { AppError, FixedClock, Result, SystemClock, UserId, newUuid } from "@/core/kernel";
 import { UnitOfWork, newRequestContext } from "@/infra/unit-of-work";
 import { Currency, Money } from "@/core/money";
 import { Count, Days, DaySpan, Months, Ordinal, SortKey } from "@/core/units";
@@ -4451,7 +4451,7 @@ export class DrizzleInstrumentCatalogRepository implements InstrumentCatalogRepo
       ));
     }
     if (snapshot.instruments.length + snapshot.mappings.length > 0) {
-      const effectiveThrough = snapshot.fetchedAt.toISOString().slice(0, 10);
+      const effectiveThrough = SystemClock.toReportingDate(snapshot.fetchedAt);
       await this.db.update(instrumentProviderMappings).set({ effectiveThrough }).where(and(
         eq(instrumentProviderMappings.source, snapshot.source),
         isNull(instrumentProviderMappings.effectiveThrough),
