@@ -45,6 +45,8 @@ interface ActionFormProps {
   /** When set, submission is gated behind a modal the user has to accept. */
   confirm?: ConfirmSpec;
   className?: string;
+  /** Extra class for the confirmation modal, so a page can restyle it. */
+  dialogClassName?: string;
   /** Suppress the success toast — for forms that show their result inline. */
   quiet?: boolean;
   onResult?: (state: ActionState) => void;
@@ -66,6 +68,7 @@ export function ActionForm({
   children,
   confirm,
   className,
+  dialogClassName,
   quiet = false,
   onResult,
 }: ActionFormProps) {
@@ -131,7 +134,7 @@ export function ActionForm({
 
       {confirm && (
         <Dialog open={asking} onOpenChange={setAsking}>
-          <DialogContent className="border-(--border) bg-(--bg-surface) text-(--fg)">
+          <DialogContent className={cn("border-(--border) bg-(--bg-surface) text-(--fg)", dialogClassName)}>
             <DialogHeader>
               <DialogTitle>{confirm.title}</DialogTitle>
               <DialogDescription className="text-(--fg-secondary)">{confirm.body}</DialogDescription>
@@ -139,6 +142,7 @@ export function ActionForm({
             <DialogFooter>
               <button
                 type="button"
+                data-role="cancel"
                 className="ghost-btn h-10 px-4 text-xs"
                 onClick={() => setAsking(false)}
               >
@@ -146,6 +150,8 @@ export function ActionForm({
               </button>
               <button
                 type="button"
+                data-role="confirm"
+                data-tone={confirm.tone ?? "default"}
                 onClick={accept}
                 className={cn(
                   "ghost-btn h-10 px-4 text-xs",

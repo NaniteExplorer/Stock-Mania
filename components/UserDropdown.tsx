@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { User } from "better-auth";
 import { signOut } from "@/infra/auth/actions";
+import styles from "@/ui/shell/shell.module.css";
 
 const UserDropdown = ({ user }: { user: User }) => {
   const router = useRouter();
@@ -26,27 +27,19 @@ const UserDropdown = ({ user }: { user: User }) => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          className="flex h-10 items-center gap-2.5 rounded-xl border border-gray-600 bg-gray-800 px-1.5 pr-2 text-gray-400 hover:border-brand-500/50 hover:bg-gray-700 hover:text-brand-400 sm:px-2"
-        >
-          <Avatar className="h-7 w-7">
-            {user.image && <AvatarImage src={user.image} alt={user.name ?? "User"} />}
-            <AvatarFallback className="bg-brand-500 text-sm font-bold text-white">
+        <Button variant="ghost" className={styles.userTrigger} aria-label={`Account menu for ${user.name ?? "user"}`}>
+          <Avatar className={styles.avatar}>
+            {user.image && <AvatarImage className={styles.avatarImage} src={user.image} alt={user.name ?? "User"} />}
+            <AvatarFallback className={styles.avatarFallback}>
               {user.name?.[0]?.toUpperCase() ?? "U"}
             </AvatarFallback>
           </Avatar>
-          <div className="hidden flex-col items-start md:flex">
-            <span className="max-w-28 truncate text-sm font-semibold text-gray-100">
-              {user.name}
-            </span>
-            <span className="text-[11px] text-gray-500">Investor</span>
-          </div>
+          <span className={styles.userName}>{user.name}</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-72 border-gray-600 bg-gray-800 p-2 text-gray-400 shadow-2xl">
+      <DropdownMenuContent className={`w-72 ${styles.menuPanel}`}>
         <DropdownMenuLabel>
-          <div className="relative flex items-center gap-3 rounded-md bg-gray-900/60 p-3">
+          <div className={`relative flex items-center gap-3 p-3 ${styles.menuHead}`}>
             <Avatar className="h-10 w-10">
               {user.image && <AvatarImage src={user.image} alt={user.name ?? "User"} />}
               <AvatarFallback className="bg-brand-500 text-sm font-bold text-white">
@@ -54,36 +47,36 @@ const UserDropdown = ({ user }: { user: User }) => {
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-semibold text-gray-100">
+              <span className={`truncate text-sm font-semibold ${styles.menuName}`}>
                 {user.name}
               </span>
-              <span className="truncate text-xs text-gray-500">{user.email}</span>
+              <span className={`truncate text-xs ${styles.menuEmail}`}>{user.email}</span>
             </div>
           </div>
         </DropdownMenuLabel>
-        <DropdownMenuSeparator className="bg-gray-600" />
-        <DropdownMenuItem asChild className="text-sm font-medium text-gray-300 focus:bg-gray-700 focus:text-brand-400">
+        <DropdownMenuSeparator className={styles.menuSep} />
+        <DropdownMenuItem asChild className={`text-sm font-medium ${styles.menuItem}`}>
           <Link href="/dashboard">
             <UserRound className="mr-2 h-4 w-4" />
             Net worth overview
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild className="text-sm font-medium text-gray-300 focus:bg-gray-700 focus:text-brand-400">
+        <DropdownMenuItem asChild className={`text-sm font-medium ${styles.menuItem}`}>
           <Link href="/settings">
             <ShieldCheck className="mr-2 h-4 w-4" />
             Security &amp; brokers
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild className="text-sm font-medium text-gray-300 focus:bg-gray-700 focus:text-brand-400">
+        <DropdownMenuItem asChild className={`text-sm font-medium ${styles.menuItem}`}>
           <Link href="/settings">
             <Settings className="mr-2 h-4 w-4" />
             Preferences
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuSeparator className="bg-gray-600" />
+        <DropdownMenuSeparator className={styles.menuSep} />
         <DropdownMenuItem
           onClick={handleSignOut}
-          className="cursor-pointer text-sm font-medium text-gray-100 transition-colors focus:bg-red-500/10 focus:text-red-400"
+          className={`cursor-pointer text-sm font-medium ${styles.menuItem} ${styles.menuDanger}`}
         >
           <LogOut className="mr-2 h-4 w-4" />
           Logout

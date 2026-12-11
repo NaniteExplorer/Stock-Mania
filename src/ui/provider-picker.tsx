@@ -25,6 +25,7 @@ export function ProviderPicker({
   kinds,
   placeholder,
   id,
+  onValueChange,
   ...aria
 }: {
   name: string;
@@ -33,6 +34,8 @@ export function ProviderPicker({
   kinds?: readonly ProviderKind[];
   placeholder?: string;
   id?: string;
+  /** Optional: told about every change, typed or picked. Omitted, nothing changes. */
+  onValueChange?: (value: string) => void;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }) {
@@ -78,6 +81,7 @@ export function ProviderPicker({
 
   const choose = (provider: FinancialProvider) => {
     setValue(provider.name);
+    onValueChange?.(provider.name);
     setOpen(false);
   };
 
@@ -125,6 +129,7 @@ export function ProviderPicker({
           value={value}
           onChange={(event) => {
             setValue(event.target.value);
+            onValueChange?.(event.target.value);
             setOpen(true);
             setHighlighted(0);
           }}

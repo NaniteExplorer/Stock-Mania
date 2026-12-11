@@ -10,6 +10,11 @@ import ServiceUnavailable from "@/components/ServiceUnavailable";
 import { todayInIST } from "@/core/time/today";
 import { currentUserId, services } from "@/infra/container";
 import { debtHeaderFigures, type DebtHeaderFigures } from "@/ui/debt-header";
+import { Fraunces } from "next/font/google";
+import styles from "@/ui/shell/shell.module.css";
+
+/** NeoPOP display serif — shell wordmark and page heroes (e.g. Accounts) read --font-pop-display. */
+const display = Fraunces({ subsets: ["latin"], variable: "--font-pop-display", display: "swap" });
 
 /** §9c Debt header: from the existing card and loan usecases; any failure hides it. */
 async function loadDebtHeader(): Promise<DebtHeaderFigures | null> {
@@ -54,9 +59,9 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
   const debt = await loadDebtHeader();
 
   return (
-    <div className="flex min-h-screen text-gray-400">
+    <div className={`${styles.shell} ${display.variable}`}>
       <Sidebar debt={debt} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={styles.column}>
         <Header user={user} />
         <main className="flex-1 px-4 pb-24 pt-6 md:px-6 md:pb-10 lg:px-8 lg:pb-12">
           <div className="mx-auto w-full max-w-[1440px]">{children}</div>

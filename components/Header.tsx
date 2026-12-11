@@ -3,9 +3,10 @@ import UserDropdown from "@/components/UserDropdown";
 import { BrandMark } from "@/components/Logo";
 import { User } from "better-auth";
 import { Plus } from "lucide-react";
+import styles from "@/ui/shell/shell.module.css";
 
 /**
- * The app header.
+ * The app header (CRED NeoPOP shell — _architecture/requirements/app-shell-cred.md).
  *
  * v1 also carried a command-palette search, a "Live connections" status pill and
  * a notifications bell. All three are gone rather than disabled: the search
@@ -15,28 +16,23 @@ import { Plus } from "lucide-react";
  *
  * The palette returns in Phase 2 over the transaction register, where it has
  * something real to search — `components/ui/command.tsx` and `cmdk` are kept for it.
+ *
+ * Quick add is the outlined square variant: the lime CTA is reserved for page heroes.
  */
 const Header = ({ user }: { user: User }) => {
   return (
-    <header className="header sticky top-0">
-      <div className="flex items-center justify-between gap-4 px-4 py-3 md:px-6 lg:px-8">
-        {/* Mobile brand — the sidebar that normally carries it is hidden here. */}
-        <Link href="/dashboard" className="lg:hidden">
-          <BrandMark logoClassName="h-9 w-9" wordmarkClassName="text-base" />
+    <header className={styles.header}>
+      {/* Mobile brand — the sidebar that normally carries it is hidden here. */}
+      <Link href="/dashboard" className={styles.headerBrand}>
+        <BrandMark variant="pop" />
+      </Link>
+
+      <div className={styles.headerActions}>
+        <Link href="/accounts" className={styles.quickAdd}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Quick add
         </Link>
-
-        <div className="hidden flex-1 lg:block" />
-
-        <div className="flex items-center gap-2">
-          <Link
-            href="/accounts"
-            className="hidden h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white transition-colors hover:brightness-110 sm:flex"
-          >
-            <Plus className="h-4 w-4" />
-            Quick add
-          </Link>
-          <UserDropdown user={user} />
-        </div>
+        <UserDropdown user={user} />
       </div>
     </header>
   );

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { MOBILE_NAV_ITEMS, NAV_GROUPS, activeNavHref } from "@/ui/nav";
+import styles from "@/ui/shell/shell.module.css";
 
 /**
  * Below `lg`: the bottom bar of primary destinations plus a "More" sheet listing
@@ -38,22 +39,22 @@ const MobileNav = () => {
       {open && (
         <div
           id={sheetId}
-          className="fixed inset-x-0 bottom-14 z-50 max-h-[70vh] overflow-y-auto border-t border-gray-600 bg-gray-800/95 px-3 py-3 backdrop-blur-xl lg:hidden"
+          className={styles.sheet}
         >
           <nav aria-label="All pages">
             {NAV_GROUPS.map((group) => (
-              <div key={group.label}>
-                <p className="side-group-label">{group.label}</p>
-                <ul className="flex flex-col gap-0.5">
+              <div key={group.label} className={styles.group}>
+                <p className={styles.groupLabel}>{group.label}</p>
+                <ul className={styles.list}>
                   {group.items.map(({ href, label, icon: Icon }) => (
                     <li key={href}>
                       <Link
                         href={href}
                         aria-current={active === href ? "page" : undefined}
-                        className={`side-link ${active === href ? "side-link-active" : ""}`}
+                        className={styles.item}
                         onClick={() => setOpen(false)}
                       >
-                        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                        <Icon className={styles.itemIcon} aria-hidden="true" />
                         {label}
                       </Link>
                     </li>
@@ -64,16 +65,16 @@ const MobileNav = () => {
           </nav>
         </div>
       )}
-      <nav className="bottom-nav" aria-label="Primary">
+      <nav className={styles.bottomBar} aria-label="Primary">
         {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}
             aria-current={active === href ? "page" : undefined}
-            className={`bottom-link ${active === href ? "bottom-link-active" : ""}`}
+            className={`${styles.tab} ${active === href ? styles.tabActive : ""}`}
             onClick={() => setOpen(false)}
           >
-            <Icon className="h-5 w-5" aria-hidden="true" />
+            <Icon className={styles.tabIcon} aria-hidden="true" />
             {label}
           </Link>
         ))}
@@ -82,10 +83,10 @@ const MobileNav = () => {
           type="button"
           aria-expanded={open}
           aria-controls={open ? sheetId : undefined}
-          className={`bottom-link ${open || (!inPrimary && active !== null) ? "bottom-link-active" : ""}`}
+          className={`${styles.tab} ${open || (!inPrimary && active !== null) ? styles.tabActive : ""}`}
           onClick={() => setOpen((value) => !value)}
         >
-          {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+          {open ? <X className={styles.tabIcon} aria-hidden="true" /> : <Menu className={styles.tabIcon} aria-hidden="true" />}
           More
         </button>
       </nav>

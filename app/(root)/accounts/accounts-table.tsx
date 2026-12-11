@@ -6,9 +6,8 @@ import { Archive, ArchiveRestore, MoreHorizontal, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import { InstitutionMark } from "@/ui/provider-picker";
-import { Panel } from "@/components/ui/page-shell";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ActionCell, TextCell } from "@/components/ui/data-cell";
+import { findFinancialProvider } from "@/ui/providers";
+import styles from "@/ui/accounts/accounts.module.css";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,7 +15,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { count } from "@/core/format";
+import { accountMeta, formatEntryDate, letterFor } from "./accounts-view";
 import {
   bulkCloseAccountsAction,
   closeCashAccountAction,
@@ -40,15 +39,23 @@ export interface AccountRow {
   balance: string;
 }
 
+export interface AccountGroupView {
+  kind: string;
+  label: string;
+  subtotal: string;
+  rows: AccountRow[];
+}
+
 /**
- * The account list.
+ * The account list, grouped by kind with a subtotal per group.
  *
- * Client-side only for the tick boxes: the rows themselves are filtered and
- * sorted on the server, so what is on screen is what the query returned rather
- * than a subset the browser chose to reveal.
+ * Client-side only for the tick boxes: the rows themselves are filtered, sorted
+ * and grouped on the server, so what is on screen is what the query returned
+ * rather than a subset the browser chose to reveal.
  */
-export default function AccountsTable({ rows }: { rows: readonly AccountRow[] }) {
+export default function AccountsTable({ groups }: { groups: readonly AccountGroupView[] }) {
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
+  const rows = React.useMemo(() => groups.flatMap((group) => group.rows), [groups]);
 
   const closable = React.useMemo(
     () => rows.filter((row) => !row.isSystem && !row.isClosed).map((row) => row.id),
@@ -60,127 +67,123 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
   );
   const allSelected = closable.length > 0 && effective.length === closable.length;
 
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   return (
     <>
-      {effective.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-(--accent)/30 bg-(--accent)/5 px-4 py-3">
-          <p className="text-xs font-medium text-(--fg)">
-            {effective.length} account{effective.length === 1 ? "" : "s"} selected
-          </p>
-          <ActionForm
-            action={bulkCloseAccountsAction}
-            confirm={{
-              title: `Close ${effective.length} account(s)?`,
-              body: "Only accounts with a zero balance are closed; any still holding money are left open. Closed accounts leave the pickers, keep their history, and can be reopened.",
-              confirmLabel: "Close them",
+      {closable.length > 0 && (
+      <div className={styles.selectionBar}>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className={styles.check}
+            checked={allSelected}
+            ref={(node) => {
+              if (node) node.indeterminate = effective.length > 0 && !allSelected;
             }}
-            onResult={(state) => {
-              if (state.ok) setSelected(new Set());
-            }}
-          >
-            <>
-              {effective.map((id) => (
-                <input key={id} type="hidden" name="accountId" value={id} />
-              ))}
-              <SubmitButton icon={<Archive aria-hidden />} className="h-9 px-3 text-xs">
-                Close selected
-              </SubmitButton>
-            </>
-          </ActionForm>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-            Clear selection
-          </Button>
-        </div>
+            disabled={closable.length === 0}
+            onChange={() => setSelected(allSelected ? new Set() : new Set(closable))}
+            aria-label="Select all open accounts"
+          />
+          {effective.length > 0
+            ? `${effective.length} account${effective.length === 1 ? "" : "s"} selected`
+            : "Select accounts to close several at once"}
+        </label>
+        {effective.length > 0 && (
+          <>
+            <ActionForm
+              action={bulkCloseAccountsAction}
+              dialogClassName={styles.confirm}
+              confirm={{
+                title: `Close ${effective.length} account(s)?`,
+                body: "Only accounts with a zero balance are closed; any still holding money are left open. Closed accounts leave the pickers, keep their history, and can be reopened.",
+                confirmLabel: "Close them",
+              }}
+              onResult={(state) => {
+                if (state.ok) setSelected(new Set());
+              }}
+            >
+              <>
+                {effective.map((id) => (
+                  <input key={id} type="hidden" name="accountId" value={id} />
+                ))}
+                <SubmitButton icon={<Archive aria-hidden />} className={styles.bulkBtn}>
+                  Close selected
+                </SubmitButton>
+              </>
+            </ActionForm>
+            <button type="button" className={styles.linkBtn} onClick={() => setSelected(new Set())}>
+              Clear selection
+            </button>
+          </>
+        )}
+      </div>
       )}
 
-      <Panel title="Your accounts" flush>
-          <Table aria-label="Cash accounts, with kind, currency and derived balance">
-            <TableHeader>
-              <TableRow>
-                <TableHead>
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-(--accent)"
-                    checked={allSelected}
-                    ref={(node) => {
-                      if (node) node.indeterminate = effective.length > 0 && !allSelected;
-                    }}
-                    disabled={closable.length === 0}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(closable))}
-                    aria-label="Select all open accounts"
-                  />
-                </TableHead>
-                <TableHead>Account</TableHead>
-                <TableHead>Kind</TableHead>
-                <TableHead>Currency</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Last entry</TableHead>
-                <TableHead className="text-right">Balance</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow
+      {groups.map((group) => (
+        <section key={group.kind} className={styles.group} aria-labelledby={`group-${group.kind}`}>
+          <div className={styles.groupHead}>
+            <h2 id={`group-${group.kind}`} className={styles.eyebrow}>
+              {group.label} · {group.rows.length}
+            </h2>
+            <span className={`${styles.groupTotal} ${styles.num}`}>{group.subtotal}</span>
+          </div>
+          <ul className={styles.groupList}>
+            {group.rows.map((row) => {
+              const isSelected = selected.has(row.id);
+              const lastEntry = formatEntryDate(row.lastPostedOn);
+              return (
+                <li
                   key={row.id}
-                  aria-selected={selected.has(row.id) || undefined}
-                  className={cn(selected.has(row.id) && "bg-(--accent)/5")}
+                  className={cn(styles.row, isSelected && styles.rowSelected, row.isClosed && styles.closed)}
                 >
-                  <TableCell>
+                  <span className={styles.checkCell}>
                     <input
                       type="checkbox"
-                      className="h-4 w-4 accent-(--accent)"
-                      checked={selected.has(row.id)}
+                      className={styles.check}
+                      checked={isSelected}
                       disabled={row.isSystem || row.isClosed}
-                      onChange={() =>
-                        setSelected((current) => {
-                          const next = new Set(current);
-                          if (next.has(row.id)) next.delete(row.id);
-                          else next.add(row.id);
-                          return next;
-                        })
-                      }
+                      onChange={() => toggle(row.id)}
                       aria-label={`Select ${row.name}`}
                     />
-                  </TableCell>
-                  <TableCell>
-                    <Link
-                      href={`/accounts/${row.id}`}
-                      className="group flex items-center gap-3"
-                    >
+                  </span>
+                  <span className={styles.tile} aria-hidden>
+                    {findFinancialProvider(row.institution) ? (
                       <InstitutionMark institution={row.institution} />
-                      <span>
-                        <span className="block font-medium text-(--fg) group-hover:text-(--accent)">
-                          {row.name}
-                        </span>
-                        <span className="block text-xs text-(--fg-muted)">
-                          {row.institution ?? row.code}
-                          {row.suffix && ` · ending ${row.suffix}`}
-                          {` · ${count(row.postingCount)} ${row.postingCount === 1 ? "entry" : "entries"}`}
-                        </span>
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TextCell>{row.kind}</TextCell>
-                  <TextCell>{row.currency}</TextCell>
-                  <TextCell>{row.isClosed ? "Closed" : "Active"}</TextCell>
-                  <TextCell className="tabular-nums">{row.lastPostedOn ?? "—"}</TextCell>
-                  <TextCell className="text-right tabular-nums">{row.balance}</TextCell>
-                  <ActionCell>
+                    ) : (
+                      letterFor(row.name)
+                    )}
+                  </span>
+                  <Link href={`/accounts/${row.id}`} className={styles.nameCell}>
+                    <span className={styles.name}>
+                      {row.name}
+                      {row.isClosed && <span className={styles.tag}>Closed</span>}
+                    </span>
+                    <span className={styles.meta}>
+                      {accountMeta({ institution: row.institution, suffix: row.suffix, entries: row.postingCount })}
+                    </span>
+                  </Link>
+                  <span className={styles.amount}>
+                    <span className={`${styles.amountValue} ${styles.num}`}>{row.balance}</span>
+                    <span className={styles.meta}>
+                      {lastEntry ? `Last entry ${lastEntry}` : "No entries yet"}
+                    </span>
+                  </span>
+                  <span className={styles.rowActions}>
                     <RowActions row={row} />
-                  </ActionCell>
-                </TableRow>
-              ))}
-              {rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-(--fg-muted)">
-                    No accounts match this filter.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-      </Panel>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </>
   );
 }
@@ -218,7 +221,8 @@ function RowActions({ row }: { row: AccountRow }) {
           <ActionForm
             action={closeCashAccountAction}
             fields={{ accountId: row.id }}
-            confirm={{
+            dialogClassName={styles.confirm}
+              confirm={{
               title: `Close ${row.name}?`,
               body: "Only an account with a zero balance can be closed — move or withdraw any money first. A closed account stops accepting new entries and leaves the pickers; its history is kept and you can reopen it at any time.",
               confirmLabel: "Close it",
@@ -236,7 +240,8 @@ function RowActions({ row }: { row: AccountRow }) {
           <ActionForm
             action={deleteEmptyCashAccountAction}
             fields={{ accountId: row.id }}
-            confirm={{
+            dialogClassName={styles.confirm}
+              confirm={{
               title: `Delete ${row.name}?`,
               body: "Nothing has ever been posted to this account, so nothing is lost.",
               confirmLabel: "Delete it",
@@ -253,21 +258,21 @@ function RowActions({ row }: { row: AccountRow }) {
             <MoreHorizontal aria-hidden />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className={styles.rowMenu}>
           {canClose && (
-            <DropdownMenuItem onSelect={() => press("close")}>
+            <DropdownMenuItem className={styles.rowMenuItem} onSelect={() => press("close")}>
               <Archive aria-hidden />
               Close account
             </DropdownMenuItem>
           )}
           {canReopen && (
-            <DropdownMenuItem onSelect={() => press("reopen")}>
+            <DropdownMenuItem className={styles.rowMenuItem} onSelect={() => press("reopen")}>
               <ArchiveRestore aria-hidden />
               Reopen account
             </DropdownMenuItem>
           )}
           {canDelete && (
-            <DropdownMenuItem variant="destructive" onSelect={() => press("delete")}>
+            <DropdownMenuItem className={styles.rowMenuItem} variant="destructive" onSelect={() => press("delete")}>
               <Trash2 aria-hidden />
               Delete account
             </DropdownMenuItem>

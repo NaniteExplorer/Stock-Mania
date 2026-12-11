@@ -1,0 +1,867 @@
+/*
+ * Accounts page — CRED-style surface (.claude/skills/cred-style-design).
+ * Tokens are scoped to .root, never global. Square corners, no blurred shadows,
+ * one accent, 3px plunk only on .cta and .hero. See
+ * _architecture/requirements/accounts-cred-redesign.md for why this file lives
+ * in src/ui rather than the route folder.
+ */
+.root {
+  --pop-base: #0d0d0d;
+  --pop-surface-1: #121212;
+  --pop-surface-2: #161616;
+  --pop-line: #3d3d3d;
+  --pop-edge-light: #8a8a8a;
+  --pop-t9: rgba(255, 255, 255, 0.9);
+  --pop-t7: rgba(255, 255, 255, 0.7);
+  --pop-t5: rgba(255, 255, 255, 0.5);
+  --pop-accent: #e5fe40;
+  --pop-accent-edge: #7d8c12;
+  --pop-on-accent: #0d0d0d;
+  --pop-gain: #06c270;
+  --pop-loss: #ee4d37;
+  --pop-ease: 0.12s ease-in-out;
+  --pop-serif: var(--font-pop-display), Georgia, serif;
+
+  background: var(--pop-base);
+  color: var(--pop-t5);
+  letter-spacing: 0.4px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+.root *:focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+  margin: 0;
+}
+.lead {
+  margin: 0;
+  max-width: 640px;
+  font-size: 14px;
+}
+
+/* header actions */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.linkBtn {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--pop-t7);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.linkBtn:hover {
+  color: var(--pop-t9);
+}
+.cta {
+  height: 40px;
+  padding: 0 20px;
+  margin: 0 3px 3px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--pop-accent);
+  color: var(--pop-on-accent);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 0 var(--pop-accent-edge);
+  transition: transform var(--pop-ease), box-shadow var(--pop-ease);
+}
+.cta:active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 0 var(--pop-accent-edge);
+}
+.cta:disabled {
+  background: var(--pop-edge-light);
+  color: var(--pop-t5);
+  box-shadow: none;
+  cursor: default;
+}
+.ctaBig {
+  height: 50px;
+  padding: 0 30px;
+}
+.ghostBtn {
+  height: 40px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--pop-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--pop-t9);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color var(--pop-ease);
+}
+.ghostBtn:hover {
+  border-color: var(--pop-edge-light);
+}
+
+/* summary */
+.summary {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  align-items: stretch;
+  border-top: 1px solid var(--pop-line);
+  border-bottom: 1px solid var(--pop-line);
+}
+.summary > div {
+  padding: 20px 24px;
+  border-left: 1px solid var(--pop-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hero {
+  background: var(--pop-surface-2);
+  margin: 0 3px 3px 0;
+  box-shadow: 3px 3px 0 0 var(--pop-line);
+  border-left: 0 !important;
+}
+.heroValue {
+  font-family: var(--pop-serif);
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.2px;
+  color: var(--pop-t9);
+}
+.statValue {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pop-t9);
+}
+.statSub {
+  font-size: 13px;
+}
+.up {
+  color: var(--pop-gain);
+}
+.down {
+  color: var(--pop-loss);
+}
+
+/* notices (pending imports, anomalies) */
+.notice {
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-1);
+  padding: 16px 20px;
+  font-size: 13px;
+}
+.notice h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--pop-t9);
+}
+.notice ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notice li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.notice a {
+  color: var(--pop-t9);
+  text-underline-offset: 4px;
+}
+
+/* toolbar */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.search {
+  height: 40px;
+  width: 300px;
+  max-width: 100%;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-2);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+.search:focus-within {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.search input {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  color: var(--pop-t9);
+  font-size: 14px;
+}
+.search input:focus-visible {
+  outline: none;
+}
+.search input::placeholder {
+  color: var(--pop-t5);
+}
+.seg {
+  height: 40px;
+  display: inline-flex;
+  border: 1px solid var(--pop-line);
+}
+.seg button {
+  border: 0;
+  border-left: 1px solid var(--pop-line);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 16px;
+  color: var(--pop-t5);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--pop-ease), background-color var(--pop-ease);
+}
+.seg button:first-child {
+  border-left: 0;
+}
+.seg button:hover {
+  color: var(--pop-t9);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--pop-t9);
+  color: var(--pop-on-accent);
+}
+.select {
+  height: 40px;
+  border: 1px solid var(--pop-line);
+  border-radius: 0;
+  background: var(--pop-surface-2);
+  color: var(--pop-t9);
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* selection bar */
+.selectionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-2);
+  color: var(--pop-t9);
+  font-size: 13px;
+}
+
+/* list */
+.group {
+  display: flex;
+  flex-direction: column;
+}
+.groupHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--pop-line);
+}
+.groupTotal {
+  color: var(--pop-t7);
+  font-weight: 600;
+}
+.groupList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: grid;
+  grid-template-columns: 20px 40px minmax(0, 1fr) 220px 40px;
+  gap: 16px;
+  align-items: center;
+  padding: 16px;
+  background: var(--pop-surface-1);
+  border-bottom: 1px solid var(--pop-line);
+  transition: background-color var(--pop-ease);
+}
+.row:hover,
+.rowSelected {
+  background: var(--pop-surface-2);
+}
+.closed {
+  opacity: 0.7;
+}
+.check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--pop-accent);
+}
+.tile {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-family: var(--pop-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--pop-t9);
+  background: var(--pop-surface-2);
+  border: 1px solid var(--pop-line);
+}
+.tile img,
+.tile span {
+  border-radius: 0 !important;
+}
+.nameCell {
+  min-width: 0;
+  text-decoration: none;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--pop-t9);
+}
+.nameCell:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.meta {
+  display: block;
+  font-size: 13px;
+  color: var(--pop-t5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border: 1px solid var(--pop-line);
+  color: var(--pop-t7);
+}
+.amount {
+  text-align: right;
+}
+.amountValue {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--pop-t9);
+}
+.rowActions button {
+  border-radius: 0;
+}
+
+/* empty */
+.empty {
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-1);
+  padding: 56px 32px;
+  text-align: center;
+}
+.empty h2 {
+  margin: 0 0 6px;
+  font-family: var(--pop-serif);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pop-t9);
+}
+.empty p {
+  margin: 0;
+}
+.emptyActions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: center;
+  align-items: center;
+}
+
+/* sheet */
+.sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(440px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--pop-line);
+  border-radius: 0;
+  background: var(--pop-surface-2);
+  color: var(--pop-t5);
+  letter-spacing: 0.4px;
+}
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  animation: popSlide 0.18s ease-in-out;
+}
+.sheet::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+@keyframes popSlide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.sheetHead {
+  padding: 24px 28px 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  border-bottom: 1px solid var(--pop-line);
+}
+.sheetHead h2 {
+  margin: 0;
+  flex: 1;
+  font-family: var(--pop-serif);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pop-t9);
+}
+.iconBtn {
+  width: 40px;
+  height: 40px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pop-t5);
+  cursor: pointer;
+}
+.iconBtn:hover {
+  color: var(--pop-t9);
+  border-color: var(--pop-line);
+}
+
+/* form */
+.form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.formBody {
+  padding: 24px 28px;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.formFoot {
+  padding: 20px 28px;
+  border-top: 1px solid var(--pop-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+}
+.label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t7);
+  margin-bottom: 8px;
+}
+.form input,
+.form select {
+  border-radius: 0 !important;
+}
+.input,
+.picker input,
+.kind select {
+  height: 44px;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--pop-edge-light);
+  border-radius: 0;
+  background: var(--pop-base);
+  color: var(--pop-t9);
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.picker ul {
+  border-radius: 0 !important;
+  background: var(--pop-base) !important;
+  border-color: var(--pop-line) !important;
+  box-shadow: none !important;
+}
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 16px;
+}
+.hint {
+  font-size: 13px;
+  color: var(--pop-t5);
+  margin: 6px 0 0;
+}
+.error {
+  font-size: 13px;
+  color: var(--pop-loss);
+  margin: 6px 0 0;
+}
+.more summary {
+  cursor: pointer;
+  color: var(--pop-t7);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.moreBody {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.status {
+  font-size: 13px;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-base);
+  padding: 14px 16px;
+  color: var(--pop-t9);
+}
+.status a {
+  color: var(--pop-t9);
+  text-underline-offset: 4px;
+  margin-left: 8px;
+}
+
+/* mobile: stacked cards */
+@media (max-width: 639px) {
+  .root {
+    padding: 20px;
+    gap: 24px;
+  }
+  .summary {
+    grid-template-columns: repeat(3, 1fr);
+    border: 0;
+  }
+  .summary > div {
+    padding: 14px 0 0;
+    border-left: 0;
+  }
+  .summary > .hero {
+    grid-column: 1 / -1;
+    padding: 20px;
+    margin-bottom: 8px;
+  }
+  .heroValue {
+    font-size: 34px;
+  }
+  .statValue {
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .search {
+    width: 100%;
+  }
+  .row {
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    gap: 12px;
+  }
+  .row > .checkCell {
+    display: none;
+  }
+  .row > .rowActions {
+    order: 1;
+  }
+  .amount {
+    order: 2;
+    grid-column: 2 / 4;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    text-align: left;
+  }
+  .two {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .sheet,
+  .sheet * {
+    transition: none !important;
+    animation: none !important;
+  }
+  .cta:active {
+    transform: none;
+  }
+}
+.kind {
+  display: block;
+}
+
+/* Page canvas: while the Accounts page is mounted, the app background behind
+   it is the same near-black as the page, with the navy glow removed, so the
+   page no longer sits as a black box on a blue canvas. Scoped with :has(). */
+:global(body):has(.root) {
+  background-color: #0d0d0d !important;
+  background-image: none !important;
+}
+.root {
+  padding-inline: 0;
+}
+
+/* PopSelect: square dark listbox replacing native selects (the OS draws a
+   native select's open list, which page styles cannot reach). */
+.popSelect {
+  position: relative;
+  min-width: 0;
+}
+.popTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 168px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
+  background: var(--pop-surface-2);
+  color: var(--pop-t9);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--pop-ease), background var(--pop-ease);
+}
+.popTrigger:hover,
+.popTrigger[aria-expanded="true"] {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: #181818;
+}
+.popValue {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.popPrefix {
+  margin-right: 6px;
+  color: var(--pop-t5);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.popChevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--pop-t5);
+  transition: transform var(--pop-ease);
+}
+.popChevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+.popList {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 100%;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #141414;
+  /* Menus are flat: no plunk edge (that is reserved for pressable CTAs),
+     only a faint hairline so the list separates from the page. */
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+  transform-origin: top;
+  animation: popIn 140ms ease-out;
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.popOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--pop-t7);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--pop-ease), color var(--pop-ease);
+}
+.popOption[data-active="true"] {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--pop-t9);
+}
+.popOption[aria-selected="true"] {
+  color: var(--pop-t9);
+  font-weight: 600;
+}
+.popCheck {
+  width: 14px;
+  height: 14px;
+  color: var(--pop-accent);
+}
+.form .popTrigger,
+.sheet .popTrigger {
+  height: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--pop-edge-light);
+  background: var(--pop-base);
+}
+@media (prefers-reduced-motion: reduce) {
+  .popTrigger,
+  .popChevron,
+  .popOption {
+    transition: none;
+  }
+  .popList {
+    animation: none;
+  }
+}
+
+/* --- CRED pass 3 (2026-12-11): bulk bar, row menu, bank picker list --- */
+.selectionBar { background: #121212; border-color: rgba(255,255,255,.08); }
+.bulkBtn.bulkBtn {
+  height: 36px; padding: 0 16px; border-radius: 0;
+  background: #0d0d0d; color: rgba(255,255,255,.9);
+  border: 1px solid rgba(255,255,255,.5);
+  box-shadow: 3px 3px 0 0 rgba(255,255,255,.18);
+  font-size: 11px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+.bulkBtn.bulkBtn:hover { border-color: rgba(255,255,255,.9); }
+.bulkBtn.bulkBtn:active { transform: translate(3px,3px); box-shadow: none; }
+
+/* row "…" menu: flat, hairline, square (menus never get the plunk edge) */
+.rowMenu.rowMenu {
+  border-radius: 0; background: #141414; border: 1px solid rgba(255,255,255,.08);
+  box-shadow: none; padding: 6px; min-width: 200px;
+}
+.rowMenuItem.rowMenuItem {
+  border-radius: 0; padding: 10px 12px; font-size: 13px; color: rgba(255,255,255,.7);
+}
+.rowMenuItem.rowMenuItem[data-highlighted] { background: rgba(255,255,255,.05); color: rgba(255,255,255,.9); }
+.rowMenuItem.rowMenuItem[data-variant="destructive"] { color: #ff8a80; }
+
+/* bank picker list inside the add-account sheet */
+.sheet ul[role="listbox"] {
+  border-radius: 0; background: #141414; border: 1px solid rgba(255,255,255,.08);
+  box-shadow: none; padding: 6px; scrollbar-width: thin; scrollbar-color: #3d3d3d transparent;
+}
+.sheet ul[role="listbox"] button[role="option"] { border-radius: 0; color: rgba(255,255,255,.7); }
+.sheet ul[role="listbox"] button[role="option"][aria-selected="true"] { background: rgba(255,255,255,.05); color: rgba(255,255,255,.9); }
+.sheet ul[role="listbox"] button[role="option"] > span:last-child {
+  font-size: 10px; letter-spacing: 2px; color: rgba(255,255,255,.5);
+}
+.sheet ul[role="listbox"]::-webkit-scrollbar { width: 6px; }
+.sheet ul[role="listbox"]::-webkit-scrollbar-thumb { background: #3d3d3d; }
+@media (prefers-reduced-motion: reduce) { .bulkBtn.bulkBtn { transition: none; } }
+
+/* --- CRED pass 4: confirmation modal + row-menu icon --- */
+.confirm.confirm {
+  border-radius: 0; background: #121212; border: 1px solid rgba(255,255,255,.08);
+  box-shadow: none; padding: 28px; gap: 20px; color: rgba(255,255,255,.9);
+}
+.confirm h2 { font-family: var(--font-pop-display), Georgia, serif; font-size: 22px; font-weight: 500; letter-spacing: 0; }
+.confirm p { color: rgba(255,255,255,.6); font-size: 13px; line-height: 1.6; }
+.confirm [data-slot="dialog-footer"] { border-top: 1px solid rgba(255,255,255,.08); padding-top: 20px; margin: 0; background: none; gap: 20px; align-items: center; }
+.confirm button[data-role] {
+  height: 40px; border-radius: 0; font-size: 11px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase;
+}
+.confirm button[data-role="cancel"] {
+  background: none; border: 0; padding: 0; color: rgba(255,255,255,.7);
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.confirm button[data-role="cancel"]:hover { color: rgba(255,255,255,.9); }
+.confirm button[data-role="confirm"] {
+  padding: 0 20px; background: #E5FE40; color: #0d0d0d; border: 1px solid #E5FE40;
+  box-shadow: 3px 3px 0 0 #8a9a26; transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+.confirm button[data-role="confirm"][data-tone="danger"] { background: #e5533d; border-color: #e5533d; color: #fff; box-shadow: 3px 3px 0 0 #8a2e20; }
+.confirm button[data-role="confirm"]:active { transform: translate(3px,3px); box-shadow: none; }
+.confirm button[aria-label="Close"], .confirm [data-slot="dialog-close"] { border-radius: 0; }
+.rowMenuItem.rowMenuItem svg { width: 14px; height: 14px; color: rgba(255,255,255,.5); }
+@media (prefers-reduced-motion: reduce) { .confirm button[data-role="confirm"] { transition: none; } }

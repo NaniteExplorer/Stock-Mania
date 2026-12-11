@@ -1,21 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangle, Download } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
 import { connection } from "next/server";
 import { CalendarDate, DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { Money } from "@/core/money";
 import { SystemClock } from "@/core/kernel";
-import { count, rupee } from "@/core/format";
-import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
-import { Banner } from "@/components/ui/banner";
-import { Button } from "@/components/ui/button";
-import { FilterBar } from "@/ui/filter-bar";
+import { Masthead, Page as PageShell } from "@/components/ui/page-shell";
 import { formatMoney } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
+import styles from "@/ui/accounts/accounts.module.css";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
-import AccountsTable, { type AccountRow } from "./accounts-table";
-import OpenAccountForm from "./open-account-form";
+import AccountsTable, { type AccountGroupView } from "./accounts-table";
+import { AccountsToolbar } from "./accounts-toolbar";
+import { AddAccountButton, AddAccountProvider, AddAccountStatus } from "./add-account-sheet";
+import { groupByKind } from "./accounts-view";
 import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
+
+// Display serif (--font-pop-display) is loaded by app/(root)/layout.tsx.
 
 export const metadata: Metadata = { title: "Accounts" };
 
@@ -96,7 +98,7 @@ export default async function Page({
     .filter((pending): pending is NonNullable<typeof pending> => pending !== null);
 
   const needle = (filters.q ?? "").trim().toLowerCase();
-  const rows: AccountRow[] = positions
+  const rows = positions
     .filter((position) => {
       const account = position.asset.account;
       if (filters.status === "open" && account.isClosed) return false;
@@ -127,6 +129,9 @@ export default async function Page({
         postingCount: Number(postingCounts.get(account.id.value) ?? 0),
         lastPostedOn: lastPosted.get(account.id.value)?.toISO() ?? null,
         balance: formatMoney(position.balance),
+        // Used for grouping and subtotals on the server; never sent to the client.
+        subtype: account.subtype ?? null,
+        balanceMoney: position.balance,
         // Kept off the row type; used only for the sort below.
         sortKey: account.sortOrder,
         balanceMinor: position.balance.minor,
@@ -146,137 +151,136 @@ export default async function Page({
     })
     .map(({ sortKey: _sortKey, balanceMinor: _balanceMinor, ...row }) => row);
 
+  const groups: AccountGroupView[] = groupByKind(rows).map((group) => ({
+    kind: group.kind,
+    label: group.label,
+    subtotal: group.subtotal,
+    rows: group.rows.map(({ subtype: _subtype, balanceMoney: _balanceMoney, ...row }) => row),
+  }));
+  const moneyIn = thisMonth?.income ?? Money.zero();
+  const moneyOut = thisMonth?.expense ?? Money.zero();
+  const todayIso = todayInIST().toISO();
+
   return (
     <PageShell>
-      <Masthead
-        title="Accounts"
-        hero={rupee(totalOpen)}
-        side={
-          <Button asChild variant="outline" size="sm">
-            <a href="/accounts/export" download>
-              <Download className="h-3.5 w-3.5" aria-hidden />
-              Export CSV
-            </a>
-          </Button>
-        }
-      />
-      <p className="text-sm text-(--fg-secondary)">
-        View and manage your bank accounts, wallets and cash balances in one place.
-      </p>
-      {totals.others.length > 0 && (
-        <p className="text-sm text-(--fg-secondary)">
-          Also held, not converted:{" "}
-          <span className="tabular-nums text-(--fg)">
-            {totals.others.map((money) => formatMoney(money)).join(" · ")}
-          </span>
-        </p>
-      )}
+      <div className={styles.root}>
+        <AddAccountProvider today={todayIso}>
+          <Masthead
+            title="Accounts"
+            subtitle="Every bank account, wallet and cash balance, in one place."
+            side={
+              <div className={styles.actions}>
+                <a href="/accounts/export" download className={styles.linkBtn}>
+                  <Download size={14} aria-hidden />
+                  Export CSV
+                </a>
+                <AddAccountButton />
+              </div>
+            }
+          />
+          <AddAccountStatus />
 
-      <KpiStrip>
-        <Kpi label="Accounts" value={count(openPositions.length)} detail="Active" />
-        <Kpi label="Money in" info="Income and expense only; transfers between your accounts excluded" value={rupee(thisMonth?.income ?? Money.zero())} detail="This month" />
-        <Kpi label="Money out" info="Income and expense only; transfers between your accounts excluded" value={rupee(thisMonth?.expense ?? Money.zero())} detail="This month" />
-      </KpiStrip>
-
-      {pendingImports.length > 0 && (
-        <Panel
-          title="Part of an import is still in the review queue"
-          description="Until these rows are posted, the balances below are the balances of the rows that were."
-        >
-          <ul className="space-y-2 text-sm">
-            {pendingImports.map((pending) => (
-              <li key={pending.accountId} className="flex flex-wrap items-center gap-2">
-                <InstitutionMark institution={pending.institution} />
-                <span className="text-(--fg)">{pending.label}</span>
-                <span className="text-(--fg-secondary)">
-                  — <span className="tabular-nums">{pending.rows}</span> row
-                  {pending.rows === 1 ? "" : "s"} staged and not posted
-                  {pending.batches > 1 ? ` across ${pending.batches} imports` : ""}
+          <section className={styles.summary} aria-label="Summary">
+            <div className={styles.hero}>
+              <p className={styles.eyebrow}>Total balance</p>
+              <span className={`${styles.heroValue} ${styles.num}`}>{formatMoney(totalOpen)}</span>
+              {totals.others.length > 0 && (
+                <span className={styles.statSub}>
+                  Also held, not converted:{" "}
+                  <span className={styles.num}>{totals.others.map((money) => formatMoney(money)).join(" · ")}</span>
                 </span>
-                <Link href="/imports" className="text-xs text-(--accent) hover:underline">
-                  Review them
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-(--fg-muted)">
-            Worth finishing rather than ignoring: a review queue is rarely a random sample of a
-            statement, so a part-posted import usually leans one way — and the balance leans with
-            it.
-          </p>
-        </Panel>
-      )}
+              )}
+            </div>
+            <div>
+              <p className={styles.eyebrow}>Active</p>
+              <span className={`${styles.statValue} ${styles.num}`}>{openPositions.length.toLocaleString("en-IN")}</span>
+              <span className={styles.statSub}>{openPositions.length === 1 ? "account" : "accounts"}</span>
+            </div>
+            <div>
+              <p className={styles.eyebrow}>In this month</p>
+              <span className={`${styles.statValue} ${styles.num} ${styles.up}`}>
+                <ArrowUpRight size={16} aria-hidden /> +{formatMoney(moneyIn.abs())}
+              </span>
+              <span className={styles.statSub}>Transfers between your accounts excluded</span>
+            </div>
+            <div>
+              <p className={styles.eyebrow}>Out this month</p>
+              <span className={`${styles.statValue} ${styles.num} ${styles.down}`}>
+                <ArrowDownRight size={16} aria-hidden /> −{formatMoney(moneyOut.abs())}
+              </span>
+              <span className={styles.statSub}>Transfers between your accounts excluded</span>
+            </div>
+          </section>
 
-      {result.value.anomalies.length > 0 && (
-        <Panel
-          title="Worth a look"
-          description="These balances are possible in the ledger but not in the world."
-        >
-          <ul className="space-y-2">
-            {result.value.anomalies.map((anomaly) => (
-              <li key={anomaly} className="flex gap-2 text-sm text-(--fg-secondary)">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-(--warn)" aria-hidden />
-                <span>{anomaly}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+          {pendingImports.length > 0 && (
+            <section className={styles.notice}>
+              <h2>Part of an import is still waiting for review</h2>
+              <p>Until these rows are added, the balances below leave them out.</p>
+              <ul>
+                {pendingImports.map((pending) => (
+                  <li key={pending.accountId}>
+                    <InstitutionMark institution={pending.institution} />
+                    <span className={styles.name}>{pending.label}</span>
+                    <span>
+                      — <span className={styles.num}>{pending.rows}</span> row
+                      {pending.rows === 1 ? "" : "s"} waiting
+                      {pending.batches > 1 ? ` across ${pending.batches} imports` : ""}
+                    </span>
+                    <Link href="/imports">Review them</Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      {positions.length > 0 && (
-        <FilterBar
-          searchPlaceholder="Search name, bank or code"
-          filters={[
-            {
-              name: "status",
-              label: "Status",
-              options: [
-                { value: "", label: "Active and closed" },
-                { value: "open", label: "Active only" },
-                { value: "closed", label: "Closed only" },
-              ],
-            },
-            {
-              name: "kind",
-              label: "Kind",
-              options: [
-                { value: "", label: "Any kind" },
-                ...ACCOUNT_KINDS,
-              ],
-            },
-            {
-              name: "sort",
-              label: "Sort",
-              options: [
-                { value: "", label: "Your order" },
-                { value: "balance", label: "Largest balance" },
-                { value: "name", label: "Name A–Z" },
-                { value: "postings", label: "Most active" },
-              ],
-            },
-          ]}
-        />
-      )}
+          {result.value.anomalies.length > 0 && (
+            <section className={styles.notice}>
+              <h2>Worth a look</h2>
+              <p>These balances are possible on paper but not in the world.</p>
+              <ul>
+                {result.value.anomalies.map((anomaly) => (
+                  <li key={anomaly}>
+                    <AlertTriangle size={16} className="shrink-0 text-(--warn)" aria-hidden />
+                    <span>{anomaly}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      {positions.length === 0 ? (
-        <Banner title="No accounts yet">
-          <p>Open a bank account, wallet or cash account below, then import a statement to fill it in.</p>
-        </Banner>
-      ) : (
-        <AccountsTable rows={rows} />
-      )}
-
-      <Panel
-        title="Open an account"
-        description="Your balance today becomes the starting point; earlier history is optional."
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/imports">Import a statement</Link>
-          </Button>
-        }
-      >
-        <OpenAccountForm />
-      </Panel>
+          {positions.length === 0 ? (
+            <section className={styles.empty}>
+              <h2>No accounts yet</h2>
+              <p>Add a bank account, wallet or cash, then import a statement to fill it in.</p>
+              <div className={styles.emptyActions}>
+                <AddAccountButton big />
+              </div>
+            </section>
+          ) : (
+            <>
+              <AccountsToolbar
+                key={filters.q ?? ""}
+                filters={filters}
+                kinds={[{ value: "", label: "Any kind" }, ...ACCOUNT_KINDS]}
+              />
+              {groups.length === 0 ? (
+                <section className={styles.empty}>
+                  <h2>Nothing matches</h2>
+                  <p>No account fits these filters.</p>
+                  <div className={styles.emptyActions}>
+                    <Link href="/accounts" className={styles.ghostBtn}>
+                      Clear filters
+                    </Link>
+                    <AddAccountButton />
+                  </div>
+                </section>
+              ) : (
+                <AccountsTable groups={groups} />
+              )}
+            </>
+          )}
+        </AddAccountProvider>
+      </div>
     </PageShell>
   );
 }

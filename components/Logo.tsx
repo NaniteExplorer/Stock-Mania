@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { BRAND } from "@/branding/brand";
+import pop from "@/ui/shell/shell.module.css";
 
 /**
  * The stockMania mark — a premium violet "sM" monogram tile (CRED-style).
@@ -7,7 +8,20 @@ import { BRAND } from "@/branding/brand";
  * request. Use `<Logo />` for the icon alone, `<BrandMark />` for the full
  * lockup (icon + wordmark).
  */
-export const Logo = ({ className }: { className?: string }) => (
+export const Logo = ({ className, variant = "classic" }: { className?: string; variant?: "classic" | "pop" }) =>
+  variant === "pop" ? (
+    <svg viewBox="0 0 32 32" className={cn(pop.mark, className)} role="img" aria-label={`${BRAND.name} logo`}>
+      {/* NeoPOP mark: square lime tile, 3px plunk edge (CSS), square-cap tick. */}
+      <path
+        d="M7 20 L13 15 L17 18 L25 10"
+        fill="none"
+        className={pop.markTick}
+        strokeWidth="2.2"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  ) : (
   <svg
     viewBox="0 0 40 40"
     className={cn("h-9 w-9", className)}
@@ -47,12 +61,26 @@ export const BrandMark = ({
   logoClassName,
   wordmarkClassName,
   subtitle,
+  variant = "classic",
 }: {
   className?: string;
   logoClassName?: string;
   wordmarkClassName?: string;
   subtitle?: string;
-}) => (
+  /** "pop" = the CRED NeoPOP shell lockup; "classic" keeps auth/marketing pages as they were. */
+  variant?: "classic" | "pop";
+}) =>
+  variant === "pop" ? (
+    <span className={cn(pop.popTokens, pop.brand, className)}>
+      <Logo variant="pop" className={logoClassName} />
+      <span>
+        <span className={cn(pop.wordmark, wordmarkClassName)}>
+          stock<span className={pop.wordmarkSerif}>Mania</span>
+        </span>
+        {subtitle && <span className={pop.eyebrow}>{subtitle}</span>}
+      </span>
+    </span>
+  ) : (
   <span className={cn("flex items-center gap-2.5", className)}>
     <Logo className={logoClassName} />
     <span className="leading-none">
