@@ -15,7 +15,7 @@
  * - **Draw 25× or an income multiple.** Milestones are `MILESTONES` from the
  *   domain — expense multiples only, 33× cited.
  */
-import { compact } from "@/core/format";
+import { compact, rupee, signed } from "@/core/format";
 import { Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { Count } from "@/core/units";
@@ -31,7 +31,18 @@ export const STALE_AFTER_DAYS = 45;
 /** Months after the latest published CPI month that may be carried at its prices (CPI is published with a lag). */
 export const MAX_CPI_LAG_MONTHS = 2;
 /** How far back the page asks for month ends. */
-export const HISTORY_MONTHS = 120;
+/** Upper bound on the loaded history (125 years); the repository accepts up to 1500 months. */
+export const HISTORY_MONTHS = 1500;
+
+/** Months from the first recorded transaction to today, inclusive; 12 when nothing is recorded. */
+export function historyMonths(earliest: CalendarDate | null, today: CalendarDate): number {
+  if (earliest === null || earliest.isAfter(today)) return 12;
+  const span = monthIndex(today.toMonthKey()) - monthIndex(earliest.toMonthKey()) + 1;
+  return Math.min(HISTORY_MONTHS, Math.max(1, span));
+}
+
+/** Above this many months the chart keeps one focus stop per year end (plus the latest month). */
+export const MONTHLY_STOPS_LIMIT = 120;
 /** A milestone rule is drawn on the scale only when it is within this multiple of the highest value. */
 export const ON_SCALE_HEADROOM = 1.5;
 
@@ -102,6 +113,8 @@ export interface ChartPoint {
   readonly label: string;
   /** True when neither neighbour is drawn, so the point needs its own dot. */
   readonly isolated: boolean;
+  /** A keyboard/hover stop. Every month up to MONTHLY_STOPS_LIMIT; beyond, year ends and the latest month. */
+  readonly stop: boolean;
 }
 
 export interface Rule {
@@ -133,6 +146,45 @@ export interface TableRow {
   readonly nominal: string | null;
 }
 
+/** A signed change with its direction; direction is null for zero or unknown. */
+export interface TableChange {
+  readonly text: string;
+  readonly direction: "up" | "down" | null;
+}
+
+export interface TableMonthRow {
+  readonly month: string;
+  readonly age: string | null;
+  /** Exact en-IN rupees, or the em-dash for a gap. */
+  readonly value: string;
+  readonly nominal: string | null;
+  /** Against the previous month in the same basis; "—" when either side is unknown. */
+  readonly change: TableChange;
+}
+
+/** One calendar year of the disclosure table, newest first (DESIGN §8.1). */
+export interface TableYear {
+  readonly year: string;
+  /** Last recorded figure of the year, exact rupees, or "—". */
+  readonly closing: string;
+  /** Against the previous year's closing figure. */
+  readonly change: TableChange;
+  readonly open: boolean;
+  readonly months: readonly TableMonthRow[];
+}
+
+/** Ten years rolled up; used once the history spans more than ten years. */
+export interface TableDecade {
+  readonly label: string;
+  readonly closing: string;
+  readonly change: TableChange;
+  readonly open: boolean;
+  readonly years: readonly TableYear[];
+}
+
+/** Above this many years the table nests decade → year → month, so no level lists more than ~12 rows. */
+export const DECADE_THRESHOLD = 10;
+
 export type NetWorthAgeView =
   | { readonly kind: "empty"; readonly summary: string; readonly reason: string; readonly realRefusal: string | null }
   | {
@@ -157,9 +209,87 @@ export type NetWorthAgeView =
       readonly spliceSource: string | null;
       readonly chart: ChartGeometry;
       readonly table: readonly TableRow[];
+      readonly years: readonly TableYear[];
+      /** Null while the history fits in DECADE_THRESHOLD years. */
+      readonly decades: readonly TableDecade[] | null;
     };
 
 /* ── Small helpers ─────────────────────────────────────────────────────── */
+
+const NO_CHANGE: TableChange = Object.freeze({ text: "—", direction: null });
+
+function changeBetween(before: Money | null, after: Money | null, comparable: boolean): TableChange {
+  if (!comparable || before === null || after === null) return NO_CHANGE;
+  const delta = after.minus(before);
+  return Object.freeze({ text: signed(delta), direction: delta.isZero ? null : delta.minor > 0n ? "up" : "down" });
+}
+
+/** Decade roll-ups, newest first; the latest decade opens on its latest year. */
+function groupDecades(
+  years: readonly TableYear[],
+  history: readonly NetWorthMonth[],
+  values: readonly (Money | null)[],
+  segmentOf: (m: NetWorthMonth) => number,
+): readonly TableDecade[] {
+  const keyOf = (year: string) => `${year.slice(0, 3)}0s`;
+  const labels = [...new Set(years.map((y) => keyOf(y.year)))];
+  const closingIndex = (label: string) => {
+    for (let i = history.length - 1; i >= 0; i--) if (keyOf(history[i]!.month) === label && values[i] !== null) return i;
+    return null;
+  };
+  return Object.freeze(labels.map((label, k) => {
+    const close = closingIndex(label);
+    const prev = k + 1 < labels.length ? closingIndex(labels[k + 1]!) : null;
+    const change = close === null || prev === null
+      ? NO_CHANGE
+      : changeBetween(values[prev]!, values[close]!, segmentOf(history[prev]!) === segmentOf(history[close]!));
+    return Object.freeze({
+      label,
+      closing: close === null ? "—" : rupee(values[close]!),
+      change,
+      open: k === 0,
+      years: Object.freeze(years.filter((y) => keyOf(y.year) === label)),
+    });
+  }));
+}
+
+/** Year groups, newest first; a change never crosses a CPI base break (different rupees). */
+function groupYears(
+  history: readonly NetWorthMonth[],
+  values: readonly (Money | null)[],
+  ageOf: (m: NetWorthMonth) => string | null,
+  segmentOf: (m: NetWorthMonth) => number,
+  basis: Basis,
+): readonly TableYear[] {
+  const byYear = new Map<string, number[]>();
+  history.forEach((m, i) => {
+    const y = m.month.slice(0, 4);
+    byYear.set(y, [...(byYear.get(y) ?? []), i]);
+  });
+  const closingIndex = (idx: readonly number[]) => [...idx].reverse().find((i) => values[i] !== null) ?? null;
+  const keys = [...byYear.keys()].sort();
+  const years = keys.map((year, k) => {
+    const idx = byYear.get(year)!;
+    const close = closingIndex(idx);
+    const prevClose = k > 0 ? closingIndex(byYear.get(keys[k - 1]!)!) : null;
+    const change = close === null || prevClose === null
+      ? NO_CHANGE
+      : changeBetween(values[prevClose]!, values[close]!, segmentOf(history[prevClose]!) === segmentOf(history[close]!));
+    const months = idx.map((i) => {
+      const m = history[i]!;
+      const v = values[i]!;
+      return Object.freeze({
+        month: monthLabel(m.month),
+        age: ageOf(m),
+        value: v === null ? "—" : rupee(v),
+        nominal: basis === "real" ? (m.netWorth === null ? "—" : rupee(m.netWorth)) : null,
+        change: i === 0 ? NO_CHANGE : changeBetween(values[i - 1]!, v, segmentOf(history[i - 1]!) === segmentOf(m)),
+      });
+    }).reverse();
+    return { year, closing: close === null ? "—" : rupee(values[close]!), change, months: Object.freeze(months) };
+  }).reverse();
+  return Object.freeze(years.map((y, i) => Object.freeze({ ...y, open: i === 0 })));
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function monthLabel(month: string): string {
@@ -347,12 +477,13 @@ export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView 
           : `${prefix} · ${compact(v)}`;
     const drawnBefore = i > 0 && values[i - 1] !== null && segmentOf(history[i - 1]!) === segmentOf(m);
     const drawnAfter = i < history.length - 1 && values[i + 1] !== null && segmentOf(history[i + 1]!) === segmentOf(m);
-    return { month: m.month, x: x(xs[i]!), y: v === null ? null : y(v.toApproximateNumber()), label, isolated: v !== null && !drawnBefore && !drawnAfter };
+    return { month: m.month, x: x(xs[i]!), y: v === null ? null : y(v.toApproximateNumber()), label, isolated: v !== null && !drawnBefore && !drawnAfter,
+      stop: history.length <= MONTHLY_STOPS_LIMIT || m.month.endsWith("-12") || i === history.length - 1 };
   });
 
   /* Ticks. */
   const span = xMax - xMin;
-  const step = span > 16 ? 5 : span > 8 ? 2 : 1;
+  const step = span > 60 ? 10 : span > 16 ? 5 : span > 8 ? 2 : 1;
   const xTicks: { x: number; label: string }[] = [];
   for (let t = Math.ceil(xMin); t <= Math.floor(xMax); t += 1) if (t % step === 0) xTicks.push({ x: x(t), label: String(t) });
   if (xTicks.length < 2) {
@@ -423,6 +554,9 @@ export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView 
     nominal: basis === "real" ? (nominalText(m) ?? "—") : null,
   }));
 
+  const years = groupYears(history, values, (m) => (ageAt(m) === null ? null : String(ageAt(m))), segmentOf, basis);
+  const decades = years.length > DECADE_THRESHOLD ? groupDecades(years, history, values, segmentOf) : null;
+
   return Object.freeze({
     kind,
     summary,
@@ -457,6 +591,8 @@ export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView 
       segmentLabels: Object.freeze(segmentLabels),
     }),
     table: Object.freeze(table),
+    years,
+    decades,
   });
 }
 

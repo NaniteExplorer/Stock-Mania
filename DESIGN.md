@@ -480,9 +480,14 @@ spec above left a choice open, this is what was decided:
   would hide the history; the panel stays `ready`/`stale` and the headline is the em-dash with
   its reason.
 - **History starts at the first month anything was recorded**, not at the window's leading
-  zero months; the window is the last 120 months. The toggle is two links
+  zero months. *(Amended 2026-12-12, owner request: was "the window is the last 120 months".)*
+  The window is the full history from the first recorded transaction, capped at 1500 months.
+- **Long histories stay readable.** Above 120 months the chart keeps one focus stop per year
+  end plus the latest month (gaps still drawn as rings), and axis ticks step 10 years past a
+  60-year span. The table nests year → month, and decade → year → month beyond ten years,
+  so no level lists more than ~12 rows. The toggle is two links
   (`?basis=real|nominal`), so the page stays a server component; *Real* is the default.
-- Every month is a focus stop with its value in the accessible name (native `title` on
+- Every month (year ends only, past 120 months) is a focus stop with its value in the accessible name (native `title` on
   hover), and a "Show as a table" disclosure carries the same rows.
 
 ### 8.2 The projection fan *(5.3.s — 2026-10-28)*

@@ -2,15 +2,17 @@ import type { UserId } from "@/core/kernel";
 import { CalendarDate, DateRange } from "@/core/time";
 import { formatCpiIndex } from "@/domain/cpi-series";
 import { services } from "@/infra/container";
-import { buildNetWorthAgeView, historyFromSeries, HISTORY_MONTHS, type Basis, type CpiSeries, type NetWorthAgeView } from "./net-worth-age-model";
+import { buildNetWorthAgeView, historyFromSeries, historyMonths, type Basis, type CpiSeries, type NetWorthAgeView } from "./net-worth-age-model";
 import { NetWorthAgeError, NetWorthAgePanel } from "./net-worth-age-view";
 
 /** Reads the inputs and builds the view. Throws on a failed read; the caller renders the error state. */
 async function loadView(userId: UserId, today: CalendarDate, requested: Basis): Promise<NetWorthAgeView> {
   const { reports, repositories, projection, cpiSeries } = services();
-  const firstMonth = today.startOfMonth().plusMonths(-(HISTORY_MONTHS - 1));
+  // Full history (DESIGN §8.1): from the first recorded transaction, capped at HISTORY_MONTHS.
+  const months = historyMonths(await repositories.journal.earliestTxnDate(userId), today);
+  const firstMonth = today.startOfMonth().plusMonths(-(months - 1));
   const [series, flows, profile, cpiPoints] = await Promise.all([
-    reports.netWorthSeries.execute({ userId, months: HISTORY_MONTHS, asOf: today }),
+    reports.netWorthSeries.execute({ userId, months, asOf: today }),
     repositories.balances.monthlyFlows(userId, DateRange.of(firstMonth, today)),
     projection().then(({ userId: owner, load }) => load.execute({ userId: owner })),
     cpiSeries.load.execute({ userId }),

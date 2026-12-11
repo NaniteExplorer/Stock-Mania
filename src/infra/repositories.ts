@@ -1234,8 +1234,8 @@ export class DrizzleBalanceQuery implements BalanceQuery {
     months: number,
     asOf: CalendarDate,
   ): Promise<TypeTotals[]> {
-    if (!Number.isInteger(months) || months < 1 || months > 600) {
-      throw new RangeError(`months must be an integer from 1 to 600, got ${months}`);
+    if (!Number.isInteger(months) || months < 1 || months > 1500) {
+      throw new RangeError(`months must be an integer from 1 to 1500, got ${months}`);
     }
 
     const firstMonth = asOf.plusMonths(-(months - 1)).startOfMonth();

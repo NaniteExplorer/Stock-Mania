@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChartPanel } from "../../../components/ui/page-shell";
 import { UnknownFigure } from "../../../components/ui/data-cell";
 import { unknown } from "@/core/format";
-import { EMPTY_REASON, NET_WORTH_AGE_TITLE, type Basis, type ChartGeometry, type NetWorthAgeView } from "./net-worth-age-model";
+import { EMPTY_REASON, NET_WORTH_AGE_TITLE, type Basis, type ChartGeometry, type NetWorthAgeView, type TableChange, type TableYear } from "./net-worth-age-model";
 import styles from "./net-worth-age.module.css";
 
 const DESCRIPTION = "Month-end net worth from everything you’ve recorded. A month with no figure is a gap, never a guess.";
@@ -38,7 +38,8 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
       {chart.lines.map((d) => <path key={d} className={styles.line} d={d} aria-hidden="true" />)}
       {chart.points.filter((p) => p.isolated && p.y !== null).map((p) => <circle key={`dot${p.month}`} className={styles.dot} cx={p.x} cy={p.y!} r={3} aria-hidden="true" />)}
       {chart.xTicks.map((t) => <text key={`x${t.x}`} className={styles.axis} x={t.x} y={chart.height - 8} textAnchor="middle" aria-hidden="true">{t.label}</text>)}
-      {chart.points.map((p) => (
+      {chart.points.filter((p) => !p.stop && p.y === null).map((p) => <circle key={`gap${p.month}`} className={styles.gapMark} cx={p.x} cy={plot.bottom} r={4} aria-hidden="true" />)}
+      {chart.points.filter((p) => p.stop).map((p) => (
         <g key={p.month} className={styles.stop} tabIndex={0} role="img" aria-label={p.label}>
           <title>{p.label}</title>
           <circle className={styles.hit} cx={p.x} cy={p.y ?? plot.bottom} r={6} />
@@ -63,6 +64,87 @@ export function BasisToggle({ basis, realRefusal }: { basis: Basis; realRefusal:
       )}
       <Link className={styles.toggleItem} href="/dashboard?basis=nominal" aria-current={basis === "nominal" ? "true" : undefined}>Nominal</Link>
     </nav>
+  );
+}
+
+function Change({ change }: { change: TableChange }) {
+  if (change.direction === null) return <span className={styles.changeFlat}>{change.text}</span>;
+  return (
+    <span className={change.direction === "up" ? styles.changeUp : styles.changeDown}>
+      <span aria-hidden="true">{change.direction === "up" ? "▲ " : "▼ "}</span>{change.text}
+    </span>
+  );
+}
+
+type ReadyView = Extract<NetWorthAgeView, { kind: "ready" | "unknown" | "stale" }>;
+
+/** The summary line shared by decade and year rows: label, count, closing figure, change. */
+function RollupHead({ label, meta, closing, change, against, big }: { label: string; meta: string; closing: string; change: TableChange; against: string; big?: boolean }) {
+  return (
+    <summary className={styles.yearHead}>
+      <span className={big ? styles.decadeLabel : styles.yearLabel}>{label}</span>
+      <span className={styles.yearMeta}>{meta}</span>
+      <span className={styles.yearFigure}>
+        <span className={styles.eyebrow}>{big ? "Decade end" : "Year end"}</span>
+        <span className={styles.yearValue}>{closing}</span>
+      </span>
+      <span className={styles.yearChange}><span className={styles.eyebrow}>{against}</span><Change change={change} /></span>
+    </summary>
+  );
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function YearGroup({ y, view }: { y: TableYear; view: ReadyView }) {
+  const showAge = view.axis === "age";
+  const showNominal = view.basis === "real";
+  return (
+    <details className={styles.year} open={y.open}>
+      <RollupHead label={y.year} meta={plural(y.months.length, "month")} closing={y.closing} change={y.change} against="vs last year" />
+      <table className={styles.table}>
+        <caption className={styles.srOnly}>Net worth by month, {y.year}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            {showAge && <th scope="col">Age</th>}
+            <th scope="col">{view.basis === "real" ? "Real" : "Nominal"}</th>
+            {showNominal && <th scope="col">Nominal</th>}
+            <th scope="col">Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {y.months.map((row) => (
+            <tr key={row.month}>
+              <th scope="row">{row.month}</th>
+              {showAge && <td className={styles.tableMeta}>{row.age ?? "—"}</td>}
+              <td className={styles.tableFigure}>{row.value}</td>
+              {showNominal && <td className={styles.tableMeta}>{row.nominal}</td>}
+              <td className={styles.tableChange}><Change change={row.change} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/**
+ * Up to ten years: year → month. Beyond: decade → year → month, so a century of history
+ * is ~10 rows at the top and never more than 12 at any level (DESIGN §8.1).
+ */
+function NetWorthYears({ view }: { view: ReadyView }) {
+  if (view.decades === null) {
+    return <div className={styles.ledger}>{view.years.map((y) => <YearGroup key={y.year} y={y} view={view} />)}</div>;
+  }
+  return (
+    <div className={styles.ledger}>
+      {view.decades.map((d) => (
+        <details key={d.label} className={styles.year} open={d.open}>
+          <RollupHead big label={d.label} meta={plural(d.years.length, "year")} closing={d.closing} change={d.change} against="vs last decade" />
+          <div className={styles.nested}>{d.years.map((y) => <YearGroup key={y.year} y={y} view={view} />)}</div>
+        </details>
+      ))}
+    </div>
   );
 }
 
@@ -115,27 +197,8 @@ export function NetWorthAgePanel({ view }: { view: NetWorthAgeView }) {
       {view.citation !== null && <p className={styles.note}>{view.citation}</p>}
       {view.spliceSource !== null && <p className={styles.note}>{view.spliceSource}</p>}
       <details className={styles.details}>
-        <summary>Show as a table</summary>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">Month</th>
-              {view.axis === "age" && <th scope="col">Age</th>}
-              <th scope="col">{view.basis === "real" ? "Real" : "Nominal"}</th>
-              {view.basis === "real" && <th scope="col">Nominal</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {view.table.map((row) => (
-              <tr key={row.month}>
-                <th scope="row">{row.month}</th>
-                {view.axis === "age" && <td className={styles.tableFigure}>{row.age ?? "—"}</td>}
-                <td className={styles.tableFigure}>{row.value}</td>
-                {view.basis === "real" && <td className={styles.tableFigure}>{row.nominal}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <summary className={styles.detailsSummary}>Show as a table</summary>
+        <NetWorthYears view={view} />
       </details>
     </div>
   );

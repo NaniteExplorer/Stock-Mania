@@ -8,7 +8,7 @@ import { Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import type { NetWorthPoint } from "@/domain/reports";
 import {
-  BREAK_NOT_JOINED, BREAK_SPLICED_PREFIX, buildNetWorthAgeView, DOB_PROMPT, EMPTY_REASON, historyFromSeries, LATEST_UNKNOWN,
+  BREAK_NOT_JOINED, BREAK_SPLICED_PREFIX, buildNetWorthAgeView, DOB_PROMPT, HISTORY_MONTHS, historyMonths, EMPTY_REASON, historyFromSeries, LATEST_UNKNOWN,
   NO_CPI, SEGMENT_LABELS, viewCopy, type CpiMonth, type CpiSeries, type ExpenseMonth, type NetWorthAgeInputs, type NetWorthAgeView,
   type NetWorthMonth,
 } from "../app/(root)/dashboard/net-worth-age-model";
@@ -200,6 +200,54 @@ const negative = ready(buildNetWorthAgeView({ ...base, history: months("2026-03"
 checkTrue("zero rule present", negative.chart.zeroY !== null);
 check("non-negative history has none", noCpi.chart.zeroY, null);
 checkTrue("negative figures use U+2212", negative.table[0]!.value.startsWith("−"));
+
+section("table is grouped by year, newest first");
+const ledger = ready(buildNetWorthAgeView({ ...base, history: months("2024-11", ["100000", "150000", ...Array<string>(11).fill("140000"), null, "200000"]) }));
+check("years newest first", ledger.years.map((y) => y.year).join(","), "2026,2025,2024");
+check("only the latest year starts open", ledger.years.map((y) => y.open).join(","), "true,false,false");
+check("months newest first inside a year", ledger.years[2]!.months.map((m) => m.month).join(","), "Dec 2024,Nov 2024");
+check("figures are exact rupees", ledger.years[2]!.closing, "₹1,50,000.00");
+check("month change signed", ledger.years[2]!.months[0]!.change.text, "+₹50,000.00");
+check("month change direction", ledger.years[2]!.months[0]!.change.direction, "up");
+check("fall is down", ledger.years[1]!.change.direction, "down");
+check("first month has no change", ledger.years[2]!.months[1]!.change.text, "—");
+check("change after a gap is unknown", ledger.years[0]!.months.at(-1)!.change.text, "—");
+check("year closing skips a trailing gap", ledger.years[1]!.closing, "₹1,40,000.00");
+check("split real never compares across the CPI break", split.years.find((y) => y.year === "2026")!.change.text, "—");
+check("years carry every table row", ledger.years.reduce((n, y) => n + y.months.length, 0), ledger.table.length);
+
+section("a long history nests decade → year → month");
+check("ten years or fewer stays flat", ledger.decades, null);
+{
+  const longValues = Array.from({ length: 12 * 25 }, (_, i) => String(1000 * (i + 1)));
+  const long = ready(buildNetWorthAgeView({ ...base, history: months("2001-01", longValues) }));
+  const decades = long.decades ?? [];
+  check("decades newest first", decades.map((d) => d.label).join(","), "2020s,2010s,2000s");
+  check("only the latest decade opens", decades.map((d) => d.open).join(","), "true,false,false");
+  check("no level lists more than twelve rows", decades.every((d) => d.years.length <= 12), true);
+  check("decade closing is its last month", decades[1]!.closing, "₹2,28,000.00");
+  check("decade change vs previous decade", decades[1]!.change.text, "+₹1,20,000.00");
+  check("first decade has no change", decades[2]!.change.text, "—");
+}
+
+section("full history: window sizing and long-chart stops");
+{
+  const today = CalendarDate.parse("2026-12-12");
+  check("nothing recorded loads a year", historyMonths(null, today), 12);
+  check("from the first transaction, inclusive", historyMonths(CalendarDate.parse("2023-06-15"), today), 43);
+  check("capped at HISTORY_MONTHS", historyMonths(CalendarDate.parse("1850-01-01"), today), HISTORY_MONTHS);
+  check("short history keeps every month as a stop", ledger.chart.points.every((p) => p.stop), true);
+  const century = ready(buildNetWorthAgeView({ ...base, history: months("1927-01", Array.from({ length: 1200 }, (_, i) => (i === 600 ? null : String(1000 * (i + 1))))) }));
+  const stops = century.chart.points.filter((p) => p.stop);
+  check("a century keeps one stop per year end", stops.length, 100);
+  check("the latest month is a stop", stops.at(-1)!.month, century.chart.points.at(-1)!.month);
+  check("the line still has every month", century.chart.points.length, 1200);
+  checkTrue("ticks step a decade", century.chart.xTicks.length <= 11);
+  const html = render(h(NetWorthAgePanel, { view: century }));
+  check("rendered focus stops", (html.match(/tabindex="0"/gi) ?? []).length, 100);
+  check("the gap month is not a stop but stays in the points", [century.chart.points[600]!.stop, century.chart.points[600]!.y], [false, null]);
+  check("one aria-hidden gap ring beyond the stops", (html.match(/r="4" aria-hidden="true"/g) ?? []).length, 1);
+}
 
 section("geometry stays inside the drawing");
 for (const view of [noCpi, split, gappy, richer, negative]) {

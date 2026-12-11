@@ -15,6 +15,7 @@
 .hit{fill:transparent}
 .ring{fill:var(--bg-surface);stroke:var(--accent);stroke-width:1.5;visibility:hidden}
 .gapRing{fill:none;stroke:var(--fg-muted);stroke-width:1;stroke-dasharray:2 2;visibility:hidden}
+.gapMark{fill:none;stroke:var(--fg-muted);stroke-width:1;stroke-dasharray:2 2}
 .tip{font-size:10px;fill:rgba(255,255,255,.9);font-variant-numeric:tabular-nums;visibility:hidden}
 .stop:hover .ring,.stop:focus-visible .ring,.stop:hover .gapRing,.stop:focus-visible .gapRing,.stop:hover .tip,.stop:focus-visible .tip{visibility:visible}
 .stop:focus-visible .hit{stroke:var(--accent);stroke-width:1.5}
@@ -28,8 +29,45 @@
 .toggleItem[aria-current="true"]{background:var(--bg-surface);color:var(--fg);font-weight:600;box-shadow:0 0 0 1px var(--border)}
 .toggleItem[aria-disabled="true"]{color:var(--fg-disabled);cursor:not-allowed}
 .body{display:flex;flex-direction:column;gap:8px}
-.table{width:100%;border-collapse:collapse;font-size:var(--fs-sec)}
-.table th,.table td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--border)}
-.table th:first-child,.table td:first-child{text-align:left}
-.tableFigure{font-variant-numeric:tabular-nums}
-.details summary{cursor:pointer;font-size:var(--fs-sec);color:var(--fg-secondary)}
+
+/* Disclosure ledger (DESIGN §8.1): flat, square, hairlines, caps eyebrows, tabular figures. */
+.details{margin-top:8px}
+.detailsSummary{cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--fg-secondary);padding:8px 0;list-style:none}
+.detailsSummary::-webkit-details-marker,.yearHead::-webkit-details-marker{display:none}
+.detailsSummary::before,.yearHead::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .12s ease-in-out;flex:none}
+.details[open]>.detailsSummary::before,.year[open]>.yearHead::before{transform:rotate(45deg)}
+.detailsSummary:focus-visible,.yearHead:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.ledger{margin-top:8px;border-top:1px solid var(--border)}
+.year{border-bottom:1px solid var(--border)}
+.yearHead{cursor:pointer;list-style:none;display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;gap:24px;padding:16px 8px;color:var(--fg-muted)}
+.yearHead:hover{background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.year[open]>.yearHead{background:color-mix(in srgb,var(--fg) 2.5%,transparent)}
+.yearLabel{font-size:20px;font-weight:800;letter-spacing:.2px;color:var(--fg);font-variant-numeric:tabular-nums}
+.decadeLabel{font-size:22px;font-weight:800;letter-spacing:.2px;color:var(--fg);font-variant-numeric:tabular-nums}
+.nested{padding-left:24px;border-top:1px solid var(--border-subtle)}
+.nested .year:last-child{border-bottom:0}
+.yearMeta{font-size:12px;letter-spacing:.4px;color:var(--fg-muted)}
+.yearFigure,.yearChange{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:9rem}
+.yearValue{font-size:16px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--fg-muted)}
+.table{width:100%;border-collapse:collapse;font-size:13px;margin:0 0 8px}
+.table thead th{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--fg-muted);padding:8px;text-align:right;border-bottom:1px solid var(--border-subtle)}
+.table th,.table td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--border-subtle)}
+.table tbody tr:last-child th,.table tbody tr:last-child td{border-bottom:0}
+.table tbody tr:hover{background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.table th:first-child{text-align:left}
+.table tbody th{font-weight:500;color:var(--fg-secondary);letter-spacing:.4px}
+.tableFigure{font-variant-numeric:tabular-nums;color:var(--fg);font-weight:600}
+.tableMeta{font-variant-numeric:tabular-nums;color:var(--fg-muted)}
+.tableChange{font-variant-numeric:tabular-nums}
+.changeUp{color:var(--gain);font-variant-numeric:tabular-nums}
+.changeDown{color:var(--loss);font-variant-numeric:tabular-nums}
+.changeFlat{color:var(--fg-muted)}
+.srOnly{position:absolute;margin:-1px;padding:0;border:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:640px){
+  .yearHead{grid-template-columns:auto auto 1fr;gap:8px 16px}
+  .yearFigure,.yearChange{align-items:flex-start;min-width:0;grid-column:2 / span 2}
+  .table th,.table td{padding:8px 4px}
+  .nested{padding-left:8px}
+}
+@media (prefers-reduced-motion:reduce){.detailsSummary::before,.yearHead::before{transition:none}}
