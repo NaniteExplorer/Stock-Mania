@@ -4,7 +4,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { UnknownFigure } from "../../../components/ui/data-cell";
 import { Banner } from "../../../components/ui/banner";
 import type { Unknown } from "@/core/format";
-import { STATUS_LABELS, type AllocationView, type DrawdownView, type MacroRow, type RuleView, type SignalsView, type TaxView } from "./signals-model";
+import { Count } from "@/core/units";
+import { STATUS_LABELS, countFigure, type AllocationView, type DrawdownView, type MacroRow, type RuleView, type SignalsView, type TaxView } from "./signals-model";
 import styles from "./signals.module.css";
 
 /** A string, or the focusable em-dash with its reason. Never a zero. */
@@ -115,11 +116,20 @@ function Macro({ rows, missing }: { rows: readonly MacroRow[]; missing: readonly
   </Panel>;
 }
 
+/** SIG-001: the owner's own signals, i.e. stated rules other than the feed-health rule. */
+export function signalCount(rules: readonly RuleView[]): number {
+  return rules.filter((rule) => rule.status === "stated" && rule.id !== "rule-SOURCE_FAILURE").length;
+}
+
 export function SignalsScreen({ view }: { view: SignalsView }) {
+  const count = signalCount(view.rules);
   return <Page>
-    <Masthead title="Signals" side={<MastFigure label="Failing sources" value={view.failingSources} />} />
+    <Masthead title="Signals" side={<MastFigure label="Signals stated" value={countFigure(Count(count))} />} />
     <p className={styles.lede}>
-      Facts about your own position as of {view.asOf}. This page is shown only when you open it; nothing on it is pushed.{" "}
+      {count === 0 ? "No signals" : count === 1 ? "1 signal" : `${count} signals`} about your own position as of {view.asOf}. This page is shown only when you open it; nothing on it is pushed.
+    </p>
+    <p className={styles.note}>
+      Feed health: failing sources <Value value={view.failingSources} reasonId="failing-sources" />.{" "}
       <a href="#rule-SOURCE_FAILURE">Data-source alert</a>
       {view.unreadableSources && <> · {view.unreadableSources}</>}
     </p>

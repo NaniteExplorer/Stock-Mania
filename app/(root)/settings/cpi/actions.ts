@@ -1,5 +1,6 @@
 "use server";
 
+import { safeError } from "@/infra/safe-log";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { expectedBase, isCpiMonth } from "@/domain/cpi-series";
@@ -26,7 +27,7 @@ export async function recordCpiPointAction(_previous: ActionState | null, formDa
     const result = await record.execute({ userId, month, base: expectedBase(month), index, source });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("recordCpiPointAction failed", error);
+    console.error("recordCpiPointAction failed", safeError(error));
     return fail("Not saved — the CPI figure could not be stored. Nothing was changed; try again.");
   }
   revalidatePath("/settings/cpi");
@@ -43,7 +44,7 @@ export async function removeCpiPointAction(_previous: ActionState | null, formDa
     const result = await remove.execute({ userId, month });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("removeCpiPointAction failed", error);
+    console.error("removeCpiPointAction failed", safeError(error));
     return fail("Not removed — nothing was changed; try again.");
   }
   revalidatePath("/settings/cpi");

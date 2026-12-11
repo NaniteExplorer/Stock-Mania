@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ChevronRight, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MoreHorizontal, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import { InstitutionMark } from "@/ui/provider-picker";
@@ -10,6 +10,13 @@ import { Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, TextCell } from "@/components/ui/data-cell";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { count } from "@/core/format";
 import {
   bulkCloseAccountsAction,
   closeCashAccountAction,
@@ -28,6 +35,8 @@ export interface AccountRow {
   isClosed: boolean;
   isSystem: boolean;
   postingCount: number;
+  /** ISO date of the latest entry, or null when nothing was ever posted. */
+  lastPostedOn: string | null;
   balance: string;
 }
 
@@ -62,7 +71,7 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
             action={bulkCloseAccountsAction}
             confirm={{
               title: `Close ${effective.length} account(s)?`,
-              body: "They stop accepting postings and leave the account pickers. Balances and history are kept, and each can be reopened.",
+              body: "Only accounts with a zero balance are closed; any still holding money are left open. Closed accounts leave the pickers, keep their history, and can be reopened.",
               confirmLabel: "Close them",
             }}
             onResult={(state) => {
@@ -78,17 +87,13 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
               </SubmitButton>
             </>
           </ActionForm>
-          <button
-            type="button"
-            className="text-xs text-(--fg-secondary) hover:underline"
-            onClick={() => setSelected(new Set())}
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
             Clear selection
-          </button>
+          </Button>
         </div>
       )}
 
-      <Panel title="Your accounts" description="Balances are summed from postings at read time." flush>
+      <Panel title="Your accounts" flush>
           <Table aria-label="Cash accounts, with kind, currency and derived balance">
             <TableHeader>
               <TableRow>
@@ -109,6 +114,7 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
                 <TableHead>Kind</TableHead>
                 <TableHead>Currency</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Last entry</TableHead>
                 <TableHead className="text-right">Balance</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -150,93 +156,24 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
                         <span className="block text-xs text-(--fg-muted)">
                           {row.institution ?? row.code}
                           {row.suffix && ` · ending ${row.suffix}`}
+                          {` · ${count(row.postingCount)} ${row.postingCount === 1 ? "entry" : "entries"}`}
                         </span>
                       </span>
                     </Link>
                   </TableCell>
                   <TextCell>{row.kind}</TextCell>
                   <TextCell>{row.currency}</TextCell>
-                  <TextCell secondary={`${row.postingCount} posting${row.postingCount === 1 ? "" : "s"}`}>
-                    {row.isClosed ? "Closed" : "Open"}
-                  </TextCell>
+                  <TextCell>{row.isClosed ? "Closed" : "Active"}</TextCell>
+                  <TextCell className="tabular-nums">{row.lastPostedOn ?? "—"}</TextCell>
                   <TextCell className="text-right tabular-nums">{row.balance}</TextCell>
                   <ActionCell>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {!row.isSystem && !row.isClosed && (
-                        <ActionForm
-                          action={closeCashAccountAction}
-                          fields={{ accountId: row.id }}
-                          confirm={{
-                            title: `Close ${row.name}?`,
-                            body: "It stops accepting new postings and leaves the account pickers. Its balance and history are kept, and you can reopen it at any time.",
-                            confirmLabel: "Close it",
-                          }}
-                        >
-                          <SubmitButton icon={<Archive aria-hidden />} className="h-9 px-3 text-xs">
-                            Close
-                          </SubmitButton>
-                        </ActionForm>
-                      )}
-
-                      {!row.isSystem && row.isClosed && (
-                        <ActionForm action={reopenCashAccountAction} fields={{ accountId: row.id }}>
-                          <SubmitButton
-                            icon={<ArchiveRestore aria-hidden />}
-                            className="h-9 px-3 text-xs"
-                          >
-                            Reopen
-                          </SubmitButton>
-                        </ActionForm>
-                      )}
-
-                      {/*
-                        * Delete, here on the row, for an account with nothing
-                        * posted to it.
-                        *
-                        * It used to live only on the detail page, on the theory
-                        * that a destructive control should cost one more click.
-                        * That reasoning does not survive contact with the case it
-                        * applies to: an account with no postings has nothing to
-                        * lose, and hiding its delete behind a page nobody thought
-                        * to open reads as "this app will not let me delete
-                        * anything". The genuinely destructive control — delete the
-                        * account *and its history* — is still detail-page only,
-                        * and still requires the account be closed first.
-                        */}
-                      {!row.isSystem && row.postingCount === 0 && (
-                        <ActionForm
-                          action={deleteEmptyCashAccountAction}
-                          fields={{ accountId: row.id }}
-                          confirm={{
-                            title: `Delete ${row.name}?`,
-                            body: "Nothing has ever been posted to this account, so nothing is lost.",
-                            confirmLabel: "Delete it",
-                            tone: "danger",
-                          }}
-                        >
-                          <SubmitButton
-                            icon={<Trash2 aria-hidden />}
-                            tone="danger"
-                            className="h-9 px-3 text-xs"
-                          >
-                            Delete
-                          </SubmitButton>
-                        </ActionForm>
-                      )}
-
-                      <Button asChild variant="ghost" size="sm">
-                        <Link href={`/accounts/${row.id}`}>
-                          Open
-                          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                        </Link>
-                      </Button>
-                    </div>
+                    <RowActions row={row} />
                   </ActionCell>
                 </TableRow>
               ))}
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-(--fg-muted)">
+                  <TableCell colSpan={8} className="py-10 text-center text-(--fg-muted)">
                     No accounts match this filter.
                   </TableCell>
                 </TableRow>
@@ -245,5 +182,98 @@ export default function AccountsTable({ rows }: { rows: readonly AccountRow[] })
           </Table>
       </Panel>
     </>
+  );
+}
+
+/**
+ * Close / Reopen / Delete behind one overflow button.
+ *
+ * The forms live in the row, not inside the menu: the menu unmounts when it
+ * closes, and the confirmation dialog belongs to the form, so a form inside the
+ * menu would vanish the moment its item was chosen. The menu item just presses
+ * the form's hidden submit button, which opens that form's confirmation.
+ */
+function RowActions({ row }: { row: AccountRow }) {
+  const formsRef = React.useRef<HTMLDivElement>(null);
+  const press = (key: string) => {
+    // After the menu has closed and returned focus, so the dialog takes it next.
+    window.setTimeout(() => {
+      formsRef.current
+        ?.querySelector<HTMLButtonElement>(`button[data-action="${key}"]`)
+        ?.click();
+    }, 0);
+  };
+
+  const canClose = !row.isSystem && !row.isClosed;
+  const canReopen = !row.isSystem && row.isClosed;
+  // Delete, on the row, only for an account with nothing posted to it: there is
+  // nothing to lose. Deleting an account *with* history stays on the detail page.
+  const canDelete = !row.isSystem && row.postingCount === 0;
+  if (!canClose && !canReopen && !canDelete) return null;
+
+  return (
+    <div className="flex justify-end">
+      <div ref={formsRef} hidden>
+        {canClose && (
+          <ActionForm
+            action={closeCashAccountAction}
+            fields={{ accountId: row.id }}
+            confirm={{
+              title: `Close ${row.name}?`,
+              body: "Only an account with a zero balance can be closed — move or withdraw any money first. A closed account stops accepting new entries and leaves the pickers; its history is kept and you can reopen it at any time.",
+              confirmLabel: "Close it",
+            }}
+          >
+            <button type="submit" data-action="close" tabIndex={-1} />
+          </ActionForm>
+        )}
+        {canReopen && (
+          <ActionForm action={reopenCashAccountAction} fields={{ accountId: row.id }}>
+            <button type="submit" data-action="reopen" tabIndex={-1} />
+          </ActionForm>
+        )}
+        {canDelete && (
+          <ActionForm
+            action={deleteEmptyCashAccountAction}
+            fields={{ accountId: row.id }}
+            confirm={{
+              title: `Delete ${row.name}?`,
+              body: "Nothing has ever been posted to this account, so nothing is lost.",
+              confirmLabel: "Delete it",
+              tone: "danger",
+            }}
+          >
+            <button type="submit" data-action="delete" tabIndex={-1} />
+          </ActionForm>
+        )}
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${row.name}`}>
+            <MoreHorizontal aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {canClose && (
+            <DropdownMenuItem onSelect={() => press("close")}>
+              <Archive aria-hidden />
+              Close account
+            </DropdownMenuItem>
+          )}
+          {canReopen && (
+            <DropdownMenuItem onSelect={() => press("reopen")}>
+              <ArchiveRestore aria-hidden />
+              Reopen account
+            </DropdownMenuItem>
+          )}
+          {canDelete && (
+            <DropdownMenuItem variant="destructive" onSelect={() => press("delete")}>
+              <Trash2 aria-hidden />
+              Delete account
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

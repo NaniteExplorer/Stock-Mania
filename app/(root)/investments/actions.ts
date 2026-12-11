@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Currency, Money } from "@/core/money";
+import { count, rupee } from "@/core/format";
 import { Quantity } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountId, AccountCode, SystemAccountCodes } from "@/domain/accounts";
 import { UserId } from "@/core/kernel";
 import { groupOfKind } from "@/domain/asset-groups";
@@ -146,7 +148,7 @@ export async function addInstrumentAction(
   if (!result.ok) return { ok: false, message: result.error.message };
 
   if (parsed.data.currency !== Currency.reporting.code) {
-    const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const today = todayInIST();
     await services().pricing.fx.refresh(
       parsed.data.currency,
       [Currency.reporting.code],
@@ -514,11 +516,15 @@ export async function recordSellAction(
 
   revalidateInvesting(parsed.data.instrumentId);
   const terms = result.value.disposals
-    .map((disposal) => `${disposal.quantity.toDecimalString()} held ${disposal.holdingDays} days`)
+    .map(
+      (disposal) =>
+        `${disposal.quantity.toDecimalString()} held ${count(disposal.holdingDays, disposal.holdingDays === 1 ? "day" : "days")}`,
+    )
     .join("; ");
+  const lots = result.value.disposals.length;
   return {
     ok: true,
-    message: `Sold. Realised ${result.value.realisedGain.toString()} across ${result.value.disposals.length} lot(s) — ${terms}.`,
+    message: `Sold. Realised ${rupee(result.value.realisedGain)} across ${count(lots, lots === 1 ? "lot" : "lots")} — ${terms}.`,
   };
 }
 
@@ -647,7 +653,7 @@ export async function refreshPortfolioAction(
       refreshOutputs.push(result.value);
     }
 
-    const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const today = todayInIST();
     const foreignCurrencies = [...new Set(
       instruments
         .map((instrument) => instrument.currency.code)

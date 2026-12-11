@@ -367,6 +367,53 @@ export class DrizzleAccountRepository implements AccountRepository {
   }
 
   /**
+   * Every account's live posting count in one grouped query — the list page's
+   * replacement for calling {@link countPostings} once per row. Same joins and
+   * tombstone rules; accounts with no postings are simply absent (read as 0).
+   */
+  async countPostingsByAccount(userId: UserId): Promise<ReadonlyMap<string, Count>> {
+    const rows = await this.db
+      .select({ accountId: postings.accountId, total: count() })
+      .from(postings)
+      .innerJoin(ledgerAccounts, eq(postings.accountId, ledgerAccounts.id))
+      .innerJoin(transactions, eq(postings.transactionId, transactions.id))
+      .where(
+        and(
+          eq(ledgerAccounts.userId, userId.value),
+          isNull(postings.deletedAt),
+          isNull(transactions.deletedAt),
+          isNull(ledgerAccounts.deletedAt),
+        ),
+      )
+      .groupBy(postings.accountId);
+    return new Map(rows.map((row) => [row.accountId, Count(row.total)]));
+  }
+
+  /**
+   * Every account's most recent live transaction date, in one grouped query.
+   * Same tombstone rules as {@link countPostingsByAccount}; no postings means absent.
+   */
+  async lastPostingDatesByAccount(userId: UserId): Promise<ReadonlyMap<string, CalendarDate>> {
+    const rows = await this.db
+      .select({ accountId: postings.accountId, latest: max(transactions.txnDate) })
+      .from(postings)
+      .innerJoin(ledgerAccounts, eq(postings.accountId, ledgerAccounts.id))
+      .innerJoin(transactions, eq(postings.transactionId, transactions.id))
+      .where(
+        and(
+          eq(ledgerAccounts.userId, userId.value),
+          isNull(postings.deletedAt),
+          isNull(transactions.deletedAt),
+          isNull(ledgerAccounts.deletedAt),
+        ),
+      )
+      .groupBy(postings.accountId);
+    return new Map(
+      rows.flatMap((row) => (row.latest ? [[row.accountId, CalendarDate.parse(String(row.latest))] as const] : [])),
+    );
+  }
+
+  /**
    * Soft delete — invariant A03.
    *
    * Was a hard `DELETE`, which the A03 guard caught. Deleting an account with

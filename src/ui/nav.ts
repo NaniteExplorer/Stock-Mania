@@ -9,22 +9,28 @@
 
 import {
   LayoutDashboard,
-  History,
+  Activity,
+  ArrowLeftRight,
   CalendarClock,
   Settings,
   Landmark,
   LineChart,
   PiggyBank,
+  Wallet,
   Upload,
   Gem,
   CreditCard,
   Building2,
   TrendingUp,
+  Coins,
+  HandCoins,
   Banknote,
   ShieldCheck,
   Repeat,
   Gauge,
   Radar,
+  Percent,
+  ChartPie,
 } from "lucide-react";
 
 /**
@@ -51,15 +57,15 @@ export const NAV_GROUPS = [
     items: [
       { href: "/dashboard", label: "Net Worth", icon: LayoutDashboard },
       { href: "/history", label: "History", icon: CalendarClock },
-      { href: "/activity", label: "Activity", icon: History },
+      { href: "/activity", label: "Activity", icon: Activity },
     ],
   },
   {
     label: "Cash & spending",
     items: [
       { href: "/accounts", label: "Accounts", icon: Landmark },
-      { href: "/transactions", label: "Transactions", icon: History },
-      { href: "/budgets", label: "Budgets", icon: PiggyBank },
+      { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
+      { href: "/budgets", label: "Budgets", icon: Wallet },
       { href: "/imports", label: "Import", icon: Upload },
     ],
   },
@@ -67,7 +73,7 @@ export const NAV_GROUPS = [
     label: "Investments",
     items: [
       { href: "/investments", label: "Investments", icon: LineChart },
-      { href: "/investments/history", label: "Realised gains", icon: TrendingUp },
+      { href: "/investments/history", label: "Realised gains", icon: Coins },
       { href: "/platforms", label: "Platforms", icon: Building2 },
     ],
   },
@@ -82,7 +88,7 @@ export const NAV_GROUPS = [
     label: "Debt",
     items: [
       { href: "/cards", label: "Cards", icon: CreditCard },
-      { href: "/loans", label: "Loans", icon: Landmark },
+      { href: "/loans", label: "Loans", icon: HandCoins },
     ],
   },
   {
@@ -100,19 +106,36 @@ export const NAV_GROUPS = [
     label: "Account",
     items: [
       { href: "/settings", label: "Settings", icon: Settings },
-      { href: "/settings/cpi", label: "CPI Urban", icon: LineChart },
-      { href: "/settings/allocation", label: "Target allocation", icon: Radar },
+      { href: "/settings/cpi", label: "Inflation (CPI)", icon: Percent },
+      { href: "/settings/allocation", label: "Target allocation", icon: ChartPie },
     ],
   },
 ];
 
 export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
-/** Primary destinations for the mobile bottom-nav. */
+/**
+ * Primary destinations for the mobile bottom-nav; labels match the sidebar
+ * (SHELL-006). Everything else, Settings included, is in its "More" sheet.
+ */
 export const MOBILE_NAV_ITEMS = [
   { href: "/dashboard", label: "Net Worth", icon: LayoutDashboard },
   { href: "/accounts", label: "Accounts", icon: Landmark },
-  { href: "/investments", label: "Invest", icon: LineChart },
-  { href: "/history", label: "Monthly", icon: CalendarClock },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/investments", label: "Investments", icon: LineChart },
+  { href: "/history", label: "History", icon: CalendarClock },
 ] as const;
+
+/**
+ * The nav href that is active for `pathname` (SHELL-003): the longest href that
+ * equals the path or is a whole-segment prefix of it (`href + "/"`), so
+ * `/investments/history` lights Realised gains, not Investments, and
+ * `/settingsx` lights nothing. Null when no item matches.
+ */
+export function activeNavHref(pathname: string, hrefs: readonly string[] = NAV_ITEMS.map((item) => item.href)): string | null {
+  let best: string | null = null;
+  for (const href of hrefs) {
+    const matches = pathname === href || pathname.startsWith(`${href}/`);
+    if (matches && (best === null || href.length > best.length)) best = href;
+  }
+  return best;
+}

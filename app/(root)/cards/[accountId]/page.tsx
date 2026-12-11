@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import { CashAsset } from "@/domain/assets";
 import { rupee, unknown } from "@/core/format";
@@ -34,7 +34,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
   const { accountId } = await params;
   const userId = await currentUserId();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
 
   const { cards, repositories } = services();
   const result = await cards.view.execute({
@@ -58,7 +58,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
   const statements = resolved.map((r) => r.statement);
   const latestResolved = resolved.find((r) => r.statement.cycle.through.isOnOrBefore(today));
   const latest = latestResolved?.statement;
-  const ruleText = `${detail.card.terms.minimumDuePercent.toFixed(2)}% of the balance, at least ${detail.card.terms.minimumDueFloor.toString()}`;
+  const ruleText = `${detail.card.terms.minimumDuePercent.toFixed(2)}% of the balance, at least ${rupee(detail.card.terms.minimumDueFloor)}`;
   const daysToDue = latest ? today.daysUntil(latest.cycle.dueOn) : 0;
 
   return (
@@ -102,7 +102,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
           value={latest ? rupee(latest.minimumDue) : unknown("No statement has closed yet")}
           detail={latestResolved?.entered ? "Typed from your statement" : `Card rule: ${ruleText}`}
         />
-        <Kpi label="Available" value={rupee(detail.available)} detail={`Limit ${detail.card.terms.creditLimit.toString()}`} />
+        <Kpi label="Available" value={rupee(detail.available)} detail={`Limit ${rupee(detail.card.terms.creditLimit)}`} />
       </KpiStrip>
 
       <Columns>
@@ -133,7 +133,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
       <Panel
         title="Statements"
-        description="Rebuilt from postings — opening + spends + charges − payments − refunds = closing."
+        description="Rebuilt from your transactions — opening + spends + charges − payments − refunds = closing."
         flush
       >
         <Table aria-label="Statements with opening balance, spends, charges, payments, refunds and closing balance">

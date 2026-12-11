@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { BudgetLedger } from "@/domain/banking";
 import type { Money } from "@/core/money";
-import { rupee, type Figure } from "@/core/format";
+import { count, rupee } from "@/core/format";
+import { categoryLabel } from "./category-label";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
@@ -32,7 +33,7 @@ export default async function Page() {
   await ensureSeeded(userId);
 
   const { banking, repositories } = services();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const months = Array.from({ length: MONTHS_SHOWN }, (_unused, index) =>
     today.plusMonths(index - (MONTHS_SHOWN - 1)).toMonthKey(),
   );
@@ -47,21 +48,20 @@ export default async function Page() {
   const current = plan.value.months[plan.value.months.length - 1];
   const options: CategoryOption[] = accounts
     .filter((account) => account.type.isIncomeStatement && account.type.name === "EXPENSE")
-    .map((account) => ({ id: account.id.value, label: account.code.toString() }));
+    .map((account) => ({ id: account.id.value, label: categoryLabel(account) }));
 
   return (
     <PageShell>
       <Masthead title="Budgets" />
       <p className="text-sm text-(--fg-secondary)">
-        Actual&apos;s envelope arithmetic, exactly: a leftover carries forward, and an overspend either follows the category or is charged to the month.{" "}
-        <span className="text-(--fg-muted)">Phase 2</span>
+        Actual&apos;s envelope arithmetic, exactly: a leftover carries forward, and an overspend either follows the category or is charged to the month.
       </p>
 
       <KpiStrip>
         <Kpi label="Budgeted" value={rupee(current.totalBudgeted)} detail={current.month} />
         <Kpi label="To budget" value={rupee(current.toBudget)} detail="Available less allocated" />
         <Kpi label="Last month's overspend" value={rupee(current.lastMonthOverspent)} detail="Charged to this month" />
-        <Kpi label="Envelopes" value={String(current.envelopes.length) as Figure} detail="Categories with a limit" />
+        <Kpi label="Envelopes" value={count(current.envelopes.length)} detail="Categories with a limit" />
       </KpiStrip>
 
       {current.warnings.length > 0 && (
@@ -99,7 +99,7 @@ export default async function Page() {
                   const used = BudgetLedger.utilisationBasisPoints(envelope.spent, envelope.budgeted);
                   return (
                     <TableRow key={envelope.accountId.value}>
-                      <TextCell>{byId.get(envelope.accountId.value)?.code.toString() ?? "—"}</TextCell>
+                      <TextCell>{categoryLabel(byId.get(envelope.accountId.value))}</TextCell>
                       <FigureCell value={envelope.budgeted} />
                       <FigureCell value={envelope.spent.abs()} />
                       <FigureCell value={envelope.carriedIn} className={signTone(envelope.carriedIn)} />

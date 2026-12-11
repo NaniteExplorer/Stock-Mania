@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
+import { count } from "@/core/format";
 import type { InvestmentWorkspaceOutput } from "@/app/investing.usecases";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Page as Shell, Masthead, Panel } from "../../../../components/ui/page-shell";
@@ -34,7 +35,7 @@ export default async function Page() {
     <Shell>
       <Masthead
         title="Activity"
-        side={<StatusBadge tone={attention.length === 0 ? "accent" : "neutral"}>{attention.length === 0 ? "current" : `${attention.length} need attention`}</StatusBadge>}
+        side={<StatusBadge tone={attention.length === 0 ? "accent" : "neutral"}>{attention.length === 0 ? "All up to date" : `${count(attention.length)} need attention`}</StatusBadge>}
       />
       <p className="text-sm text-(--fg-muted)">Compact links to the investment records that explain the numbers.</p>
 
@@ -95,7 +96,7 @@ async function readWorkspace(): Promise<InvestmentWorkspaceOutput | null> {
   const instruments = await repositories.instruments.list(userId, { includeClosed: true });
   if (instruments.length === 0) return null;
 
-  const asOf = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const asOf = todayInIST();
   const workspace = await investing.workspace.execute({ userId, asOf });
   if (!workspace.ok) throw new Error(workspace.error.message);
   return workspace.value;

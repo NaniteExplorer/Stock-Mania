@@ -7,12 +7,19 @@ import styles from "./cpi.module.css";
 
 type Action = (previous: ActionState | null, formData: FormData) => Promise<ActionState>;
 
-/** Tombstones one month; a refusal is shown beside the button. */
+/** Tombstones one month after an explicit confirm (CPI-001); a refusal is shown beside the button. */
 export default function RemoveCpiButton({ action, month, label }: { action: Action; month: string; label: string }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const [confirming, setConfirming] = React.useState(false);
   return <form action={formAction} className={styles.inline}>
     <input type="hidden" name="month" value={month} />
-    <Button type="submit" variant="outline" size="sm" loading={pending} aria-label={`Remove CPI for ${label}`}>Remove</Button>
+    {confirming
+      ? <span role="group" aria-label={`Confirm removing CPI for ${label}`} className={styles.inline}>
+        <span>Remove {label}?</span>
+        <Button type="submit" variant="destructive" size="sm" loading={pending}>Yes, remove</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
+      </span>
+      : <Button type="button" variant="outline" size="sm" aria-label={`Remove CPI for ${label}`} onClick={() => setConfirming(true)}>Remove</Button>}
     {state && !state.ok ? <span role="alert" className={styles.error}>{state.message}</span> : null}
   </form>;
 }

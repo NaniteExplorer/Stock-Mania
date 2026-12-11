@@ -253,9 +253,9 @@ function deflate(cpi: CpiSeries | null, needed: readonly string[]): Deflation {
 
 /* ── The view ──────────────────────────────────────────────────────────── */
 
-const W = 640;
-const H = 280;
-const PAD = { left: 64, right: 16, top: 20, bottom: 28 };
+const W = 1100;
+const H = 260;
+const PAD = { left: 60, right: 12, top: 18, bottom: 26 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView {

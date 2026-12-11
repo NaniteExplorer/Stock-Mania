@@ -16,7 +16,7 @@ export default function NetWorthChart({ points }: { points: readonly NetWorthCha
   return (
     <Chart
       title="Net worth over time"
-      subtitle="Month-end value reconstructed from posted journal entries"
+      subtitle="Month-end value from everything you’ve recorded"
       series={[{ id: "netWorth", label: "Net worth" }]}
       className="mb-6"
       tableView={() => (

@@ -87,6 +87,36 @@ const eslintConfig = defineConfig([
     rules: { "money/no-float-columns": "error" },
   },
 
+  // ── "Today" is the IST tenant date, never the UTC date ───────────────────
+  // `new Date().toISOString().slice(0, 10)` is yesterday in India until 05:30
+  // (30-CALCULATIONS §10). Use `todayInIST()` from `@/core/time/today`, or
+  // `SystemClock.toReportingDate(instant)`.
+  {
+    files: ["app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='slice'][callee.object.type='CallExpression'][callee.object.callee.property.name='toISOString'][callee.object.callee.object.type='NewExpression'][callee.object.callee.object.arguments.length=0]",
+          message:
+            "new Date().toISOString().slice(0, 10) is the UTC date. Use todayInIST() from @/core/time/today (IST tenant date).",
+        },
+      ],
+    },
+  },
+  // TODO(ist-today-and-loan-rounding): these files are owned by other open work
+  // and still use the UTC pattern. Remove each entry once its owner migrates it.
+  {
+    files: [
+      "app/(root)/accounts/export/route.ts",
+      "app/(root)/accounts/[[]accountId]/page.tsx",
+      "app/(root)/cards/actions.ts",
+      "app/api/cron/market-data/route.ts",
+    ],
+    rules: { "no-restricted-syntax": "off" },
+  },
+
   // Tests generate random inputs and assert on formatted output; the runner and
   // the lint rules themselves are plain scripts.
   {

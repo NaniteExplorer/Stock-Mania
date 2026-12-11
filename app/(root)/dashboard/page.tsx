@@ -4,7 +4,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
 import { count, rupee } from "@/core/format";
-import { CalendarDate, DateRange } from "@/core/time";
+import { DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "../../../components/ui/page-shell";
 import { Banner } from "../../../components/ui/banner";
 import { FigureText } from "../../../components/ui/data-cell";
@@ -37,7 +38,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { reports, repositories } = services();
 
   const [statements, series, personal, pendingRows] = await Promise.all([
@@ -87,13 +88,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     <PageShell>
       <Masthead
         title="Net worth"
-        subtitle={<>Assets less liabilities, summed from journal postings. There is no second copy of this figure anywhere in the system, so nothing can disagree with it. <StatusBadge tone="accent">Live</StatusBadge></>}
+        subtitle={<>Assets less liabilities, from everything you’ve recorded. <StatusBadge tone="accent">Live</StatusBadge></>}
         hero={rupee(sheet.netWorth)}
       />
 
       {pendingImportRows > 0 && (
         <Banner tone="warning" title="Net worth is missing a part-reviewed import">
-          <p>{count(pendingImportRows, "staged row(s)")} have not been posted, so they are not in the figure below.</p>
+          <p>{count(pendingImportRows, pendingImportRows === 1 ? "imported row" : "imported rows")} {pendingImportRows === 1 ? "has" : "have"} not been added to your transactions yet, so {pendingImportRows === 1 ? "it is" : "they are"} not in the figure below.</p>
           <Link href="/imports">Finish the review</Link>
         </Banner>
       )}
@@ -111,7 +112,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           value={rupee(personal.value.liquidNetWorth)}
           detail={
             personal.value.liquidShortfall !== null
-              ? `Liquid assets are ${rupee(personal.value.liquidShortfall)} short${personal.value.runwayMonths !== null ? "; no runway" : "; runway unknown"}`
+              ? `Liquid assets are ${rupee(personal.value.liquidShortfall)} short of what you owe`
               : personal.value.runwayMonths !== null
                 ? `${personal.value.runwayMonths.toFixed(1)} months of runway`
                 : "Spendable today"

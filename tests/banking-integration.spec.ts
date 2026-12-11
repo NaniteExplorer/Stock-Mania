@@ -873,6 +873,22 @@ async function main() {
   const zeroPosted = await post.execute({ userId, batchId: zeroOpeningBatch.value.batchId });
   check("a zero printed opening does not produce an invalid zero posting", zeroPosted.ok && zeroPosted.value.failed, 0);
   check("only the bank's movement enters the zero-opening ledger", await accountRepo.countPostings(userId, overdrawn.value.accountId), 1);
+
+  section("grouped posting counts and last-entry dates agree with the per-account query");
+  {
+    const grouped = await accountRepo.countPostingsByAccount(userId);
+    const latest = await accountRepo.lastPostingDatesByAccount(userId);
+    const every = await accountRepo.list(userId, { includeClosed: true });
+    let mismatches = 0;
+    for (const account of every) {
+      const single = await accountRepo.countPostings(userId, account.id);
+      if ((grouped.get(account.id.value) ?? 0) !== single) mismatches += 1;
+      if ((single > 0) !== latest.has(account.id.value)) mismatches += 1;
+    }
+    check("countPostingsByAccount matches countPostings for every account", mismatches, 0);
+    check("grouped count for the zero-opening account", grouped.get(overdrawn.value.accountId.value), 1);
+    checkTrue("last-entry date is a calendar date", latest.get(overdrawn.value.accountId.value) instanceof CalendarDate);
+  }
   check("zero-opening import retains its printed closing balance",
     (await balances.balanceOf(userId, overdrawn.value.accountId, CalendarDate.parse("2026-08-01"))).toDecimalString(), "10.00");
   const manualOverdraft = await openCash.execute({ userId, name: "Manual overdrawn opening", subtype: "BANK",

@@ -28,13 +28,12 @@ export function GuessFirst({ options, actual, children }: {
   }
   return <form className={styles.guess} onSubmit={(event) => { event.preventDefault(); if (choice) setGuess(choice); }}>
     <fieldset className={styles.guess}>
-      <legend className={styles.legend}>Before you see the score: which tier do you think you are in?</legend>
+      <legend className={styles.legend}>Before you see the score: which level do you think you are in?</legend>
       <div className={styles.choices}>
         {options.map((option) => <Radio key={option.tier} name="tier-guess" value={option.tier} label={option.label}
           checked={choice === option.tier} onChange={() => setChoice(option.tier)} />)}
       </div>
     </fieldset>
     <div><Button type="submit" disabled={choice === null}>Show my score</Button></div>
-    <p className={styles.note}>Tier names are placeholders until they are settled.</p>
   </form>;
 }

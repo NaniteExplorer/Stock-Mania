@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import { CashAsset } from "@/domain/assets";
 import { HomeLoan } from "@/domain/loans";
@@ -37,7 +37,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
   const { accountId } = await params;
   const userId = await currentUserId();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
 
   const { lending, repositories } = services();
   const accounts = await repositories.accounts.list(userId, { includeClosed: true });
@@ -91,7 +91,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
       <KpiStrip>
         <Kpi label="Instalment" value={rupee(loan.instalment())} detail="Every period" />
-        <Kpi label="Owed" value={rupee(booked)} detail="From the journal" />
+        <Kpi label="Recorded balance" value={rupee(booked)} detail="From your recorded transactions" />
         <Kpi label="Interest over the term" value={rupee(schedule.totalInterest)} detail="If it runs to term" />
         <Kpi
           label="Effective rate"
@@ -163,8 +163,8 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
       </Panel>
       {schedule.rows.length > ROWS_SHOWN && (
         <p className="text-xs text-(--fg-muted)">
-          Showing the first {ROWS_SHOWN} of {schedule.rows.length} rows. The final row adjusts the
-          instalment so the balance closes at exactly zero.
+          Showing {ROWS_SHOWN} of {schedule.rows.length} instalments. The final instalment is
+          adjusted so the balance closes at exactly zero.
         </p>
       )}
 

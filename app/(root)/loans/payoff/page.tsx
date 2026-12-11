@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { rupee, type Figure } from "@/core/format";
 import { Columns, Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -36,7 +36,7 @@ export default async function Page({
 
   const { budget } = await searchParams;
   const userId = await currentUserId();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
 
   const monthlyBudget = /^\d+(\.\d{1,2})?$/.test(budget ?? "")
     ? Money.fromRupees(budget as string)
@@ -58,8 +58,7 @@ export default async function Page({
         }
       />
       <p className="text-sm text-(--fg-secondary)">
-        Both strategies pay every minimum and throw what is left at one debt. They differ only in which — and in what that costs.{" "}
-        <span className="text-(--fg-muted)">Phase 4</span>
+        Both strategies pay every minimum and throw what is left at one debt. They differ only in which — and in what that costs.
       </p>
 
       <Panel title="Monthly budget" description="What you can put toward debt each month, including the minimums.">
@@ -167,6 +166,11 @@ function PlanPanel({ plan }: { plan: PayoffPlan }) {
           ))}
         </TableBody>
       </Table>
+      {plan.months.length > 12 && (
+        <p className="mt-2 text-xs text-(--fg-muted)">
+          Showing the first 12 of {plan.months.length} months.
+        </p>
+      )}
     </Panel>
   );
 }

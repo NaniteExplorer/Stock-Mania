@@ -1,5 +1,6 @@
 "use server";
 
+import { safeError } from "@/infra/safe-log";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Money } from "@/core/money";
@@ -211,7 +212,7 @@ export async function recordMinimumDueAction(_previous: CardActionState | null, 
     const result = await record.execute({ userId, accountId: AccountId.from(accountId), statementThrough, amount, asOf: today });
     if (!result.ok) return { ok: false, message: result.error.message, fieldErrors: { amount: [result.error.message] } };
   } catch (error) {
-    console.error("recordMinimumDueAction failed", error);
+    console.error("recordMinimumDueAction failed", safeError(error));
     return { ok: false, message: "Not saved — the minimum due could not be stored. Nothing was changed; try again." };
   }
   revalidatePath("/cards");
@@ -229,7 +230,7 @@ export async function removeMinimumDueAction(_previous: CardActionState | null, 
     const result = await remove.execute({ userId, accountId: AccountId.from(accountId), statementThrough });
     if (!result.ok) return { ok: false, message: result.error.message };
   } catch (error) {
-    console.error("removeMinimumDueAction failed", error);
+    console.error("removeMinimumDueAction failed", safeError(error));
     return { ok: false, message: "Not removed — nothing was changed; try again." };
   }
   revalidatePath("/cards");

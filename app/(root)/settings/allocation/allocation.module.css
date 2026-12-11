@@ -14,3 +14,4 @@
 .skelRow { height:var(--row-h); }
 .share { max-width:120px; text-align:right; }
 .figure { text-align:right; font-family:var(--fig-face); font-variant-numeric:var(--fig-vn); }
+.scroll { overflow-x:auto; max-width:100%; }

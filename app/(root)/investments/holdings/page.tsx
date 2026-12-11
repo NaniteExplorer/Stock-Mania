@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import type { InvestmentWorkspaceOutput } from "@/app/investing.usecases";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Page as Shell, Masthead, Panel } from "../../../../components/ui/page-shell";
@@ -71,7 +71,7 @@ async function readWorkspace(): Promise<InvestmentWorkspaceOutput | null> {
   const instruments = await repositories.instruments.list(userId, { includeClosed: true });
   if (instruments.length === 0) return null;
 
-  const asOf = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const asOf = todayInIST();
   const workspace = await investing.workspace.execute({ userId, asOf });
   if (!workspace.ok) throw new Error(workspace.error.message);
   return workspace.value;

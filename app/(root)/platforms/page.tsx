@@ -2,16 +2,17 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
 import { Percentage } from "@/core/numeric";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { groupLabel, groupOf } from "@/domain/asset-groups";
 import { institutionKindLabel, type InstitutionKind } from "@/domain/institutions";
-import { rupee, unknown, type Figure } from "@/core/format";
+import { count, percentage, rupee, unknown } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, FigureCell, TextCell, UnknownCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { sumReporting } from "./totals";
 import AddPlatformForm from "./add-platform-form";
 import PlatformRowActions from "./platform-row-actions";
 
@@ -41,7 +42,7 @@ export default async function Page() {
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { investing, repositories } = services();
 
   const [portfolio, all] = await Promise.all([
@@ -56,10 +57,7 @@ export default async function Page() {
     (position) => position.instrument.institutionId?.value ?? UNASSIGNED,
   );
 
-  const sum = (values: readonly (Money | null)[]): Money | null =>
-    values.some((value) => value === null)
-      ? null
-      : Money.total(values as readonly Money[], Money.zero().currency);
+  const sum = sumReporting;
 
   const rowFor = (
     key: string,
@@ -141,18 +139,17 @@ export default async function Page() {
     <PageShell>
       <Masthead title="Platforms" hero={rows.length > 0 ? (totalValue ? rupee(totalValue) : unknown(UNPRICED_REASON)) : undefined} />
       <p className="text-sm text-(--fg-secondary)">
-        The same holdings as the investments screen, grouped by where they are held. Every figure is a rollup — nothing here is stored a second time.{" "}
-        <span className="text-(--fg-muted)">{inUse.length} in use</span>
+        The same holdings as the investments screen, grouped by where they are held. Every figure is a rollup — nothing here is stored a second time.
       </p>
 
       {rows.length > 0 && (
         <KpiStrip>
-          <Kpi label="Platforms in use" value={String(inUse.length) as Figure} detail={`${idle.length} registered but empty`} />
-          <Kpi label="Holdings" value={String(positions.length) as Figure} detail="Across every platform" />
+          <Kpi label="Platforms in use" value={count(inUse.length)} detail={`${count(idle.length)} registered but empty`} />
+          <Kpi label="Holdings" value={count(positions.length)} detail="Across every platform" />
           <Kpi label="Market value" value={totalValue ? rupee(totalValue) : unknown(UNPRICED_REASON)} detail="At the latest resolved price" />
           <Kpi
             label="Unattributed"
-            value={String(unassigned?.count ?? 0) as Figure}
+            value={count(unassigned?.count ?? 0)}
             detail={
               unassigned
                 ? "Holdings with no platform recorded — set one on the holding"
@@ -196,19 +193,19 @@ export default async function Page() {
                         </p>
                         {row.unpriced > 0 && (
                           <p className="text-xs text-(--warn)">
-                            {row.unpriced} unpriced, so the totals are blank rather than light
+                            {count(row.unpriced)} unpriced, so the totals are blank rather than light
                           </p>
                         )}
                       </div>
                     </div>
                   </TableCell>
-                  <TextCell className="text-right tabular-nums">{row.count}</TextCell>
+                  <TextCell className="text-right tabular-nums">{count(row.count)}</TextCell>
                   <MoneyCell value={row.invested} id={`${row.key}-invested`} />
                   <MoneyCell value={row.value} id={`${row.key}-value`} />
                   <MoneyCell value={row.unrealised} id={`${row.key}-unrealised`} toned />
                   <MoneyCell value={row.realised} id={`${row.key}-realised`} toned />
                   <TextCell className="text-right tabular-nums">
-                    {row.returnPercent ? `${row.returnPercent.toFixed(2)}%` : "—"}
+                    {row.returnPercent ? percentage(row.returnPercent) : "—"}
                   </TextCell>
                   <ActionCell>
                     {row.key === UNASSIGNED ? (

@@ -31,9 +31,10 @@
  *    reach another user's instrument by guessing a UUID.
  */
 
-import { config } from "@/core/config";
 import { CalendarDate } from "@/core/time";
 import { UserId } from "@/core/kernel";
+import { resolveBearerUser, verifyCronBearer } from "@/infra/cron-auth";
+import { listMarketSyncUserIds } from "@/infra/market-sync-users";
 import { InstrumentId } from "@/domain/instruments";
 import {
   acceptQuoteKeyProbe,
@@ -255,14 +256,16 @@ type Authorisation =
  * borrow someone else's id by adding it to the URL.
  */
 async function authorise(request: Request): Promise<Authorisation> {
-  const secret = config.marketData().cronSecret;
-  const header = request.headers.get("authorization");
-  if (secret && header === `Bearer ${secret}`) {
-    const forUser = new URL(request.url).searchParams.get("userId");
-    if (!forUser) {
-      return { ok: false, status: 400, error: "A bearer call must name the userId." };
+  if (verifyCronBearer(request)) {
+    const params = new URL(request.url).searchParams;
+    // Restate/force rewrite stored history; that is an owner decision, never a
+    // machine one, so the bearer path refuses them (security-hardening-routes F2).
+    if (params.get("restate") === "true" || params.get("force") === "true") {
+      return { ok: false, status: 403, error: "restate/force require a signed-in owner." };
     }
-    return { ok: true, userId: UserId.from(forUser) };
+    const resolved = resolveBearerUser(params.get("userId"), await listMarketSyncUserIds());
+    if (!resolved.ok) return resolved;
+    return { ok: true, userId: UserId.from(resolved.userId) };
   }
 
   const session = await getCurrentSession();

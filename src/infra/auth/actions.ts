@@ -1,5 +1,6 @@
 "use server";
 
+import { safeError } from "@/infra/safe-log";
 import { headers } from "next/headers";
 import { z } from "zod";
 
@@ -99,7 +100,7 @@ export async function signUpWithEmail(input: SignUpInput) {
 
     return { success: true as const, requiresVerification: true, country };
   } catch (error) {
-    console.error("auth.signup.failed", error);
+    console.error("auth.signup.failed", safeError(error));
     return {
       success: false as const,
       error: describeAuthError(error, "We couldn't create your account. Please try again."),
@@ -136,7 +137,7 @@ export async function requestPasswordReset(email: string) {
       });
     }
   } catch (error) {
-    console.warn("auth.reset.request.issue", error);
+    console.warn("auth.reset.request.issue", safeError(error));
   }
   return { success: true as const };
 }
@@ -163,7 +164,7 @@ export async function signOut() {
     await auth.api.signOut({ headers: await headers() });
     return { success: true as const };
   } catch (error) {
-    console.error("auth.signout.failed", error);
+    console.error("auth.signout.failed", safeError(error));
     return { success: false as const, error: "Sign out failed" };
   }
 }

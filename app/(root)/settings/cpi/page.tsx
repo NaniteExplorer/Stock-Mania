@@ -7,7 +7,7 @@ import RemoveCpiButton from "./remove-button";
 import { recordCpiPointAction, removeCpiPointAction } from "./actions";
 import { buildCpiRows, editValues } from "./cpi-model";
 
-export const metadata: Metadata = { title: "CPI Urban" };
+export const metadata: Metadata = { title: "Inflation (CPI)" };
 
 /**
  * Owner CPI entry (net-worth-age-chart.md § "CPI series"). A failed read throws

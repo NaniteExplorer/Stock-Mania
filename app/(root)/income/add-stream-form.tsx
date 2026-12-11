@@ -23,7 +23,7 @@ export default function AddStreamForm() {
     <Field name="currency" label="Currency" required error={errors.currency?.[0]}>{(p) => <NativeSelect {...p} name="currency" defaultValue="INR">
       <option value="INR">INR — Indian rupee</option><option value="USD">USD — US dollar</option>
     </NativeSelect>}</Field>
-    <Field name="cadence" label="Paid" required error={errors.cadence?.[0]}>{(p) => <NativeSelect {...p} name="cadence" defaultValue="MONTHLY">
+    <Field name="cadence" label="How often" required error={errors.cadence?.[0]}>{(p) => <NativeSelect {...p} name="cadence" defaultValue="MONTHLY">
       <option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option><option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annually</option>
     </NativeSelect>}</Field>
     <Field name="anchor" label="First due date" required hint="Every later date is counted from this one." error={errors.anchor?.[0]}>{(p) => <Input {...p} name="anchor" type="date" required />}</Field>

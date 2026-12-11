@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Money } from "@/core/money";
+import { rupee } from "@/core/format";
 import { Percentage, Rate } from "@/core/numeric";
 import { CalendarDate } from "@/core/time";
 import { AccountId } from "@/domain/accounts";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { AMOUNT, openLoanSchema as openSchema } from "./loan-schema";
 
 export interface LoanActionState {
   ok: boolean;
@@ -14,29 +16,11 @@ export interface LoanActionState {
   fieldErrors?: Record<string, string[]>;
 }
 
-const AMOUNT = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d{1,2})?$/, "Enter an amount like 5000000.00");
-const DECIMAL = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d{1,4})?$/, "Enter a rate like 8.5");
 
-const openSchema = z.object({
-  name: z.string().trim().min(1, "Give the loan a name.").max(120),
-  kind: z.enum(["HOME", "VEHICLE", "PERSONAL", "EDUCATION", "GOLD", "OTHER"]),
-  institution: z.string().trim().max(120).optional().or(z.literal("")),
-  principal: AMOUNT,
-  annualRate: DECIMAL,
-  periods: z.coerce.number().int().min(1).max(600),
-  frequency: z.enum(["MONTHLY", "QUARTERLY", "ANNUALLY"]),
-  accrualBasis: z.enum(["REDUCING_BALANCE", "FLAT"]),
-  disbursedOn: z.string().trim().min(1),
-  firstPaymentOn: z.string().trim().optional().or(z.literal("")),
-  prepaymentPenalty: DECIMAL.optional().or(z.literal("")),
-  disbursedToAccountId: z.string().uuid().optional().or(z.literal("")),
-});
+/** "5 Mar 2031" — the date as a reader writes it, not the ISO storage form. */
+function displayDate(date: CalendarDate): string {
+  return new Date(`${date.toISO()}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
 
 export async function openLoanAction(
   _previous: LoanActionState | null,
@@ -161,7 +145,7 @@ export async function recordPrepaymentAction(
   return {
     ok: true,
     message:
-      `Prepayment recorded. It saves ${result.value.interestSaved.toString()} of interest` +
-      (result.value.closesOn ? ` and the loan now closes on ${result.value.closesOn.toISO()}.` : "."),
+      `Prepayment recorded. It saves ${rupee(result.value.interestSaved)} of interest` +
+      (result.value.closesOn ? ` and the loan now closes on ${displayDate(result.value.closesOn)}.` : "."),
   };
 }

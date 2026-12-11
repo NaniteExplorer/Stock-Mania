@@ -83,3 +83,29 @@ export function sharesFromForm(entries: Iterable<[string, unknown]>): ShareEntry
   }
   return out;
 }
+
+export type AllocationCheck =
+  | { readonly ok: true; readonly sleeves: { id: string; share: string }[] }
+  | { readonly ok: false; readonly message: string; readonly fieldErrors?: Record<string, string[]> };
+
+/**
+ * ALLOC-002: the whole-allocation check the server action runs before the store.
+ * A share must be a plain non-negative decimal percent (a minus sign never
+ * parses), none may exceed 100, at least one must be above zero, and the total
+ * must be exactly 100% in six-place units. The domain re-checks; this refuses early
+ * with a message that names the field.
+ */
+export function checkAllocation(entries: readonly ShareEntry[]): AllocationCheck {
+  const total = totalOf(entries);
+  if (total.kind === "invalid") {
+    return { ok: false, message: "Check the shares.", fieldErrors: Object.fromEntries(total.ids.map((id) => [shareField(id), ["Enter a percent from 0 to 100, such as 40 or 12.5 (at most six decimals)."]])) };
+  }
+  const tooLarge = entries.filter((e) => { const scaled = scaledShare(e.share); return scaled !== null && scaled > 100n * SCALE; });
+  if (tooLarge.length > 0) {
+    return { ok: false, message: "Check the shares.", fieldErrors: Object.fromEntries(tooLarge.map((e) => [shareField(e.id), ["A share cannot be more than 100%."]])) };
+  }
+  const sleeves = sleevesToSubmit(entries);
+  if (sleeves.length === 0) return { ok: false, message: "Give at least one holding a target share." };
+  if (!total.complete) return { ok: false, message: `Targets must add up to exactly 100%. They add up to ${total.text}%.` };
+  return { ok: true, sleeves };
+}

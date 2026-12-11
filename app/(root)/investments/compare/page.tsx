@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
 import { CalendarDate, DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import type { Bar } from "@/domain/analysis";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ChartPanel, Page as Shell, Masthead, Panel } from "../../../../components/ui/page-shell";
@@ -62,7 +63,7 @@ export default async function ComparePage({
 
   const userId = await currentUserId();
   await ensureSeeded(userId);
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { repositories } = services();
 
   const holdings = await repositories.instruments.list(userId, { includeClosed: false });

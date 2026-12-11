@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { DatabaseZap } from "lucide-react";
 import type { InvestmentTrackerOutput, TrackerFreshness } from "@/app/investment-analysis.usecases";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { groupLabel } from "@/domain/asset-groups";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -24,7 +24,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
   const family = one(query.family);
   const userId = await currentUserId();
   await ensureSeeded(userId);
-  const asOf = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const asOf = todayInIST();
   const output = await services().investing.tracker.execute({ userId, asOf });
   const families = [...new Set(output.rows.map((row) => row.assetFamily))];
   const rows = output.rows.filter((row) => (!state || row.freshness === state) && (!family || row.assetFamily === family));

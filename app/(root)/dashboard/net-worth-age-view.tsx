@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { ChartPanel } from "../../../components/ui/page-shell";
-import { Banner } from "../../../components/ui/banner";
 import { UnknownFigure } from "../../../components/ui/data-cell";
 import { unknown } from "@/core/format";
 import { EMPTY_REASON, NET_WORTH_AGE_TITLE, type Basis, type ChartGeometry, type NetWorthAgeView } from "./net-worth-age-model";
 import styles from "./net-worth-age.module.css";
 
-const DESCRIPTION = "Month-end net worth, summed from the journal. A month with no figure is a gap, never a guess.";
+const DESCRIPTION = "Month-end net worth from everything you’ve recorded. A month with no figure is a gap, never a guess.";
 
 /** The line, milestone rules, CPI break mark and one focus stop per month (DESIGN §8.1). */
 export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label: string }) {
@@ -30,7 +29,7 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
       {chart.breakMark && (
         <g>
           <line className={styles.breakRule} x1={chart.breakMark.x} x2={chart.breakMark.x} y1={plot.top} y2={plot.bottom} />
-          <text className={styles.breakLabel} x={chart.breakMark.x + (chart.breakMark.x > middle ? -4 : 4)} y={plot.bottom - 6} textAnchor={chart.breakMark.x > middle ? "end" : "start"}>
+          <text className={styles.breakLabel} x={chart.breakMark.x + (chart.breakMark.x > middle ? -6 : 6)} y={plot.top + 10} textAnchor={chart.breakMark.x > middle ? "end" : "start"}>
             {chart.breakMark.label}
           </text>
         </g>
@@ -102,10 +101,9 @@ export function NetWorthAgePanel({ view }: { view: NetWorthAgeView }) {
         {" · "}{view.basisLabel}
       </p>
       {view.realRefusal !== null && (
-        <Banner title="Real values are unknown">
-          <p>{view.realRefusal}</p>
-          <p><Link href="/settings/cpi">Record CPI Urban figures</Link></p>
-        </Banner>
+        <p className={styles.note}>
+          {view.realRefusal} <Link href="/settings/cpi">Record inflation (CPI) figures</Link>
+        </p>
       )}
       <NetWorthAgeChart chart={view.chart} label={view.summary} />
       {view.dobPrompt !== null && (

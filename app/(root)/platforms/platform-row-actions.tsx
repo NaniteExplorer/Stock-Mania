@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useFormStatus } from "react-dom";
+import { ActionForm } from "@/ui/action-form";
 import { INSTITUTION_KINDS, institutionKindLabel, type InstitutionKind } from "@/domain/institutions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,12 +56,7 @@ export default function PlatformRowActions({
     PlatformActionState | null,
     FormData
   >(archivePlatformAction, null);
-  const [deleteState, remove, removing] = React.useActionState<PlatformActionState | null, FormData>(
-    deletePlatformAction,
-    null,
-  );
-
-  const state = updateState ?? archiveState ?? deleteState;
+  const state = updateState ?? archiveState;
 
   return (
     <div className="space-y-2">
@@ -85,18 +82,18 @@ export default function PlatformRowActions({
         </form>
 
         {canDelete && (
-          <form action={remove}>
-            <input type="hidden" name="platformId" value={platformId} />
-            <Button
-              variant="outline"
-              type="submit"
-              size="sm" className="text-(--loss)"
-              disabled={removing}
-              title={`Remove ${name}. Only possible because it holds nothing.`}
-            >
-              {removing ? "Removing…" : "Remove"}
-            </Button>
-          </form>
+          <ActionForm
+            action={deletePlatformAction}
+            fields={{ platformId }}
+            confirm={{
+              title: `Remove ${name}?`,
+              body: "It holds nothing, so no holdings or history are affected. It will no longer appear in any picker.",
+              confirmLabel: "Remove",
+              tone: "danger",
+            }}
+          >
+            <RemoveButton name={name} />
+          </ActionForm>
         )}
       </div>
 
@@ -146,5 +143,21 @@ export default function PlatformRowActions({
         </p>
       )}
     </div>
+  );
+}
+
+/** The Remove submit button; reads its own form's pending state. */
+function RemoveButton({ name }: { name: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <Button
+      variant="outline"
+      type="submit"
+      size="sm" className="text-(--loss)"
+      disabled={pending}
+      title={`Remove ${name}. Only possible because it holds nothing.`}
+    >
+      {pending ? "Removing…" : "Remove"}
+    </Button>
   );
 }

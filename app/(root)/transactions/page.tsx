@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate, DateRange } from "@/core/time";
+import { DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountType } from "@/domain/accounts";
-import { rupee, type Figure } from "@/core/format";
+import { count, rupee } from "@/core/format";
 import { formatMoney } from "@/ui/format";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { Kpi, KpiStrip, Masthead, Page as PageShell } from "../../../components/ui/page-shell";
@@ -53,7 +54,7 @@ export default async function Page({
   await ensureSeeded(userId);
 
   const { repositories } = services();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
 
   const [page, accounts, flows, scope] = await Promise.all([
     repositories.journal.find(userId, { ...query, limit: Count(PAGE_SIZE), offset: Count((pageNumber - 1) * PAGE_SIZE) }),
@@ -146,8 +147,7 @@ export default async function Page({
         }
       />
       <p className="text-sm text-(--fg-secondary)">
-        Every posting, keyboard-driven, categorised by keyword rules you can read and edit.{" "}
-        <span className="text-(--fg-muted)">Phase 2</span>
+        Every transaction, keyboard-driven, categorised by keyword rules you can read and edit.
       </p>
 
       <div className="mb-6">
@@ -158,7 +158,7 @@ export default async function Page({
             info="Postings to expense categories in this calendar month. Transfers between your own accounts are not counted." />
           <Kpi label="Net" value={rupee(income.minus(expense))} detail="Inflow less outflow"
             info="Inflow less outflow for this calendar month. A minus sign means more went out than came in." />
-          <Kpi label="Uncategorised" value={String(uncategorisedCount) as Figure} detail="Awaiting a rule"
+          <Kpi label="Uncategorised" value={count(uncategorisedCount)} detail="Awaiting a rule"
             info="Rows on this page still posted to Expenses:Uncategorized. A keyword rule you write moves them to a category." />
         </KpiStrip>
       </div>
@@ -209,7 +209,7 @@ export default async function Page({
 
       {filter.exclude && filter.exclude.length > 0 && (
         <p className="mb-4 text-xs text-(--fg-secondary)">
-          Excluding {filter.exclude.length} protected row{filter.exclude.length === 1 ? "" : "s"} from this filter ·{" "}
+          Excluding {count(filter.exclude.length)} protected row{filter.exclude.length === 1 ? "" : "s"} from this filter ·{" "}
           <Link href={withoutExclusions} className="hover:underline">Show them again</Link>
         </p>
       )}
@@ -249,7 +249,7 @@ export default async function Page({
             Previous
           </Link>
           <p className="text-xs text-(--fg-muted)">
-            Page {pageNumber} of {Math.ceil(page.totalCount / PAGE_SIZE)} · {page.totalCount} transactions
+            Page {count(pageNumber)} of {count(Math.max(1, Math.ceil(page.totalCount / PAGE_SIZE)))} · {count(page.totalCount, page.totalCount === 1 ? "transaction" : "transactions")}
           </p>
           <Link
             href={pageHref(pageNumber + 1)}

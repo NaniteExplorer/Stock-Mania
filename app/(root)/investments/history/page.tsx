@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { CalendarDate, FinancialYear } from "@/core/time";
+import { FinancialYear } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { Percentage } from "@/core/numeric";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { rupee } from "@/core/format";
+import { percentage, rupee } from "@/core/format";
 import { Page as Shell, Masthead, KpiStrip, Kpi, Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
@@ -41,7 +42,7 @@ export default async function Page({
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { investing } = services();
 
   /*
@@ -236,7 +237,7 @@ export default async function Page({
             </Table>
             {returnOnCost && (
               <p className="mt-3 text-xs text-(--fg-muted)">
-                Over what those units cost, the realised gain is {returnOnCost.toFixed(2)}%. It is
+                Over what those units cost, the realised gain is {percentage(returnOnCost)}. It is
                 not an annualised return — a gain taken after six months and one taken after six
                 years are both in it, which is why the holding-period split above is the number
                 that decides the tax.
@@ -296,7 +297,7 @@ function Breakdown({
                     {row.shortTerm.isZero ? null : <>short {row.shortTerm.toString()} </>}
                     {row.longTerm.isZero ? null : <>long {row.longTerm.toString()}</>}
                   </span>
-                  {share && <span className="tnum">{share.toFixed(1)}%</span>}
+                  {share && <span className="tnum">{percentage(share, 1)}</span>}
                 </div>
               </li>
             );

@@ -174,7 +174,7 @@ export function ProviderPicker({
  * A provider's logo, or our own badge when there isn't one.
  *
  * The proxy returns 404 rather than a guess when it has no real logo, so the
- * fallback here is the branded initials on the provider's own colours — never
+ * fallback here is a neutral monogram in the same frame — never
  * some other bank's mark, and never a broken image.
  */
 export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvider; size?: number }) {
@@ -194,16 +194,16 @@ export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvi
   }, [provider.id]);
 
   if (failed || (!provider.logo && !provider.domain)) {
+    // Same frame as the <img> below (size, radius, bg-white/5) so a monogram and
+    // a real logo read as one system side by side (ACC-004). Neutral colours on
+    // purpose: a brand-coloured tile next to real logos looked like a fake one.
     return (
       <span
         aria-hidden
-        className="flex shrink-0 items-center justify-center rounded-md text-[9px] font-bold text-white"
-        style={{
-          ...box,
-          background: `linear-gradient(135deg, ${provider.colors[0]}, ${provider.colors[1]})`,
-        }}
+        className="flex shrink-0 select-none items-center justify-center rounded-md bg-white/5 font-semibold uppercase leading-none text-gray-400 ring-1 ring-inset ring-white/10"
+        style={{ ...box, fontSize: Math.max(8, Math.round(size * 0.4)) }}
       >
-        {provider.shortName.slice(0, 4)}
+        {monogram(provider)}
       </span>
     );
   }
@@ -216,12 +216,12 @@ export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvi
     // eslint-disable-next-line @next/next/no-img-element
     <img
       ref={image}
-      src={`/api/logo/${provider.id}`}
+      src={`/api/logo/${provider.id}?v=5`}
       alt=""
       aria-hidden
       loading="lazy"
       onError={() => setFailed(true)}
-      className="shrink-0 rounded-md bg-white/5 object-contain"
+      className="shrink-0 rounded-md bg-white/5 object-contain ring-1 ring-inset ring-white/10"
       style={box}
     />
   );
@@ -257,4 +257,11 @@ export function InstitutionMark({
   const provider = findFinancialProvider(institution);
   if (!provider) return null;
   return <ProviderMark provider={provider} size={size} />;
+}
+
+/** One or two letters: initials of the first two words, else the short name's first letter. */
+function monogram(provider: FinancialProvider): string {
+  const words = provider.name.split(/\s+/).filter((word) => /^[A-Za-z]/.test(word));
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (provider.shortName || provider.name).slice(0, 1).toUpperCase();
 }

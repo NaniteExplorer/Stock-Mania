@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
+import { DateRange, FinancialYear } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { Percentage } from "@/core/numeric";
-import { rupee, unknown, type Figure } from "@/core/format";
+import { count, rupee, unknown } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import { FigureCell, TextCell, UnknownCell } from "../../../components/ui/data-cell";
@@ -41,7 +42,7 @@ export default async function Page({
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const financialYear = FinancialYear.containing(today);
   const { reports, repositories } = services();
 
@@ -89,7 +90,7 @@ export default async function Page({
         side={<span className="text-xs text-(--fg-secondary)">{financialYear.label}</span>}
       />
       <p className="text-sm text-(--fg-secondary)">
-        Every month derives from the journal. A backdated entry rebuilds its month and every later balance.
+        Every month comes from your recorded transactions. A backdated entry updates its month and every month after it.
       </p>
 
       <KpiStrip>
@@ -187,7 +188,7 @@ export default async function Page({
           ) : (
             <>
               <KpiStrip>
-                <Kpi label="Disposals" value={String(tax.value.events.length) as Figure} detail="Lots consumed" />
+                <Kpi label="Disposals" value={count(tax.value.events.length)} detail="Sales this year" />
                 <Kpi
                   label="Gain"
                   value={rupee(Money.total(tax.value.events.map((event) => event.gain)))}

@@ -51,7 +51,7 @@ const position = (
 });
 
 /** Every `/api/logo/<id>` the markup requests. */
-const logoIds = (html: string) => [...html.matchAll(/src="\/api\/logo\/([^"]+)"/g)].map((m) => m[1]);
+const logoIds = (html: string) => [...html.matchAll(/src="\/api\/logo\/([^"?]+)[^"]*"/g)].map((m) => m[1]);
 
 section("InstitutionMark resolves through the one logo route");
 
@@ -73,10 +73,15 @@ section("the 404 path ends in the branded badge, never a generic square");
   if (ppf) {
     const html = render(h(ProviderMark, { provider: ppf }));
     checkTrue("no <img> is drawn when there is no logo", !html.includes("<img"));
-    checkTrue("badge carries the provider's short name", html.includes(">PPF<"));
+    // ACC-004: a 1-2 letter monogram in the same neutral frame as a real logo.
+    checkTrue("badge carries the provider's monogram", html.includes(">PP<")); // "Public Provident Fund"
     checkTrue(
-      "badge is painted in the provider's own two brand colours",
-      html.includes(ppf.colors[0]) && html.includes(ppf.colors[1]),
+      "badge uses the logo's neutral frame, not a brand gradient",
+      html.includes("bg-white/5") &&
+        html.includes("rounded-md") &&
+        !html.includes("linear-gradient") &&
+        !html.includes(ppf.colors[0]) &&
+        !html.includes(ppf.colors[1]),
     );
     checkTrue("badge is not a grey square", !/bg-gray|#9ca3af|grey/i.test(html));
   }

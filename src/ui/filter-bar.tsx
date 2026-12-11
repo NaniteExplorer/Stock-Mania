@@ -76,27 +76,46 @@ export function FilterBar({
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
             aria-hidden
           />
+          {/*
+           * Padding is set inline, not as `pl-9`/`pr-9`: `.form-input` applies
+           * `px-3.5` from the same utilities layer, so which class wins depends
+           * on stylesheet order and the text could run under the icon (ACC-002).
+           * The native WebKit cancel button is hidden in favour of our own.
+           */}
           <input
             value={text}
             onChange={(event) => setText(event.target.value)}
-            className="form-input h-10 w-full pl-9 text-xs"
+            className="form-input h-10 w-full text-xs [&::-webkit-search-cancel-button]:appearance-none"
+            style={{ paddingLeft: "2.25rem", paddingRight: text ? "2.25rem" : undefined }}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
             type="search"
           />
+          {text && (
+            <button
+              type="button"
+              onClick={() => setText("")}
+              aria-label="Clear search"
+              className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:text-gray-300 focus-visible:outline focus-visible:outline-2"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
         </div>
       )}
 
       {filters.map((filter) => (
-        <Dropdown
-          key={filter.name}
-          className="w-auto min-w-[140px]"
-          size="sm"
-          aria-label={filter.label}
-          value={params.get(filter.name) ?? ""}
-          onValueChange={(next) => commit(filter.name, next)}
-          options={filter.options}
-        />
+        // Fixed-width wrapper: the Dropdown root is `width:100%` (right for forms),
+        // which stacked every filter on its own full-width row here.
+        <div key={filter.name} className="w-full shrink-0 sm:w-44">
+          <Dropdown
+            size="sm"
+            aria-label={filter.label}
+            value={params.get(filter.name) ?? ""}
+            onValueChange={(next) => commit(filter.name, next)}
+            options={filter.options}
+          />
+        </div>
       ))}
 
       {children}

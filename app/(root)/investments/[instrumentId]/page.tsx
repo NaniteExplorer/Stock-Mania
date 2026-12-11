@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { Money } from "@/core/money";
 import { Count } from "@/core/units";
 import { Percentage, Quantity, UnitPrice } from "@/core/numeric";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { DateRange } from "@/core/time";
 import { Bond, InstrumentId, SovereignGoldBond } from "@/domain/instruments";
 import { kindLabel } from "@/domain/asset-groups";
@@ -149,7 +149,7 @@ export default async function Page({
   const { instrumentId } = await params;
   const activeView = normalizeHoldingView((await searchParams).view);
   const userId = await currentUserId();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const id = InstrumentId.from(instrumentId);
 
   const { investing, repositories, leasing, instrumentCatalog } = services();

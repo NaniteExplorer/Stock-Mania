@@ -229,10 +229,11 @@ export abstract class Loan {
    */
   instalment(): Money {
     if (this.terms.interestType === "FLAT") {
-      const years = this.terms.periods / paymentsPerYear(this.terms.frequency);
+      // P · r · (periods / paymentsPerYear) as one exact integer ratio — no float
+      // `years`, so 7 monthly periods are exactly 7/12 of a year, not 0.583.
       const totalInterest = this.terms.principal.timesRatio(
-        this.terms.annualRate.scaled * BigInt(Math.round(years * 1000)),
-        RATE_DENOMINATOR * 1000n,
+        this.terms.annualRate.scaled * BigInt(this.terms.periods),
+        RATE_DENOMINATOR * BigInt(paymentsPerYear(this.terms.frequency)),
         "HALF_UP",
       );
       return this.terms.principal.plus(totalInterest).dividedBy(BigInt(this.terms.periods), "UP");

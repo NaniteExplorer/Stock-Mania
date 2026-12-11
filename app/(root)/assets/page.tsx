@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { count, rupee, unknown, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -46,7 +46,7 @@ export default async function Page() {
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const result = await services().physicalAssets.list.execute({ userId });
   if (!result.ok) throw new Error(result.error.message);
   const records = result.value;
@@ -175,7 +175,7 @@ export default async function Page() {
         );
       })}
 
-      <Panel title="Add an asset" description="Opens a ledger account for it. A valuation is an assertion, not a posting.">
+      <Panel title="Add an asset" description="Adds the asset to your net worth. A valuation is your estimate; it doesn't move money.">
         <AddAssetForm />
       </Panel>
     </PageShell>

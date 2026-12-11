@@ -6,10 +6,35 @@ import type { FigureValue } from "@/core/format";
 import { AXIS_STATUS_LABEL, DATA_STATE_LABEL, PROVENANCE_STATUS_LABEL, type StandingView } from "./standing-model";
 import { GuessFirst } from "./guess-first";
 import { PlacementPanel, type PlacementRow } from "./placement-section";
+import { ExternalLink } from "lucide-react";
 import styles from "./standing.module.css";
 
 function Value({ value, reasonId }: { value: FigureValue; reasonId: string }) {
   return typeof value === "string" ? <>{value}</> : <UnknownFigure value={value} reasonId={reasonId} />;
+}
+
+/** STD-007: an outbound source link, marked as leaving the app. */
+function SourceLink({ href, children }: { href: string; children: string }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink className="ml-1 inline h-3 w-3" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>;
+}
+
+/** STD-005: the weights and each pillar's contribution, only once the score is shown. */
+function HowCalculated({ view }: { view: StandingView }) {
+  if (view.breakdown === null) return null;
+  return <Panel flush title="How the score is calculated"
+    description="Each indicator scores 0–100 against its benchmark; a pillar averages its indicators. The standing score is the geometric mean of the pillars that apply, equally weighted, so one weak pillar pulls it down and cannot be offset by a strong one. Factors multiply to the score.">
+      <Table>
+        <TableHeader><TableRow><TableHead>Pillar</TableHead><TableHead align="right">Weight</TableHead><TableHead align="right">Pillar score (0–100)</TableHead><TableHead align="right">Factor (score ^ weight)</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {view.breakdown.map((row) => <TableRow key={row.pillar}>
+            <TableCell>{row.pillar}</TableCell>
+            <TableCell className={styles.figure}>{row.weight}</TableCell>
+            <TableCell className={styles.figure}>{row.score}</TableCell>
+            <TableCell className={styles.figure}>{row.factor}</TableCell>
+          </TableRow>)}
+        </TableBody>
+      </Table>
+  </Panel>;
 }
 
 function Measures({ view }: { view: StandingView }) {
@@ -24,7 +49,7 @@ function Measures({ view }: { view: StandingView }) {
       </ul>
     </Panel>
     <Panel flush title="Indicators" description="Every threshold shows where it comes from.">
-      <Table>
+        <Table>
         <TableHeader><TableRow><TableHead>Indicator</TableHead><TableHead>Pillar</TableHead><TableHead>Data state</TableHead><TableHead>Score</TableHead><TableHead>Threshold</TableHead><TableHead>Source</TableHead></TableRow></TableHeader>
         <TableBody>
           {view.indicators.map((row) => <TableRow key={row.id}>
@@ -33,7 +58,7 @@ function Measures({ view }: { view: StandingView }) {
             <TableCell>{DATA_STATE_LABEL[row.state]}</TableCell>
             <TableCell><Value value={row.score} reasonId={`indicator-${row.id}`} /></TableCell>
             <TableCell>{row.threshold}</TableCell>
-            <TableCell>{row.sourceUrl ? <a href={row.sourceUrl}>{row.source}</a> : row.source}</TableCell>
+            <TableCell>{row.sourceUrl ? <SourceLink href={row.sourceUrl}>{row.source}</SourceLink> : row.source}</TableCell>
           </TableRow>)}
         </TableBody>
       </Table>
@@ -43,15 +68,15 @@ function Measures({ view }: { view: StandingView }) {
         {view.axes.map((axis, i) => <li key={axis.label}>{axis.label} ({AXIS_STATUS_LABEL[axis.status]}): <span className={styles.figure}><Value value={axis.range} reasonId={`axis-${i}`} /></span> <span className={styles.note}>{axis.note}</span></li>)}
       </ul>
     </Panel>
-    <Panel flush title="Tier rules" description="Every threshold the tier reads, and where it comes from.">
-      <Table>
+    <Panel flush title="Level rules" description="Every threshold the level reads, and where it comes from.">
+        <Table>
         <TableHeader><TableRow><TableHead>Rule</TableHead><TableHead>Value</TableHead><TableHead>Status</TableHead><TableHead>Source</TableHead></TableRow></TableHeader>
         <TableBody>
           {view.thresholds.map((row) => <TableRow key={row.id}>
             <TableCell>{row.name}</TableCell>
             <TableCell>{row.shown}</TableCell>
             <TableCell>{PROVENANCE_STATUS_LABEL[row.status]}</TableCell>
-            <TableCell>{row.sourceUrl ? <a href={row.sourceUrl}>{row.source}</a> : row.source}</TableCell>
+            <TableCell>{row.sourceUrl ? <SourceLink href={row.sourceUrl}>{row.source}</SourceLink> : row.source}</TableCell>
           </TableRow>)}
         </TableBody>
       </Table>
@@ -66,10 +91,10 @@ function Measures({ view }: { view: StandingView }) {
   </>;
 }
 
-/** Pending owner decisions in use: shown before any guess, and they reveal nothing about the tier. */
+/** Pending owner decisions in use: shown before any guess, and they reveal nothing about the level. */
 function Pending({ view }: { view: StandingView }) {
   if (view.pending.length === 0) return null;
-  return <Banner tone="warning" title="Pending owner decision, not confirmed">
+  return <Banner tone="warning" title="Some benchmarks are provisional">
     <ul className={styles.list}>{view.pending.map((text) => <li key={text}>{text}</li>)}</ul>
   </Banner>;
 }
@@ -85,17 +110,18 @@ export function StandingScreen({ view, placement = [] }: { view: StandingView; p
         <Banner tone="info" title={c.reason}>
           <p>{c.action}</p>
         </Banner>
-        <KpiStrip><Kpi label="Composite" value={c.hero} detail="Refused, not zero" /></KpiStrip>
+        <KpiStrip><Kpi label="Standing score" value={c.hero} detail="Scale 0–100 · refused, not zero" /></KpiStrip>
         <Measures view={view} />
         {placement.length > 0 && <PlacementPanel rows={placement} revealed={false} />}
       </>
       : <GuessFirst options={view.guessOptions} actual={c.tier}>
         <KpiStrip>
-          <Kpi label="Composite" value={c.hero} detail={c.tierLabel} />
+          <Kpi label="Standing score" value={c.hero} detail={`${c.tierLabel} · scale 0–100`} />
         </KpiStrip>
         <p className={styles.line}>{c.next}</p>
         {c.held && <p className={styles.line}>{c.held}</p>}
         {view.change && <p className={styles.line}>{view.change}</p>}
+        <HowCalculated view={view} />
         <Measures view={view} />
         {placement.length > 0 && <PlacementPanel rows={placement} revealed />}
       </GuessFirst>}

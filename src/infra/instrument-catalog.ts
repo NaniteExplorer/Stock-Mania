@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SystemClock } from "@/core/kernel";
 import { Count } from "@/core/units";
 import type { HttpClient } from "@/infra/providers";
 import {
@@ -23,7 +24,8 @@ export const AMFI_NAV_ALL_URL = "https://portal.amfiindia.com/spages/NAVAll.txt"
 export const SEC_COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json";
 
 const checksum = (body: string) => createHash("sha256").update(body, "utf8").digest("hex");
-const effectiveDate = (at: Date) => at.toISOString().slice(0, 10);
+// The IST tenant date, not UTC: a 02:00 IST fetch belongs to that Indian day.
+const effectiveDate = (at: Date) => SystemClock.toReportingDate(at);
 
 type JsonObject = Record<string, unknown>;
 

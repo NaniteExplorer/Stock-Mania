@@ -10,6 +10,7 @@ import { Banner } from "../../../components/ui/banner";
 import { Button } from "../../../components/ui/button";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import { FilterBar } from "@/ui/filter-bar";
+import { count } from "@/core/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import {
@@ -22,6 +23,8 @@ import UploadForm, { type AccountOption } from "./upload-form";
 export const metadata: Metadata = { title: "Import" };
 
 const HISTORY_LIMIT = 100;
+/** The furthest "Show older imports" reaches; each batch reads its rows, so this is bounded. */
+const HISTORY_MAX = 1000;
 
 /**
  * The import wizard, step one — and the history of every batch.
@@ -35,18 +38,20 @@ const HISTORY_LIMIT = 100;
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; account?: string; status?: string }>;
+  searchParams: Promise<{ q?: string; account?: string; status?: string; show?: string }>;
 }) {
   await connection();
 
   const filters = await searchParams;
+  const shown = Math.min(Math.max(Number.parseInt(filters.show ?? "", 10) || HISTORY_LIMIT, HISTORY_LIMIT), HISTORY_MAX);
+  const historyLimit = Math.ceil(shown / HISTORY_LIMIT) * HISTORY_LIMIT;
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
   const { repositories } = services();
   const [accounts, batches] = await Promise.all([
     repositories.accounts.list(userId, { includeClosed: true }),
-    repositories.imports.listBatches(userId, HISTORY_LIMIT),
+    repositories.imports.listBatches(userId, historyLimit),
   ]);
 
   const byId = new Map(accounts.map((account) => [account.id.value, account]));
@@ -90,8 +95,7 @@ export default async function Page({
     <PageShell>
       <Masthead title="Import a statement" />
       <p className="text-sm text-(--fg-secondary)">
-        Rows are parsed into exact amounts, categorised by your keyword rules, checked against what you already have — and then wait for you.{" "}
-        <span className="text-(--fg-muted)">Phase 2</span>
+        Rows are parsed into exact amounts, categorised by your keyword rules, checked against what you already have — and then wait for you.
       </p>
 
       <Panel
@@ -112,7 +116,7 @@ export default async function Page({
 
       <Panel
         title="Past imports"
-        description={`Every one of these can be undone. Showing the most recent ${HISTORY_LIMIT}.`}
+        description={`Every one of these can be undone. Showing the most recent ${count(historyLimit)}.`}
       >
         {batches.length === 0 ? (
           <Banner title="Nothing imported yet"><p>Your first upload will appear here.</p></Banner>
@@ -128,7 +132,7 @@ export default async function Page({
                     options: [
                       { value: "", label: "Any status" },
                       { value: "PARTIAL", label: "Awaiting review" },
-                      { value: "COMPLETED", label: "Posted" },
+                      { value: "COMPLETED", label: "Added" },
                       { value: "UNDONE", label: "Undone" },
                       { value: "FAILED", label: "Failed" },
                     ],
@@ -155,8 +159,8 @@ export default async function Page({
                     <TableHead>File</TableHead>
                     <TableHead>Account</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Read</TableHead>
-                    <TableHead className="text-right">Posted</TableHead>
+                    <TableHead className="text-right">Rows read</TableHead>
+                    <TableHead className="text-right">Added</TableHead>
                     <TableHead className="text-right">Duplicates</TableHead>
                     <TableHead className="text-right">Unreadable</TableHead>
                     <TableHead className="text-right">Remaining</TableHead>
@@ -195,11 +199,11 @@ export default async function Page({
                           )}
                         </TextCell>
                         <TextCell>{STATUS_LABELS[batch.status]}</TextCell>
-                        <TextCell className="tnum text-right">{batch.rowsRead}</TextCell>
-                        <TextCell className="tnum text-right">{batch.rowsImported}</TextCell>
-                        <TextCell className="tnum text-right">{batch.rowsDuplicate}</TextCell>
-                        <TextCell className="tnum text-right">{batch.rowsFailed}</TextCell>
-                        <TextCell className="tnum text-right">{remaining}</TextCell>
+                        <TextCell className="tnum text-right">{count(batch.rowsRead)}</TextCell>
+                        <TextCell className="tnum text-right">{count(batch.rowsImported)}</TextCell>
+                        <TextCell className="tnum text-right">{count(batch.rowsDuplicate)}</TextCell>
+                        <TextCell className="tnum text-right">{count(batch.rowsFailed)}</TextCell>
+                        <TextCell className="tnum text-right">{count(remaining)}</TextCell>
                         <ActionCell>
                           <div className="flex flex-wrap justify-end gap-2">
                             {canBulkReview && (
@@ -207,13 +211,13 @@ export default async function Page({
                                 action={smartReviewAndPostAction}
                                 fields={{ batchId: batch.id }}
                                 confirm={{
-                                  title: "Review and post the rest?",
-                                  body: `Every row this import can categorise on its own is confirmed and posted to the ledger. Anything it is unsure about is left for you. You can undo the whole import afterwards.`,
-                                  confirmLabel: "Review and post",
+                                  title: "Review and add the rest?",
+                                  body: `Every row this import can categorise on its own is confirmed and added to your transactions. Anything it is unsure about is left for you. You can undo the whole import afterwards.`,
+                                  confirmLabel: "Review and add",
                                 }}
                               >
                                 <SubmitButton icon={<CheckCheck aria-hidden />} className="h-9 px-3 text-xs">
-                                  Review all &amp; post
+                                  Review all &amp; add
                                 </SubmitButton>
                               </ActionForm>
                             )}
@@ -224,7 +228,7 @@ export default async function Page({
                                 fields={{ batchId: batch.id }}
                                 confirm={{
                                   title: "Undo this import?",
-                                  body: `All ${batch.rowsImported} transaction(s) it posted are reversed, and the file becomes importable again.`,
+                                  body: `All ${count(batch.rowsImported, batch.rowsImported === 1 ? "transaction" : "transactions")} it added are reversed, and the file becomes importable again.`,
                                   confirmLabel: "Undo the import",
                                   tone: "danger",
                                 }}
@@ -241,7 +245,7 @@ export default async function Page({
                                 fields={{ batchId: batch.id }}
                                 confirm={{
                                   title: "Erase this import from the history?",
-                                  body: "The batch and its staged rows are hidden. Nothing in the ledger changes — this import was already undone.",
+                                  body: "The batch and its staged rows are hidden. Your transactions do not change — this import was already undone.",
                                   confirmLabel: "Erase it",
                                   tone: "danger",
                                 }}
@@ -268,6 +272,16 @@ export default async function Page({
                 No imports match this filter.
               </p>
             )}
+            {batches.length >= historyLimit && historyLimit < HISTORY_MAX && (
+              <p className="px-5 py-4 text-center text-xs">
+                <Link
+                  href={`/imports?${new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, v]) => typeof v === "string" && v !== "")), show: String(historyLimit + HISTORY_LIMIT) })}`}
+                  className="text-(--fg-secondary) hover:underline"
+                >
+                  Show older imports
+                </Link>
+              </p>
+            )}
           </>
         )}
       </Panel>
@@ -276,7 +290,7 @@ export default async function Page({
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  COMPLETED: "Posted",
+  COMPLETED: "Added",
   PARTIAL: "Awaiting review",
   FAILED: "Failed",
   UNDONE: "Undone",

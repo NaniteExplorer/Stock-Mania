@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { CashAsset } from "@/domain/assets";
 import { Masthead, Page, Panel } from "../../../../components/ui/page-shell";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
@@ -33,7 +33,7 @@ export default async function NewInvestmentPage({
   await ensureSeeded(userId);
 
   const lane = normalizeEntryLane((await searchParams).lane);
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const { repositories } = services();
   const [accounts, platformRows] = await Promise.all([
     repositories.accounts.list(userId),

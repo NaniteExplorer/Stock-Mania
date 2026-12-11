@@ -4,7 +4,8 @@ import { AlertTriangle, Download } from "lucide-react";
 import { connection } from "next/server";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Money } from "@/core/money";
-import { rupee, type Figure } from "@/core/format";
+import { SystemClock } from "@/core/kernel";
+import { count, rupee } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import AccountsTable, { type AccountRow } from "./accounts-table";
 import OpenAccountForm from "./open-account-form";
+import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
 
 export const metadata: Metadata = { title: "Accounts" };
 
@@ -45,13 +47,15 @@ export default async function Page({
   await ensureSeeded(userId);
 
   const { banking, repositories } = services();
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = CalendarDate.parse(new SystemClock().today());
   const monthRange = DateRange.monthOf(today);
 
-  const [result, flows, pendingRows] = await Promise.all([
+  const [result, flows, pendingRows, postingCounts, lastPosted] = await Promise.all([
     banking.listCashPositions.execute({ userId, asOf: today, includeClosed: true }),
     repositories.balances.monthlyFlows(userId, monthRange),
     repositories.imports.pendingRowCounts(userId),
+    repositories.accounts.countPostingsByAccount(userId),
+    repositories.accounts.lastPostingDatesByAccount(userId),
   ]);
 
   if (!result.ok) throw new Error(result.error.message);
@@ -63,19 +67,9 @@ export default async function Page({
     (position) => !GROUP_CODES.has(position.asset.account.code.toString()),
   );
   const openPositions = positions.filter((position) => !position.asset.account.isClosed);
-  const totalOpen = Money.total(openPositions.map((position) => position.balance));
-
-  const postingCounts = new Map(
-    await Promise.all(
-      positions.map(
-        async (position) =>
-          [
-            position.asset.id.value,
-            await repositories.accounts.countPostings(userId, position.asset.id),
-          ] as const,
-      ),
-    ),
-  );
+  // INR is summed; any other currency is shown beside it, never converted.
+  const totals = totalsByCurrency(openPositions.map((position) => position.balance));
+  const totalOpen = totals.primary;
   const thisMonth = flows.find((flow) => flow.month === today.toMonthKey());
 
   /*
@@ -107,7 +101,7 @@ export default async function Page({
       const account = position.asset.account;
       if (filters.status === "open" && account.isClosed) return false;
       if (filters.status === "closed" && !account.isClosed) return false;
-      if (filters.kind && position.asset.kind !== filters.kind) return false;
+      if (filters.kind && account.subtype !== filters.kind) return false;
       if (
         needle &&
         !account.displayName.toLowerCase().includes(needle) &&
@@ -126,11 +120,12 @@ export default async function Page({
         code: account.code.toString(),
         institution: account.institution,
         suffix: account.accountNumberSuffix,
-        kind: KIND_LABELS[position.asset.kind] ?? position.asset.kind,
+        kind: kindLabel(account.subtype),
         currency: position.asset.currency.code,
         isClosed: account.isClosed,
         isSystem: account.isSystem,
-        postingCount: postingCounts.get(account.id.value) ?? 0,
+        postingCount: Number(postingCounts.get(account.id.value) ?? 0),
+        lastPostedOn: lastPosted.get(account.id.value)?.toISO() ?? null,
         balance: formatMoney(position.balance),
         // Kept off the row type; used only for the sort below.
         sortKey: account.sortOrder,
@@ -166,15 +161,21 @@ export default async function Page({
         }
       />
       <p className="text-sm text-(--fg-secondary)">
-        Every bank account, wallet and cash balance — summed from journal postings at read time, never stored.{" "}
-        <span className="text-(--fg-muted)">Phase 2</span>
+        View and manage your bank accounts, wallets and cash balances in one place.
       </p>
+      {totals.others.length > 0 && (
+        <p className="text-sm text-(--fg-secondary)">
+          Also held, not converted:{" "}
+          <span className="tabular-nums text-(--fg)">
+            {totals.others.map((money) => formatMoney(money)).join(" · ")}
+          </span>
+        </p>
+      )}
 
       <KpiStrip>
-        <Kpi label="Total balance" value={rupee(totalOpen)} detail="Open spendable money" />
-        <Kpi label="Accounts" value={String(openPositions.length) as Figure} detail="Open, cash-like" />
-        <Kpi label="Money in" value={rupee(thisMonth?.income ?? Money.zero())} detail="This month" />
-        <Kpi label="Money out" value={rupee(thisMonth?.expense ?? Money.zero())} detail="This month" />
+        <Kpi label="Accounts" value={count(openPositions.length)} detail="Active" />
+        <Kpi label="Money in" info="Income and expense only; transfers between your accounts excluded" value={rupee(thisMonth?.income ?? Money.zero())} detail="This month" />
+        <Kpi label="Money out" info="Income and expense only; transfers between your accounts excluded" value={rupee(thisMonth?.expense ?? Money.zero())} detail="This month" />
       </KpiStrip>
 
       {pendingImports.length > 0 && (
@@ -230,8 +231,8 @@ export default async function Page({
               name: "status",
               label: "Status",
               options: [
-                { value: "", label: "Open and closed" },
-                { value: "open", label: "Open only" },
+                { value: "", label: "Active and closed" },
+                { value: "open", label: "Active only" },
                 { value: "closed", label: "Closed only" },
               ],
             },
@@ -240,9 +241,7 @@ export default async function Page({
               label: "Kind",
               options: [
                 { value: "", label: "Any kind" },
-                { value: "BANK_ACCOUNT", label: "Bank" },
-                { value: "WALLET", label: "Wallet" },
-                { value: "CASH_IN_HAND", label: "Cash" },
+                ...ACCOUNT_KINDS,
               ],
             },
             {
@@ -269,7 +268,7 @@ export default async function Page({
 
       <Panel
         title="Open an account"
-        description="A balance today is booked against Equity:Opening Balances, so you can start mid-life without inventing history."
+        description="Your balance today becomes the starting point; earlier history is optional."
         actions={
           <Button asChild variant="outline" size="sm">
             <Link href="/imports">Import a statement</Link>
@@ -281,9 +280,3 @@ export default async function Page({
     </PageShell>
   );
 }
-
-const KIND_LABELS: Record<string, string> = {
-  BANK_ACCOUNT: "Bank",
-  WALLET: "Wallet",
-  CASH_IN_HAND: "Cash",
-};

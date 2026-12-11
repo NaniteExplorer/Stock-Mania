@@ -21,13 +21,13 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { config } from "@/core/config";
 import { UserId } from "@/core/kernel";
 import { Currency } from "@/core/money";
 import { CalendarDate, DateRange } from "@/core/time";
 import type { IdentifierType, InstrumentRef, QuoteType } from "@/domain/pricing";
 import { services } from "@/infra/container";
 import { listMarketSyncUserIds } from "@/infra/market-sync-users";
+import { verifyCronBearer } from "@/infra/cron-auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -40,8 +40,7 @@ const IDENTIFIERS: Readonly<Record<string, IdentifierType>> = {
 };
 
 export async function GET(request: Request): Promise<Response> {
-  const secret = config.marketData().cronSecret;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!verifyCronBearer(request)) {
     return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 

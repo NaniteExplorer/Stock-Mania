@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { InvestmentAnalysisRow } from "@/app/investment-analysis.usecases";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import type { AssetGroup } from "@/domain/asset-groups";
 import { groupLabel } from "@/domain/asset-groups";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { unknown, type Figure } from "@/core/format";
+import { count, unknown, type Figure } from "@/core/format";
 import { Page as Shell, Kpi, KpiStrip, Masthead, Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { NativeSelect } from "../../../../components/ui/native-select";
@@ -27,7 +27,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const rangeKey = one(query.range) in RANGES ? one(query.range) as keyof typeof RANGES : "1Y";
   const family = FAMILIES.includes(one(query.family) as AssetGroup) ? one(query.family) as AssetGroup : null;
   const instrumentId = cleanId(one(query.instrument));
-  const through = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const through = todayInIST();
   const from = through.plusDays(-(RANGES[rangeKey] - 1));
   const userId = await currentUserId();
   await ensureSeeded(userId);
@@ -58,7 +58,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 function AnalysisWorkspace({ row, rows, rangeKey, family }: { row: InvestmentAnalysisRow; rows: readonly InvestmentAnalysisRow[]; rangeKey: string; family: AssetGroup | null }) {
   const metric = (needle: string) => row.indicators.find((item) => item.name.toLowerCase().includes(needle));
   return <div className="space-y-6">
-    <section className="flex flex-wrap items-end justify-between gap-3" aria-labelledby="selected-analysis"><div><p className="section-kicker">{groupLabel(row.assetFamily)} / {row.kind.replaceAll("_", " ")}</p><h2 id="selected-analysis" className="text-xl font-semibold text-(--fg)">{row.symbol} <span className="font-normal text-(--fg-muted)">{row.name}</span></h2><p className="mt-1 text-sm text-(--fg-muted)">{rangeKey} range · as of {row.asOf ?? "unavailable"} · {row.barsUsed} bars</p></div><StatusBadge tone={row.series.length > 0 ? "accent" : "neutral"}>{row.series.length > 0 ? "Stored observations" : "Unavailable"}</StatusBadge></section>
+    <section className="flex flex-wrap items-end justify-between gap-3" aria-labelledby="selected-analysis"><div><p className="section-kicker">{groupLabel(row.assetFamily)} / {row.kind.replaceAll("_", " ")}</p><h2 id="selected-analysis" className="text-xl font-semibold text-(--fg)">{row.symbol} <span className="font-normal text-(--fg-muted)">{row.name}</span></h2><p className="mt-1 text-sm text-(--fg-muted)">{rangeKey} range · as of {row.asOf ?? "unavailable"} · {count(row.barsUsed, row.barsUsed === 1 ? "bar" : "bars")}</p></div><StatusBadge tone={row.series.length > 0 ? "accent" : "neutral"}>{row.series.length > 0 ? "Stored observations" : "Unavailable"}</StatusBadge></section>
     <KpiStrip>
       <MetricStat label="Period return" metric={row.periodReturn} />
       <MetricStat label="Maximum drawdown" metric={row.maximumDrawdown} />
@@ -68,7 +68,7 @@ function AnalysisWorkspace({ row, rows, rangeKey, family }: { row: InvestmentAna
     <AnalysisChart row={row} />
     <div className="grid gap-4 xl:grid-cols-[1.35fr_0.65fr]">
       <Panel title="Technical indicators" description="Unavailable values remain explicit when the lookback is insufficient." flush><Table><caption className="sr-only">Technical indicators for {row.symbol}</caption><TableHeader><TableRow><TableHead className="text-left">Indicator</TableHead><TableHead className="text-right">Window</TableHead><TableHead className="text-right">Value</TableHead><TableHead className="text-left">Status</TableHead></TableRow></TableHeader><TableBody>{row.indicators.map((item) => <TableRow key={item.name}><TableHead scope="row" className="text-left">{item.name}</TableHead><TableCell className="tnum text-right">{item.window}</TableCell><TableCell className="tnum text-right">{item.status === "AVAILABLE" ? formatAnalysisValue(item.value, item.unit) : "-"}</TableCell><TableCell className="text-xs text-(--fg-muted)">{item.status === "AVAILABLE" ? "Available" : item.reason}</TableCell></TableRow>)}</TableBody></Table></Panel>
-      <div className="space-y-4"><Panel title="Data provenance" description={`Latest stored bar: ${row.asOf ?? "unavailable"}`}><dl className="space-y-3 text-sm"><Fact term="Sources" value={row.provenance.length ? row.provenance.join(", ") : "No source observations"} /><Fact term="Stored range" value={`${row.range.from} to ${row.range.through}`} /><Fact term="Data gaps" value={row.gaps.length ? `${row.gaps.length} recorded gap(s)` : "No recorded gaps"} /><Fact term="Eligible instruments" value={`${rows.length}${family ? ` in ${assetFamilyLabel(family)}` : ""}`} /></dl></Panel>{(row.warnings.length > 0 || row.gaps.length > 0) && <Panel title="Data-quality notes"><ul className="space-y-2 text-sm text-(--fg-secondary)">{row.warnings.map((warning) => <li key={warning}>• {warning}</li>)}{row.gaps.map((gap) => <li key={`${gap.from}-${gap.through}`}>• Missing observations: {gap.from} to {gap.through}</li>)}</ul></Panel>}</div>
+      <div className="space-y-4"><Panel title="Data provenance" description={`Latest stored bar: ${row.asOf ?? "unavailable"}`}><dl className="space-y-3 text-sm"><Fact term="Sources" value={row.provenance.length ? row.provenance.join(", ") : "No source observations"} /><Fact term="Stored range" value={`${row.range.from} to ${row.range.through}`} /><Fact term="Data gaps" value={row.gaps.length ? `${count(row.gaps.length, row.gaps.length === 1 ? "recorded gap" : "recorded gaps")}` : "No recorded gaps"} /><Fact term="Eligible instruments" value={`${count(rows.length)}${family ? ` in ${assetFamilyLabel(family)}` : ""}`} /></dl></Panel>{(row.warnings.length > 0 || row.gaps.length > 0) && <Panel title="Data-quality notes"><ul className="space-y-2 text-sm text-(--fg-secondary)">{row.warnings.map((warning) => <li key={warning}>• {warning}</li>)}{row.gaps.map((gap) => <li key={`${gap.from}-${gap.through}`}>• Missing observations: {gap.from} to {gap.through}</li>)}</ul></Panel>}</div>
     </div>
     <p className="text-xs leading-5 text-(--fg-muted)" role="note">Indicators summarize historical observations and do not constitute investment advice, a forecast, or a buy/sell signal.</p>
   </div>;

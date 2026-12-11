@@ -16,6 +16,7 @@
 import { AggregateRoot, DomainError, UniqueId, UserId, ValueObject, newUuid } from "@/core/kernel";
 import { Currency } from "@/core/money";
 import { Count, SortKey, type Polarity, type Sign } from "@/core/units";
+import type { CalendarDate } from "@/core/time";
 /* ═══ PostingDirection ════════════════════════════════════════════════ */
 
 /**
@@ -874,6 +875,12 @@ export interface AccountRepository {
 
   /** How many postings reference this account — decides close-vs-delete. */
   countPostings(userId: UserId, id: AccountId): Promise<Count>;
+
+  /** Live posting counts for every account of the user, keyed by account id; absent means 0. */
+  countPostingsByAccount(userId: UserId): Promise<ReadonlyMap<string, Count>>;
+
+  /** Latest live transaction date per account, keyed by account id; absent means never posted. */
+  lastPostingDatesByAccount(userId: UserId): Promise<ReadonlyMap<string, CalendarDate>>;
 
   /** Hide an unused account without destroying its audit trail. */
   softDelete(userId: UserId, id: AccountId, at: Date): Promise<void>;

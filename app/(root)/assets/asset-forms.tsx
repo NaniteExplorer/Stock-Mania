@@ -138,7 +138,7 @@ export function LinkAcquisitionForm({ accountId, name, candidates }: { accountId
   const [state, action, pending] = React.useActionState<AssetActionState | null, FormData>(linkAcquisitionAction, null);
   const errors = state?.fieldErrors ?? {};
   if (candidates.length === 0) {
-    return <p className="text-sm text-(--fg-secondary)">No expense postings to link yet. Record the purchase as an expense first.</p>;
+    return <p className="text-sm text-(--fg-secondary)">No expenses to link yet. Record the purchase as an expense first.</p>;
   }
   return (
     <form action={action} className="grid gap-3 md:grid-cols-4" aria-label={`Link the purchase of ${name}`}>
@@ -147,7 +147,7 @@ export function LinkAcquisitionForm({ accountId, name, candidates }: { accountId
         <Field name="postingId" id={`posting-${accountId}`} label="Expense that paid for it" required error={errors.postingId?.[0]}>
           {(props) => (
             <NativeSelect {...props} name="postingId" defaultValue="" required>
-              <option value="" disabled>Choose a posting</option>
+              <option value="" disabled>Choose an expense</option>
               {candidates.map((c) => <option key={c.postingId} value={c.postingId}>{c.label}</option>)}
             </NativeSelect>
           )}

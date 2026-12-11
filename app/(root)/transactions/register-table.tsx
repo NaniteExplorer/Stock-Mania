@@ -7,6 +7,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { useTableKeyboard } from "../../../components/ui/use-table-keyboard";
 import { Input } from "../../../components/ui/input";
 import { cn } from "../../../lib/utils";
+import { count } from "@/core/format";
 import BulkRemove, { useRemovalUndo, type BulkRemoveProps } from "./bulk-remove";
 import SingleRemove, { type SingleRemoveRow } from "./single-remove";
 import { REGISTER_REDO, REGISTER_REFUSALS, registerTableRows, registerUndo, removeRoute } from "./register-keyboard";
@@ -172,8 +173,8 @@ export default function RegisterTable({
               className="w-full md:w-96"
             />
             <p className="text-xs text-(--fg-muted)">
-              {filtered.length} of {rows.length} shown
-              {selected.size > 0 && ` · ${selected.size} selected`} · ↑ ↓ move, Space select, ? all keys
+              {count(filtered.length)} of {count(rows.length)} shown
+              {selected.size > 0 && ` · ${count(selected.size)} selected`} · ↑ ↓ move, Space select, ? all keys
             </p>
           </div>
 

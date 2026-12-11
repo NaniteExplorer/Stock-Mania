@@ -22,7 +22,7 @@ export function CpiView({ state, form, remove, editing }: {
   editing: string | null;
 }) {
   return <Page>
-    <Masthead title="CPI Urban" />
+    <Masthead title="Inflation (CPI)" subtitle="The monthly CPI Urban index you record. It turns nominal net worth into real (inflation-adjusted) values on the net-worth chart." />
     <p className={styles.note}>{INTRO} Months before Jan 2026 are on the 2012 base; from Jan 2026 on the 2024 base.</p>
     {state.kind === "empty"
       ? <Banner title="No CPI recorded yet"><p>Real values on the net-worth chart stay unknown until you record CPI for the months it covers.</p></Banner>

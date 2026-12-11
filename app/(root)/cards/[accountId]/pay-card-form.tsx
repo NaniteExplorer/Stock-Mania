@@ -120,7 +120,7 @@ export default function PayCardForm({
         <Field
           name="statementDate"
           label="Charge interest for the cycle ending"
-          hint="Computed per day from the previous due date, on what the postings say was owed."
+          hint="Computed per day from the previous due date, on what your transactions say was owed."
         >
           {(props) => (
             <Input {...props} name="statementDate" type="date" defaultValue={defaultDate} />

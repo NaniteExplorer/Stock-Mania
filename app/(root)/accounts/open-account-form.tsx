@@ -3,10 +3,16 @@
 import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Dropdown } from "@/components/ui/dropdown";
 import { Button } from "@/components/ui/button";
 import { ProviderPicker } from "@/ui/provider-picker";
 import { openCashAccountAction, type ActionState } from "./actions";
+import { ACCOUNT_KINDS } from "./kinds";
+
+const CURRENCIES = [
+  { value: "INR", label: "INR — Indian rupee" },
+  { value: "USD", label: "USD — US dollar" },
+] as const;
 
 /**
  * The open-an-account form.
@@ -32,21 +38,13 @@ export default function OpenAccountForm() {
 
       <Field name="subtype" label="Kind" required error={errors.subtype?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="subtype" defaultValue="BANK">
-            <option value="BANK">Bank account</option>
-            <option value="SAVINGS">Savings account</option>
-            <option value="WALLET">Wallet (Paytm, PhonePe)</option>
-            <option value="CASH">Cash in hand</option>
-          </NativeSelect>
+          <Dropdown {...props} name="subtype" defaultValue="BANK" options={ACCOUNT_KINDS} />
         )}
       </Field>
 
       <Field name="currency" label="Currency" required error={errors.currency?.[0]}>
         {(props) => (
-          <NativeSelect {...props} name="currency" defaultValue="INR">
-            <option value="INR">INR — Indian rupee</option>
-            <option value="USD">USD — US dollar</option>
-          </NativeSelect>
+          <Dropdown {...props} name="currency" defaultValue="INR" options={CURRENCIES} />
         )}
       </Field>
 
@@ -68,7 +66,7 @@ export default function OpenAccountForm() {
       <Field
         name="openingBalance"
         label="Balance today"
-        hint="Booked against Equity:Opening Balances, so the ledger balances from day one."
+        hint="Your balance today becomes the starting point; earlier history is optional."
         error={errors.openingBalance?.[0]}
       >
         {(props) => (

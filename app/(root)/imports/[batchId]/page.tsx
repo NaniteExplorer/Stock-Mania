@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { CheckCheck, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { AccountType, DEFAULT_CHART } from "@/domain/accounts";
-import type { Figure } from "@/core/format";
+import { count } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "../../../../components/ui/page-shell";
 import { Banner } from "../../../../components/ui/banner";
 import { Button } from "../../../../components/ui/button";
@@ -145,17 +145,17 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
       />
       <p className="text-sm text-(--fg-secondary)">
         {intoAccount
-          ? `Into ${intoAccount.displayName}. Nothing here is in the ledger yet — confirm what is real, skip what you already have, then post.`
-          : "Nothing here is in the ledger yet. Confirm what is real, skip what you already have, then post."}
+          ? `Into ${intoAccount.displayName}. Nothing here is in your transactions yet — confirm what is real, skip what you already have, then add them.`
+          : "Nothing here is in your transactions yet. Confirm what is real, skip what you already have, then add them."}
       </p>
 
       <KpiStrip>
-        <Kpi label="Ready" value={String(counts.ready) as Figure} detail="Categorised, unconfirmed" />
-        <Kpi label="Needs choice" value={String(counts.needsChoice) as Figure} detail="Pick an account" />
-        <Kpi label="Look familiar" value={String(counts.flagged) as Figure} detail="Possible duplicates" />
-        <Kpi label="Confirmed" value={String(counts.confirmed) as Figure} detail="Waiting to post" />
-        <Kpi label="Posted" value={String(counts.posted) as Figure} detail="In the ledger" />
-        <Kpi label="Skipped" value={String(counts.rejected) as Figure} detail="Kept as evidence" />
+        <Kpi label="Ready" value={count(counts.ready)} detail="Categorised, unconfirmed" />
+        <Kpi label="Needs choice" value={count(counts.needsChoice)} detail="Pick an account" />
+        <Kpi label="Look familiar" value={count(counts.flagged)} detail="Possible duplicates" />
+        <Kpi label="Confirmed" value={count(counts.confirmed)} detail="Waiting to be added" />
+        <Kpi label="Added" value={count(counts.posted)} detail="In your transactions" />
+        <Kpi label="Skipped" value={count(counts.rejected)} detail="Kept as evidence" />
       </KpiStrip>
 
       {/*
@@ -175,11 +175,11 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
           title={
             continuity.breaks.length === 0
               ? "The statement agrees with itself"
-              : `${continuity.breaks.length} row(s) break the running balance`
+              : `${count(continuity.breaks.length, continuity.breaks.length === 1 ? "row breaks" : "rows break")} the running balance`
           }
           description={
             continuity.breaks.length === 0
-              ? `${continuity.checked} rows checked against the balance the bank printed beside them. Every debit and credit was read the right way round.`
+              ? `${count(continuity.checked, continuity.checked === 1 ? "row" : "rows")} checked against the balance the bank printed beside them. Every debit and credit was read the right way round.`
               : "The bank's own printed balance does not follow from the row above it plus this row's amount. Either a column was read the wrong way round, or the file has a gap in it."
           }
         >
@@ -187,7 +187,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
             <p className="text-sm text-(--fg-secondary)">
               Closing balance on the file:{" "}
               <span className="tnum text-(--fg)">{formatMoney(printedClosing)}</span>. When every
-              row is posted, the account should read exactly this.
+              row is added, the account should read exactly this.
             </p>
           ) : (
             <ul className="space-y-2 text-sm">
@@ -204,7 +204,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
               ))}
               {continuity.breaks.length > 10 && (
                 <li className="text-xs text-(--fg-muted)">
-                  and {continuity.breaks.length - 10} more.
+                  and {count(continuity.breaks.length - 10)} more.
                 </li>
               )}
             </ul>
@@ -302,7 +302,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
               className="h-10 px-4 text-xs"
               disabled={counts.ready + counts.needsChoice === 0}
             >
-              Smart review {counts.ready + counts.needsChoice} rows
+              Smart review {count(counts.ready + counts.needsChoice, counts.ready + counts.needsChoice === 1 ? "row" : "rows")}
             </SubmitButton>
           </ActionForm>
 
@@ -310,9 +310,9 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
             action={postBatchAction}
             fields={{ batchId }}
             confirm={{
-              title: `Post ${counts.confirmed} row(s) to the ledger?`,
+              title: `Add ${count(counts.confirmed, counts.confirmed === 1 ? "row" : "rows")} to your transactions?`,
               body: "These become real transactions and will move your balances. You can still undo the whole import afterwards.",
-              confirmLabel: "Post them",
+              confirmLabel: "Add to transactions",
             }}
           >
             <SubmitButton
@@ -320,7 +320,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
               className="h-10 px-5 text-xs"
               disabled={counts.confirmed === 0}
             >
-              Post {counts.confirmed} to the ledger
+              Add {count(counts.confirmed)} to transactions
             </SubmitButton>
           </ActionForm>
 
@@ -330,7 +330,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
               fields={{ batchId }}
               confirm={{
                 title: "Undo this import?",
-                body: `All ${counts.posted} transaction(s) this import posted are reversed, and the file can be imported again. The staged rows and their evidence are kept.`,
+                body: `All ${count(counts.posted, counts.posted === 1 ? "transaction" : "transactions")} this import added are reversed, and the file can be imported again. The staged rows and their evidence are kept.`,
                 confirmLabel: "Undo the import",
                 tone: "danger",
               }}
@@ -350,7 +350,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
                 fields={{ batchId }}
                 confirm={{
                   title: "Erase this import from the history?",
-                  body: "The batch and its staged rows are hidden. Nothing in the ledger changes — this import was already undone.",
+                  body: "The batch and its staged rows are hidden. Your transactions do not change — this import was already undone.",
                   confirmLabel: "Erase it",
                   tone: "danger",
                 }}
@@ -377,8 +377,8 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
 
       {batch.diagnostics && batch.diagnostics.problems.length > 0 ? (
         <Panel
-          title={`${batch.diagnostics.problems.length} line(s) could not be read`}
-          description="Listed rather than counted: a line the parser could not read is a transaction your ledger will simply not contain, and a number alone gives you no way to find out which."
+          title={`${count(batch.diagnostics.problems.length, batch.diagnostics.problems.length === 1 ? "line" : "lines")} could not be read`}
+          description="Listed rather than counted: a line the parser could not read is a transaction your records will simply not contain, and a number alone gives you no way to find out which."
         >
           <ul className="space-y-2 text-sm">
             {batch.diagnostics.problems.slice(0, 25).map((problem) => (
@@ -393,14 +393,14 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
           </ul>
           {batch.diagnostics.problems.length > 25 && (
             <p className="mt-2 text-xs text-(--fg-muted)">
-              &hellip; and {batch.diagnostics.problems.length - 25} more.
+              &hellip; and {count(batch.diagnostics.problems.length - 25)} more.
             </p>
           )}
         </Panel>
       ) : (
         batch.rowsFailed > 0 && (
           <p className="mt-3 text-xs text-(--fg-muted)">
-            {batch.rowsFailed} line(s) of the file could not be read and were not staged. This
+            {count(batch.rowsFailed, batch.rowsFailed === 1 ? "line" : "lines")} of the file could not be read and were not staged. This
             import predates the change that records which lines, and why.
           </p>
         )
@@ -410,7 +410,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  COMPLETED: "Posted",
+  COMPLETED: "Added",
   PARTIAL: "Awaiting review",
   FAILED: "Failed",
   UNDONE: "Undone",

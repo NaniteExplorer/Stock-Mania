@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { Currency, Money } from "@/core/money";
+import { SystemClock } from "@/core/kernel";
 import { SortKey } from "@/core/units";
 import { CalendarDate, DateRange } from "@/core/time";
 import { AccountCode, AccountId, SystemAccountCodes } from "@/domain/accounts";
@@ -12,6 +13,7 @@ import { RemoveTransactions } from "@/app/ledger.usecases";
 import { describeRemovalRefusal } from "../transactions/bulk-scope";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { fail, ok, type ActionState } from "@/ui/action-state";
+import { closeRefusal, openingDateError } from "./kinds";
 
 export type { ActionState } from "@/ui/action-state";
 
@@ -47,7 +49,15 @@ const openSchema = z.object({
     .optional()
     .or(z.literal("")),
   openingBalance: AMOUNT.optional().or(z.literal("")),
-  openingBalanceOn: z.string().trim().optional().or(z.literal("")),
+  openingBalanceOn: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(""))
+    .superRefine((value, ctx) => {
+      const message = openingDateError(value, CalendarDate.parse(new SystemClock().today()));
+      if (message) ctx.addIssue({ code: "custom", message });
+    }),
 });
 
 function flatten(error: z.ZodError): Record<string, string[]> {
@@ -91,7 +101,7 @@ export async function openCashAccountAction(
   if (!result.ok) return fail(result.error.message);
 
   if (currency.code !== Currency.reporting.code) {
-    const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const today = CalendarDate.parse(new SystemClock().today());
     await services().pricing.fx.refresh(
       currency.code,
       [Currency.reporting.code],
@@ -284,6 +294,10 @@ export async function closeCashAccountAction(
   if (account.isSystem) return fail(`${account.displayName} is maintained by the app.`);
   if (account.isClosed) return fail(`${account.displayName} is already closed.`);
 
+  const balance = await services().repositories.balances.balanceOf(userId, account.id, CalendarDate.parse(new SystemClock().today()));
+  const refusal = closeRefusal(account.displayName, balance);
+  if (refusal) return fail(refusal);
+
   await services().repositories.accounts.save(account.close());
   revalidateAccountSurfaces(parsed.data.accountId);
   return ok(`${account.displayName} closed. Its history is untouched.`);
@@ -332,6 +346,11 @@ export async function bulkCloseAccountsAction(
     const account = await accounts.findById(userId, AccountId.from(id));
     if (!account || account.isSystem || account.isClosed) {
       if (account) refused.push(account.displayName);
+      continue;
+    }
+    const balance = await services().repositories.balances.balanceOf(userId, account.id, CalendarDate.parse(new SystemClock().today()));
+    if (closeRefusal(account.displayName, balance)) {
+      refused.push(`${account.displayName} (balance not zero)`);
       continue;
     }
     await accounts.save(account.close());

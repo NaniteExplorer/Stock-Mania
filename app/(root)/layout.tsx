@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { User } from "better-auth";
 import { connection } from "next/server";
 import ServiceUnavailable from "@/components/ServiceUnavailable";
-import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { currentUserId, services } from "@/infra/container";
 import { debtHeaderFigures, type DebtHeaderFigures } from "@/ui/debt-header";
 
@@ -15,7 +15,7 @@ import { debtHeaderFigures, type DebtHeaderFigures } from "@/ui/debt-header";
 async function loadDebtHeader(): Promise<DebtHeaderFigures | null> {
   try {
     const userId = await currentUserId();
-    const asOf = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+    const asOf = todayInIST();
     const [cards, loans] = await Promise.all([
       services().cards.list.execute({ userId, asOf }),
       services().lending.listLoans.execute({ userId, asOf }),

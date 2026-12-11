@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
-import { rupee, type Figure } from "@/core/format";
+import { todayInIST } from "@/core/time/today";
+import { count, rupee, unknown } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
@@ -30,19 +30,23 @@ export default async function Page() {
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const result = await services().lending.listLoans.execute({ userId, asOf: today });
   if (!result.ok) throw new Error(result.error.message);
 
   const loans = result.value.loans;
-  const owed = Money.total(loans.map((summary) => summary.bookedOutstanding));
-  const monthly = Money.total(loans.map((summary) => summary.instalment));
+  // Totals only add like with like: loans in different currencies get no single figure.
+  const singleCurrency = loans.length > 0 && new Set(loans.map((summary) => summary.bookedOutstanding.currency.code)).size === 1;
+  const mixed = unknown("Loans are in more than one currency; no single total is shown");
+  const owed = singleCurrency ? rupee(Money.total(loans.map((summary) => summary.bookedOutstanding))) : mixed;
+  const monthly = singleCurrency ? rupee(Money.total(loans.map((summary) => summary.instalment))) : mixed;
+  const interest = singleCurrency ? rupee(Money.total(loans.map((summary) => summary.totalInterest))) : mixed;
 
   return (
     <PageShell>
       <Masthead
         title="Loans"
-        hero={loans.length > 0 ? rupee(owed) : undefined}
+        hero={loans.length > 0 ? owed : undefined}
         side={
           loans.length > 0 ? (
             <Button asChild variant="outline" size="sm">
@@ -52,18 +56,16 @@ export default async function Page() {
         }
       />
       <p className="text-sm text-(--fg-secondary)">
-        Schedules are generated from the terms, with the final instalment adjusted so the balance closes at exactly zero.{" "}
-        <span className="text-(--fg-muted)">Phase 4</span>
+        Schedules are generated from the terms, with the final instalment adjusted so the balance closes at exactly zero.
       </p>
 
       {loans.length > 0 && (
         <KpiStrip>
-          <Kpi label="Owed" value={rupee(owed)} detail="From the journal" />
-          <Kpi label="Monthly commitment" value={rupee(monthly)} detail="Sum of the instalments" />
-          <Kpi label="Loans" value={String(loans.length) as Figure} detail="Open" />
+          <Kpi label="Monthly commitment" value={monthly} detail="Sum of the instalments" />
+          <Kpi label="Loans" value={count(loans.length)} detail="Open" />
           <Kpi
             label="Interest over the terms"
-            value={rupee(Money.total(loans.map((summary) => summary.totalInterest)))}
+            value={interest}
             detail="If every loan runs to term"
           />
         </KpiStrip>
@@ -80,7 +82,7 @@ export default async function Page() {
                 <TableRow>
                   <TableHead>Loan</TableHead>
                   <TableHead className="text-right">Instalment</TableHead>
-                  <TableHead className="text-right">Owed</TableHead>
+                  <TableHead className="text-right">Recorded balance</TableHead>
                   <TableHead className="text-right">Scheduled</TableHead>
                   <TableHead className="text-right">Quoted</TableHead>
                   <TableHead className="text-right">Effective</TableHead>

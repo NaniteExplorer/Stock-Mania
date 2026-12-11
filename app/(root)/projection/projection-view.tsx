@@ -45,7 +45,7 @@ export function ProjectionScreen({ view, children }: { view: ProjectionView; chi
   }
   return <Page>
     <Masthead title="Projection" />
-    {view.kind === "refused" && <Banner tone="warning" title="The projection refuses until these are fixed">
+    {view.kind === "refused" && <Banner tone="warning" title="We can't project yet — fix these:">
       <ul className={styles.reasons}>{view.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
     </Banner>}
     {panel}

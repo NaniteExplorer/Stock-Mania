@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/infra/db/client";
+import { healthBody } from "@/infra/health";
+import { safeError } from "@/infra/safe-log";
 
 /**
  * Readiness probe. `k8s/` points at this path, so the path and the response
@@ -16,24 +18,17 @@ export const dynamic = "force-dynamic";
 export async function GET(): Promise<Response> {
   const startedAt = Date.now();
   let database: "ok" | "unreachable" = "ok";
-  let detail: string | undefined;
 
   try {
     await db.run(sql`select 1`);
   } catch (error) {
     database = "unreachable";
-    detail = error instanceof Error ? error.message : String(error);
+    console.error("health.database.unreachable", safeError(error));
   }
 
   const healthy = database === "ok";
   return Response.json(
-    {
-      status: healthy ? "ok" : "unhealthy",
-      database,
-      ...(detail ? { detail } : {}),
-      latencyMs: Date.now() - startedAt,
-      uptimeSeconds: Math.round(process.uptime()),
-    },
+    healthBody(database, startedAt),
     {
       status: healthy ? 200 : 503,
       headers: { "Cache-Control": "no-store" },

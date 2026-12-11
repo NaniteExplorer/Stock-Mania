@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
-import { rupee, type Figure } from "@/core/format";
+import { todayInIST } from "@/core/time/today";
+import { count, rupee, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import AddCardForm from "./add-card-form";
 import { resolveMinimumDue } from "@/app/card-minimum-due.usecases";
+import { cardTotals } from "./card-totals";
 import UtilisationGauge from "./utilisation-gauge";
 
 export const metadata: Metadata = { title: "Cards" };
@@ -30,7 +30,7 @@ export default async function Page() {
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const result = await services().cards.list.execute({ userId, asOf: today });
   if (!result.ok) throw new Error(result.error.message);
 
@@ -38,36 +38,30 @@ export default async function Page() {
   const entered = await services().cards.minimumDues.load.execute({ userId, accountIds: cards.map((summary) => summary.card.id.value) });
   if (!entered.ok) throw new Error(entered.error.message);
   const minimumOf = (summary: (typeof cards)[number]) => resolveMinimumDue(summary.statement, summary.card.id.value, entered.value);
-  const totalOwed = Money.total(cards.map((summary) => summary.owed));
+  const totals = cardTotals(cards);
 
   return (
     <PageShell>
-      <Masthead title="Credit cards" hero={cards.length > 0 ? rupee(totalOwed) : undefined} />
+      <Masthead title="Credit cards" hero={cards.length > 0 ? totals.owed : undefined} />
       <p className="text-sm text-(--fg-secondary)">
-        Balances reduce net worth because the account type says so — there is no card special case anywhere in the ledger.{" "}
-        <span className="text-(--fg-muted)">Phase 3</span>
+        A card balance is money you owe, so it lowers your net worth.
       </p>
 
       {cards.length > 0 && (
         <KpiStrip>
-          <Kpi label="Total owed" value={rupee(totalOwed)} detail="Across every card" />
-          <Kpi label="Cards" value={String(cards.length) as Figure} detail="Open" />
+          <Kpi label="Cards" value={count(cards.length)} detail="Open" />
           <Kpi
             label="Due soonest"
-            value={`${Math.min(...cards.map((summary) => summary.daysToDue))} days` as Figure}
-            detail="Until a due date"
+            value={totals.dueSoonest as Figure}
+            detail={totals.overdue > 0 ? `${totals.overdue} ${totals.overdue === 1 ? "card is" : "cards are"} past a due date` : "Until a due date"}
           />
-          <Kpi
-            label="Billed last cycle"
-            value={rupee(cards[0].statement.totalDue)}
-            detail={cards[0].statement.cycle.label}
-          />
+          <Kpi label="Billed last cycle" value={totals.billed} detail="Across every card" />
         </KpiStrip>
       )}
 
       {cards.length === 0 ? (
         <Banner title="No cards yet">
-          <p>Add a card with its statement day, limit and finance rate. Statements are then rebuilt from your postings — including for months before you started.</p>
+          <p>Add a card with its statement day, limit and finance rate. Statements are then rebuilt from your transactions — including for months before you started.</p>
         </Banner>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">

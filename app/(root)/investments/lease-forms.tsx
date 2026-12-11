@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useFormStatus } from "react-dom";
+import { ActionForm } from "@/ui/action-form";
 import { Field } from "@/components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { NativeSelect } from "../../../components/ui/native-select";
@@ -339,10 +341,7 @@ export function LeaseRowActions({
     accrueLeaseAction,
     null,
   );
-  const [settleState, settle, settling] = React.useActionState<LeasingActionState | null, FormData>(
-    settleLeaseAction,
-    null,
-  );
+  const [settleState, setSettleState] = React.useState<LeasingActionState | null>(null);
 
   React.useEffect(() => {
     if (!autoAccrue || !isActive) return;
@@ -367,9 +366,19 @@ export function LeaseRowActions({
         </form>
 
         {isActive && (
-          <form action={settle} className="flex items-center gap-2">
-            <input type="hidden" name="leaseId" value={leaseId} />
-            <input type="hidden" name="endedOn" value={defaultDate} />
+          <ActionForm
+            action={settleLeaseAction}
+            fields={{ leaseId, endedOn: defaultDate }}
+            className="flex items-center gap-2"
+            quiet
+            onResult={setSettleState}
+            confirm={{
+              title: `Close ${reference}?`,
+              body: "This ends the lease as of today with the outcome you chose. No more payouts will be added to it.",
+              confirmLabel: "Close lease",
+              tone: "danger",
+            }}
+          >
             <NativeSelect
               name="outcome"
               className="h-8 w-auto py-0 text-xs"
@@ -379,10 +388,8 @@ export function LeaseRowActions({
               <option value="MATURED">Matured</option>
               <option value="CANCELLED">Cancelled early</option>
             </NativeSelect>
-            <button type="submit" className="ghost-btn h-8 px-3 text-xs" disabled={settling}>
-              {settling ? "Closing…" : "Close"}
-            </button>
-          </form>
+            <CloseLeaseButton />
+          </ActionForm>
         )}
 
         <button
@@ -519,5 +526,15 @@ export function LeaseRowActions({
         </p>
       )}
     </div>
+  );
+}
+
+/** The lease Close submit button; reads its own form's pending state. */
+function CloseLeaseButton() {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" className="ghost-btn h-8 px-3 text-xs" disabled={pending}>
+      {pending ? "Closing…" : "Close"}
+    </button>
   );
 }

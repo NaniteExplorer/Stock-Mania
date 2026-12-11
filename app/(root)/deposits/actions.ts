@@ -5,6 +5,7 @@ import { z } from "zod";
 import { Money } from "@/core/money";
 import { Percentage, Rate } from "@/core/numeric";
 import { CalendarDate } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 
@@ -113,7 +114,7 @@ export async function bookAccruedInterestAction(formData: FormData): Promise<voi
   await services().lending.bookAccruedInterest.execute({
     userId,
     accountId: AccountId.from(accountId),
-    asOf: CalendarDate.parse(new Date().toISOString().slice(0, 10)),
+    asOf: todayInIST(),
   });
   revalidatePath("/deposits");
   revalidatePath("/transactions");

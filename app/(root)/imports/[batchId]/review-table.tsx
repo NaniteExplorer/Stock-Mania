@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { count } from "@/core/format";
 import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { Input } from "../../../../components/ui/input";
@@ -78,7 +79,7 @@ const LENSES: { key: Lens; label: string }[] = [
   { key: "choice", label: "Needs choice" },
   { key: "familiar", label: "Looks familiar" },
   { key: "confirmed", label: "Confirmed" },
-  { key: "posted", label: "Posted" },
+  { key: "posted", label: "Added" },
   { key: "skipped", label: "Skipped" },
 ];
 
@@ -382,8 +383,8 @@ export default function ReviewTable({
             icon={<Undo2 aria-hidden />}
             label="Reopen selected"
             confirmSpec={{
-              title: `Reopen ${effective.length} row(s)?`,
-              body: "Their decisions are cleared and they go back to waiting for review. Rows already posted to the ledger are left alone.",
+              title: `Reopen ${count(effective.length, effective.length === 1 ? "row" : "rows")}?`,
+              body: "Their decisions are cleared and they go back to waiting for review. Rows already added to your transactions are left alone.",
               confirmLabel: "Reopen them",
             }}
             onDone={() => setSelected(new Set())}
@@ -561,7 +562,7 @@ export default function ReviewTable({
                       <TableCell className="whitespace-normal!">
                         <span className="text-xs text-(--fg-secondary)">
                           {statusLabel(row)}
-                          {row.posted ? " · posted" : ""}
+                          {row.posted ? " · added" : ""}
                         </span>
                         {row.rejectedReason && (
                           <p className="text-xs text-(--fg-muted)">{row.rejectedReason}</p>

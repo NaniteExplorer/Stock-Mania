@@ -39,7 +39,7 @@ section("unwired: refusal names every unmeasured pillar");
   checkTrue("every indicator unknown, none zero", view.indicators.every((r) => r.state === "unknown" && typeof r.score !== "string"));
   const html = render(h(StandingScreen, { view }));
   checkTrue("em-dash is focusable", html.includes('tabindex="0"') && html.includes("—"));
-  checkTrue("no points-to-next or tier guess rendered", !strip(html).includes("points to") && !strip(html).includes("which tier"));
+  checkTrue("no points-to-next or tier guess rendered", !strip(html).includes("points to") && !strip(html).includes("which level"));
   checkTrue("refusal text rendered", strip(html).includes("The composite is not computed"));
 }
 
@@ -59,10 +59,16 @@ section("scored: guess first, coverage and range always shown");
   check("scored", view.composite.state, "scored");
   check("coverage", view.coverage, "100%");
   checkTrue("range is a figure", typeof view.range === "string" && view.range.includes("–"));
-  check("guess options are placeholders", view.guessOptions.map((o) => o.label).join(","), "Tier 1,Tier 2,Tier 3");
+  check("guess options are placeholders", view.guessOptions.map((o) => o.label).join(","), "Level 1,Level 2,Level 3");
   const html = strip(render(h(StandingScreen, { view })));
-  checkTrue("guess prompt shown before score", html.includes("which tier do you think"));
-  checkTrue("score hidden before guess", view.composite.state === "scored" && !html.includes(`Composite ${view.composite.hero}`));
+  checkTrue("guess prompt shown before score", html.includes("which level do you think") && !/\btier\b/i.test(html));
+  checkTrue("score hidden before guess", view.composite.state === "scored" && !html.includes(`Standing score ${view.composite.hero}`) && !html.includes("How the score is calculated"));
+  checkTrue("placeholder note removed (STD-001)", !html.includes("placeholders"));
+  check("STD-005: one breakdown row per applicable pillar", view.breakdown?.length, view.pillars.filter((p) => p.score !== "n/a").length);
+  {
+    const product = (view.breakdown ?? []).reduce((acc, row) => acc * Number(row.factor), 1);
+    checkTrue("STD-005: factors multiply to the score", view.composite.state === "scored" && Math.abs(product * 100 - Number(view.composite.hero)) < 1);
+  }
   checkTrue("declared not-applicable row", view.indicators.some((r) => r.state === "not-applicable"));
 }
 
@@ -71,7 +77,7 @@ section("demotion: plain sentence, never celebratory");
   const m = full(); m.set("runway-months", { state: "measured", value: Months(0.5) }); m.set("savings-rate", { state: "measured", value: Ratio(0.02) });
   const card = scoreCard(m, facts, "UPPER");
   const view = buildStandingView({ card, measurements: m, previous: "UPPER", oldestInput: null, today });
-  checkTrue("change reported", view.change !== null && view.change.startsWith("Tier moved from Tier 3"));
+  checkTrue("change reported", view.change !== null && view.change.startsWith("Level moved from Level 3"));
   checkTrue("no celebratory wording on demotion", !CELEBRATORY.test(view.change ?? "") && view.composite.state === "scored" && !CELEBRATORY.test(view.composite.next));
   for (const [g, a] of [["UPPER", "LOWER"], ["LOWER", "LOWER"], ["LOWER", "UPPER"]] as const) checkTrue(`reveal ${g}/${a} neutral`, !CELEBRATORY.test(revealSentence(g, a)));
 }
@@ -88,9 +94,9 @@ section("QA repair 2026-11-03: guess first gates the tier; pending margin, thres
   const m = full();
   const view = buildStandingView({ card: scoreCard(m, facts, null), measurements: m, previous: null, oldestInput: null, today, limitations: ["Runway counts spendable cash in INR only. Cash held in another currency is left out, not converted."] });
   const html = strip(render(h(StandingScreen, { view })));
-  checkTrue("before the guess: no points-to-next, no range, no tier rules", !html.includes("points to") && !html.includes("This is the top tier") && !html.includes("Tier rules"));
-  checkTrue("before the guess: the tier's KPI detail is not rendered", view.composite.state === "scored" && !html.includes(`Composite ${view.composite.hero}`));
-  checkTrue("no pending banner once the margin is confirmed", !html.includes("Pending owner decision, not confirmed"));
+  checkTrue("before the guess: no points-to-next, no range, no tier rules", !html.includes("points to") && !html.includes("This is the top level") && !html.includes("Level rules"));
+  checkTrue("before the guess: the tier's KPI detail is not rendered", view.composite.state === "scored" && !html.includes(`Standing score ${view.composite.hero}`));
+  checkTrue("no pending banner once the margin is confirmed", !html.includes("Some benchmarks are provisional"));
   check("no pending item", view.pending.length, 0);
   const margin = view.thresholds.find((row) => row.id === "demotion-margin");
   checkTrue("the margin row is labelled owner-confirmed", margin?.status === "owner-confirmed" && margin.source.startsWith("Owner decision, confirmed"));
@@ -101,7 +107,7 @@ section("QA repair 2026-11-03: guess first gates the tier; pending margin, thres
 
   const refusedView = buildStandingView({ card: scoreCard(unwiredMeasurements(), facts, null), measurements: unwiredMeasurements(), previous: null, oldestInput: null, today, limitations: view.limitations });
   const refused = strip(render(h(StandingScreen, { view: refusedView })));
-  checkTrue("refused screen shows the tier rules with the confirmed margin", refused.includes("Tier rules") && refused.includes("Owner decision — confirmed"));
+  checkTrue("refused screen shows the tier rules with the confirmed margin", refused.includes("Level rules") && refused.includes("Standing score") && refused.includes("Scale 0–100") && refused.includes("Owner decision — confirmed"));
   checkTrue("refused screen states the foreign-cash limitation", refused.includes("another currency") && refused.includes("not converted"));
   checkTrue("refused screen shows 10x-vs-15x as pending, unscored", refused.includes("Pending owner decision — unscored"));
 }

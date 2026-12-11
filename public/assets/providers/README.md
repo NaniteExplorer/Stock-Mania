@@ -35,3 +35,35 @@ timeout and returning nothing.
 Drop `<id>.svg` here, then set `logo: "/assets/providers/<id>.svg"` on that
 provider. Use the institution's published asset — if you find yourself drawing it,
 the badge is the better answer.
+
+## Files here (2026-12-11)
+
+Owner decision: use each bank's real logo at full quality instead of 16px favicons.
+
+Source: the logo file Wikidata records for the bank (property P154 / P8972), downloaded
+from Wikimedia Commons, where every one used here is marked **Public domain**. The
+shapes are untouched; only the bank's symbol was cut out of the wordmark, then set on a
+256×256 white rounded tile so dark marks (UBS) stay visible on the dark theme.
+
+axis, sbi, hdfc, icici, pnb, bandhan, canara, idfc-first, rbl, hsbc,
+standard-chartered, ubs, deutsche, bank-of-america, wells-fargo — `<id>.png`.
+
+Not covered (no symbol on Commons, or no Wikidata logo): Kotak, Bank of Baroda, Union,
+Bank of India, Indian Bank, Central Bank, Yes, AU, Federal, IndusInd, Citi, JPMorgan,
+DBS, Airtel, Paytm. These keep the favicon or the letter tile.
+
+### Added 2026-12-11 (second batch)
+
+Found by searching Wikimedia Commons directly; every file below is marked "Public domain" on its Commons page. Same treatment as above: symbol cropped where the logo has one, placed on a 256×256 white rounded tile, shapes and colours unchanged.
+
+| File | Commons source | Treatment |
+|---|---|---|
+| union-bank.png | File:Union Bank of India Logo.svg | symbol only |
+| yes-bank.png | File:Yes Bank SVG Logo.svg | full logo (no separate symbol) |
+| citi.png | File:Citi logo March 2023.svg | full logo |
+| jpmorgan.png | File:Chase logo 2007.svg | Chase octagon only |
+| federal.png | File:Federal-Bank-Logo SVG.svg | wordmark, tagline dropped |
+| au-small-finance.png | File:Aubank.svg | AU circle only, masked round |
+| airtel-payments.png | File:Airtel Payments Bank logo.svg | airtel symbol only |
+
+Still not covered (no public-domain file on Commons): Kotak, Bank of Baroda and Indian Bank (only CC BY-SA uploads, not used), Bank of India, Central Bank of India, IndusInd, DBS, Paytm. These keep the favicon or letter-tile fallback.

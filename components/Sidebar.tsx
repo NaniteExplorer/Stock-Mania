@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_GROUPS } from "@/ui/nav";
+import { NAV_GROUPS, activeNavHref } from "@/ui/nav";
 import { BrandMark } from "@/components/Logo";
 import type { DebtHeaderFigures } from "@/ui/debt-header";
 import { ArrowUpRight, ArrowDownRight, PencilLine } from "lucide-react";
@@ -13,11 +13,9 @@ export interface SidebarSummary {
   positive: boolean;
 }
 
-const isActive = (pathname: string, href: string) =>
-  href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
-
 const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeaderFigures | null }) => {
   const pathname = usePathname();
+  const active = activeNavHref(pathname ?? "");
 
   return (
     <aside className="sticky top-0 hidden h-screen w-[272px] shrink-0 flex-col border-r border-gray-600 bg-sidebar/95 px-3 py-5 backdrop-blur-xl lg:flex">
@@ -42,16 +40,16 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
             }`}
           >
             {summary.positive ? (
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
-              <ArrowDownRight className="h-3.5 w-3.5" />
+              <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {summary.changeLabel}
           </p>
         </Link>
       )}
 
-      <nav className="mt-2 flex-1 overflow-y-auto scrollbar-hide">
+      <nav aria-label="Main" className="mt-2 flex-1 overflow-y-auto scrollbar-hide">
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
             <p className="side-group-label">{group.label}</p>
@@ -78,7 +76,8 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
                 <li key={href}>
                   <Link
                     href={href}
-                    className={`side-link ${isActive(pathname, href) ? "side-link-active" : ""}`}
+                    aria-current={active === href ? "page" : undefined}
+                    className={`side-link ${active === href ? "side-link-active" : ""}`}
                   >
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                     {label}
@@ -92,7 +91,7 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
 
       <div className="mt-3 rounded-xl border border-gray-600 bg-gray-700/40 p-3">
         <p className="flex items-center gap-2 text-xs font-semibold text-gray-300">
-          <PencilLine className="h-3.5 w-3.5 text-green-500" /> Manual mode
+          <PencilLine className="h-3.5 w-3.5 text-green-500" aria-hidden="true" /> Manual mode
         </p>
         <p className="mt-1 text-[11px] leading-4 text-gray-500">
           Your entries change only when you edit them or request a price refresh.

@@ -247,6 +247,19 @@ assertProperty(
   1000,
 );
 
+// Flat interest over a part-year term is exact: ₹1,00,000 × 12% × 7/12 = ₹7,000.00,
+// not the ₹6,996 a float `years` rounded to 0.583 used to give.
+const flatSevenMonths = new PersonalLoan(personal, {
+  principal: rupees("100000"),
+  annualRate: Rate.annual("12"),
+  periods: Count(7),
+  frequency: "MONTHLY",
+  disbursedOn: on("2026-04-01"),
+  interestType: "FLAT",
+});
+check("flat 12% over 7 months: (₹1,00,000 + ₹7,000.00) / 7, rounded up", flatSevenMonths.instalment().toDecimalString(), "15285.72");
+check("flat 12% over 7 months: total interest is ₹7,000.00 exactly", flatSevenMonths.schedule().totalInterest.toDecimalString(), "7000.00");
+
 /* ═══ Prepayment ══════════════════════════════════════════════════════ */
 
 section("prepayment");

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
-import { rupee, unknown, type Figure } from "@/core/format";
+import { todayInIST } from "@/core/time/today";
+import { count, rupee, unknown, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, FigureCell, TextCell } from "@/components/ui/data-cell";
@@ -34,7 +34,7 @@ export default async function Page() {
   const userId = await currentUserId();
   await ensureSeeded(userId);
 
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const result = await services().lending.listDeposits.execute({ userId, asOf: today });
   if (!result.ok) throw new Error(result.error.message);
 
@@ -48,14 +48,15 @@ export default async function Page() {
     <PageShell>
       <Masthead title="Deposits" hero={rupee(total)} />
       <p className="text-sm text-(--fg-secondary)">
-        FDs, RDs, PPF, EPF and NPS. Every value is computed from the deposit&apos;s own terms at read time — there is no accrual job, and so nothing to go stale.{" "}
-        <span className="text-(--fg-muted)">Phase 4</span>
+        FDs, RDs, PPF, EPF and NPS. Each value is worked out from the deposit&apos;s own terms whenever you open this page, so it is always current.
       </p>
 
       <KpiStrip>
         <Kpi label="Total value" value={rupee(total)} detail="Computed today" />
-        <Kpi label="Accrued, unbooked" value={rupee(accruedTotal)} detail="Earned but not yet in the journal" />
-        <Kpi label="Deposits" value={String(positions.length) as Figure} detail="Valued" />
+        <Kpi label="Accrued, unbooked" value={rupee(accruedTotal)} detail="Earned, not yet recorded" />
+        <Kpi label="Deposits" value={count(positions.length)}
+          detail={unvalued.length > 0 ? `${count(unvalued.length)} not valued` : "All valued"}
+        />
         <Kpi
           label="Next maturity"
           value={
@@ -97,7 +98,7 @@ export default async function Page() {
                 <TableHead>Kind</TableHead>
                 <TableHead>Matures</TableHead>
                 <TableHead className="text-right">Value today</TableHead>
-                <TableHead className="text-right">In the journal</TableHead>
+                <TableHead className="text-right">Recorded value</TableHead>
                 <TableHead className="text-right">Accrued</TableHead>
                 <TableHead className="text-right">Manage</TableHead>
               </TableRow>

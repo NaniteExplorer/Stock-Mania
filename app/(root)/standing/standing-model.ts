@@ -15,6 +15,13 @@ import type { ScoreCard } from "@/domain/scoring/score-card";
 import type { AxisStatus } from "@/domain/scoring/sensitivity";
 import { TIER_LABEL, type Tier } from "@/domain/scoring/tiers";
 
+/**
+ * STD-002: the screen says "level", never "tier". The domain keeps its `Tier`
+ * names; only the words shown to the owner change here.
+ */
+export const levelWord = (text: string): string => text.replace(/\bTier\b/g, "Level").replace(/\btier\b/g, "level");
+export const LEVEL_LABEL = (tier: Tier): string => levelWord(TIER_LABEL[tier]);
+
 export const PILLAR_LABEL: Readonly<Record<Pillar, string>> = Object.freeze({
   RUNWAY: "Runway", SAVINGS: "Savings", DEBT: "Debt", STABILITY: "Income stability", PROTECT: "Protection", RETIREMENT: "Retirement funding",
 });
@@ -106,6 +113,14 @@ export interface StandingView {
   readonly stale: string | null;
   /** The tiers the owner may guess between, before anything is revealed. */
   readonly guessOptions: readonly { readonly tier: Tier; readonly label: string }[];
+  /**
+   * STD-005: how the score is put together, from the pillar scores `scoreCard()`
+   * already computed. Equal weights across the pillars that apply (geometric
+   * mean, `src/domain/scoring/composite.ts`); a not-applicable pillar takes no
+   * share. `factor` is the pillar's multiplicative contribution, score^weight,
+   * so the factors multiply to the composite. Null while the composite is refused.
+   */
+  readonly breakdown: readonly { readonly pillar: string; readonly weight: Figure; readonly score: Figure; readonly factor: Figure }[] | null;
 }
 
 const points = (ratio: number): Figure => String(Math.round(ratio * 100)) as Figure;
@@ -163,12 +178,12 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
   const c = card.composite;
   const composite: Composite = c.state === "scored" && card.tier !== null
     ? {
-      state: "scored", hero: points(c.score), tier: card.tier.tier, tierLabel: card.tier.label,
+      state: "scored", hero: points(c.score), tier: card.tier.tier, tierLabel: levelWord(card.tier.label),
       next: card.tier.ceilings.length > 0
-        ? card.tier.ceilings.map((ceiling) => ceiling.reason).join(" ")
-        : card.tier.toNext === null ? "This is the top tier." : `${Math.ceil(card.tier.toNext * 100)} points to the next tier.`,
+        ? levelWord(card.tier.ceilings.map((ceiling) => ceiling.reason).join(" "))
+        : card.tier.toNext === null ? "This is the top level." : `${Math.ceil(card.tier.toNext * 100)} points to the next level.`,
       held: card.tier.heldByMargin
-        ? `The score is below the floor of ${card.tier.label}; the tier is kept by the owner-confirmed demotion margin of 3 points.`
+        ? `The score is below the floor of ${levelWord(card.tier.label)}; the level is kept by the owner-confirmed demotion margin of 3 points.`
         : null,
     }
     : {
@@ -200,12 +215,22 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
 
   const tierNow = card.tier?.tier ?? null;
   const change = previous !== null && tierNow !== null && previous !== tierNow
-    ? `Tier moved from ${TIER_LABEL[previous]} to ${TIER_LABEL[tierNow]}.`
+    ? `Level moved from ${LEVEL_LABEL(previous)} to ${LEVEL_LABEL(tierNow)}.`
     : null;
 
   const age = oldestInput === null ? null : oldestInput.on.daysUntil(today);
   const stale = oldestInput !== null && age !== null && age > STALE_AFTER_DAYS
     ? `${oldestInput.name} was last measured ${age} days ago; the score may not be current.`
+    : null;
+
+  const applicable = c.pillars.flatMap((pillar) => (pillar.state === "scored" ? [pillar] : []));
+  const breakdown = c.state === "scored" && applicable.length > 0
+    ? applicable.map((pillar) => ({
+      pillar: PILLAR_LABEL[pillar.pillar],
+      weight: `1/${applicable.length} (${(100 / applicable.length).toFixed(1).replace(/\.0$/, "")}%)` as Figure,
+      score: points(pillar.score),
+      factor: Math.pow(pillar.score, 1 / applicable.length).toFixed(3) as Figure,
+    }))
     : null;
 
   const uncomputable = card.axes.filter((axis) => axis.status === "pending-decision").map((axis) => axis.axis.label);
@@ -225,20 +250,21 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
         : unknown(axis.status === "pending-decision" ? axis.axis.note : "No range: the composite is refused."),
       note: axis.axis.note,
     })),
-    thresholds: card.thresholds.map((entry): ThresholdRow => ({ id: entry.id, name: entry.name, shown: entry.shown, ...provenanceRow(entry.threshold.provenance) })),
-    pending: card.pending,
+    thresholds: card.thresholds.map((entry): ThresholdRow => ({ id: entry.id, name: levelWord(entry.name), shown: entry.shown, ...provenanceRow(entry.threshold.provenance) })),
+    pending: card.pending.map(levelWord),
     limitations,
     pillars: c.pillars.map((pillar) => ({ pillar: pillar.pillar, label: PILLAR_LABEL[pillar.pillar], score: pillarScore(pillar) })),
     indicators,
     change,
     stale,
-    guessOptions: (["LOWER", "MIDDLE", "UPPER"] as const).map((tier) => ({ tier, label: TIER_LABEL[tier] })),
+    guessOptions: (["LOWER", "MIDDLE", "UPPER"] as const).map((tier) => ({ tier, label: LEVEL_LABEL(tier) })),
+    breakdown,
   });
 }
 
 /** The reveal after a guess: a plain comparison, never praise or consolation. */
 export function revealSentence(guess: Tier, actual: Tier): string {
   return guess === actual
-    ? `You guessed ${TIER_LABEL[guess]}. The score places you in ${TIER_LABEL[actual]}, as you guessed.`
-    : `You guessed ${TIER_LABEL[guess]}. The score places you in ${TIER_LABEL[actual]}.`;
+    ? `You guessed ${LEVEL_LABEL(guess)}. The score places you in ${LEVEL_LABEL(actual)}, as you guessed.`
+    : `You guessed ${LEVEL_LABEL(guess)}. The score places you in ${LEVEL_LABEL(actual)}.`;
 }

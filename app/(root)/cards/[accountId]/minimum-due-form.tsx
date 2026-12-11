@@ -4,6 +4,7 @@ import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ActionForm, SubmitButton } from "@/ui/action-form";
 import { recordMinimumDueAction, removeMinimumDueAction, type CardActionState } from "../actions";
 
 /**
@@ -23,7 +24,6 @@ export default function MinimumDueForm({
   entered: string | null;
 }) {
   const [state, action, pending] = React.useActionState<CardActionState | null, FormData>(recordMinimumDueAction, null);
-  const [removeState, removeAction, removing] = React.useActionState<CardActionState | null, FormData>(removeMinimumDueAction, null);
   const errors = state?.fieldErrors ?? {};
 
   return (
@@ -43,12 +43,19 @@ export default function MinimumDueForm({
         </div>
       </form>
       {entered ? (
-        <form action={removeAction} className="flex flex-wrap items-center gap-3">
-          <input type="hidden" name="accountId" value={cardAccountId} />
-          <input type="hidden" name="statementThrough" value={statementThrough} />
-          <Button type="submit" variant="outline" loading={removing}>Clear typed minimum</Button>
-          <p role="status" aria-live="polite" className={removeState && !removeState.ok ? "text-xs text-(--loss)" : "text-xs text-(--fg-muted)"}>{removeState?.message ?? ""}</p>
-        </form>
+        <ActionForm
+          action={removeMinimumDueAction}
+          fields={{ accountId: cardAccountId, statementThrough }}
+          confirm={{
+            title: "Clear the typed minimum?",
+            body: `The minimum due for statement ${statementLabel} goes back to the card's rule. You can type it again later.`,
+            confirmLabel: "Clear typed minimum",
+            tone: "danger",
+          }}
+          className="flex flex-wrap items-center gap-3"
+        >
+          <SubmitButton tone="danger">Clear typed minimum</SubmitButton>
+        </ActionForm>
       ) : null}
     </div>
   );

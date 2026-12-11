@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/infra/auth/session";
 import { Currency } from "@/core/money";
-import { CalendarDate, FinancialYear } from "@/core/time";
+import { FinancialYear } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { Masthead, Page, Panel } from "@/components/ui/page-shell";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -11,6 +12,9 @@ import TaxSettingsForm from "./tax-settings-form";
 import DateOfBirthForm from "./dob-form";
 
 export const metadata: Metadata = { title: "Settings" };
+
+/** SET-002: one percent format for stored and default rates — "30", "12.5", never "30.00". */
+const percentText = (fixed: string): string => fixed.replace(/\.?0+$/, "");
 
 /**
  * Mostly read-only, and the one editable thing is the one the reports need.
@@ -30,7 +34,7 @@ export default async function SettingsPage() {
 
   const userId = await currentUserId();
   await ensureSeeded(userId);
-  const today = CalendarDate.parse(new Date().toISOString().slice(0, 10));
+  const today = todayInIST();
   const financialYear = FinancialYear.containing(today);
   const stored = await services().repositories.taxSettings.findFor(userId, financialYear);
   const projection = await services().projection();
@@ -60,15 +64,15 @@ export default async function SettingsPage() {
           {reporting.symbol} · {reporting.code}
         </p>
         <p className="mt-2 text-xs text-(--fg-muted)">
-          Choosing a different reporting currency needs a preferences table and
-          an FX rate book, both of which arrive with the pricing engine.
+          You can&apos;t change the reporting currency yet. Everything is reported
+          in {reporting.code} for now.
         </p>
       </Panel>
 
       <Panel title="Tax settings" description="Your circumstances, which no ledger can derive. Stored per financial year so a reprinted return keeps the rate it was filed at.">
         <TaxSettingsForm
           financialYear={stored?.financialYear ?? financialYear.label}
-          marginalSlabPercent={stored ? stored.marginalSlabRate.toFixed(2) : "30"}
+          marginalSlabPercent={stored ? percentText(stored.marginalSlabRate.toFixed(2)) : "30"}
           ltcgExemption={stored ? stored.ltcgExemption.toDecimalString() : "125000.00"}
           regimeKey={stored?.regimeKey ?? "india-fy2025"}
           usesNewRegime={stored?.usesNewRegime ?? true}

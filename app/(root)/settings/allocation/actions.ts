@@ -1,9 +1,10 @@
 "use server";
 
+import { safeError } from "@/infra/safe-log";
 import { revalidatePath } from "next/cache";
 import { services } from "@/infra/container";
 import { fail, ok, type ActionState } from "@/ui/action-state";
-import { scaledShare, sharesFromForm, sleevesToSubmit, totalOf } from "./allocation-model";
+import { checkAllocation, scaledShare, sharesFromForm } from "./allocation-model";
 
 function revalidate() {
   revalidatePath("/settings/allocation");
@@ -12,20 +13,15 @@ function revalidate() {
 
 /** Replaces the whole target allocation. The domain refuses anything not exactly 100%. */
 export async function recordAllocationAction(_previous: ActionState | null, formData: FormData): Promise<ActionState> {
-  const entries = sharesFromForm(formData.entries());
-  const total = totalOf(entries);
-  if (total.kind === "invalid") {
-    return fail("Check the shares.", Object.fromEntries(total.ids.map((id) => [`share:${id}`, ["Enter a percent such as 40 or 12.5 (at most six decimals)."]])));
-  }
-  const sleeves = sleevesToSubmit(entries);
-  if (sleeves.length === 0) return fail("Give at least one holding a target share.");
-  if (!total.complete) return fail(`Targets must add up to exactly 100%. They add up to ${total.text}%.`);
+  const checked = checkAllocation(sharesFromForm(formData.entries()));
+  if (!checked.ok) return fail(checked.message, checked.fieldErrors);
+  const sleeves = checked.sleeves;
   try {
     const { userId, record } = await services().targetAllocation.writes();
     const result = await record.execute({ userId, sleeves });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("recordAllocationAction failed", error);
+    console.error("recordAllocationAction failed", safeError(error));
     return fail("Not saved — the target allocation could not be stored. Nothing was changed; try again.");
   }
   revalidate();
@@ -39,7 +35,7 @@ export async function removeAllocationAction(_previous: ActionState | null, _for
     const result = await remove.execute({ userId });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("removeAllocationAction failed", error);
+    console.error("removeAllocationAction failed", safeError(error));
     return fail("Not removed — nothing was changed; try again.");
   }
   revalidate();
@@ -59,7 +55,7 @@ export async function recordBandAction(_previous: ActionState | null, formData: 
     const result = await record.execute({ userId, absolute, relative });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("recordBandAction failed", error);
+    console.error("recordBandAction failed", safeError(error));
     return fail("Not saved — the band could not be stored. Nothing was changed; try again.");
   }
   revalidate();
@@ -73,7 +69,7 @@ export async function removeBandAction(_previous: ActionState | null, _formData:
     const result = await remove.execute({ userId });
     if (!result.ok) return fail(result.error.message);
   } catch (error) {
-    console.error("removeBandAction failed", error);
+    console.error("removeBandAction failed", safeError(error));
     return fail("Not removed — nothing was changed; try again.");
   }
   revalidate();
