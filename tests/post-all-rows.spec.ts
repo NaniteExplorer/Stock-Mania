@@ -1,0 +1,245 @@
+/**
+ * "Add all N rows" (2026-12-12g), end to end against a real libSQL file.
+ *
+ * Synthetic statements only. Asserts that every unreviewed row posts, that
+ * "Looks familiar" rows stay held, that own-account transfers park in Transfers
+ * in Transit (never Income/Expense), that the account lands on the printed
+ * closing balance, that a second run posts nothing, that a chart whose
+ * Uncategorised account was closed still posts, and that a statement whose
+ * running balance breaks is refused.
+ */
+
+import { readFileSync, readdirSync, rmSync } from "node:fs";
+import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
+import * as schema from "@/infra/db/schema";
+import { users } from "@/infra/db/schema";
+import type { Database } from "@/infra/db/client";
+import { FixedClock, UserId } from "@/core/kernel";
+import { Money } from "@/core/money";
+import { CalendarDate } from "@/core/time";
+import { AccountCode, AccountId, SystemAccountCodes } from "@/domain/accounts";
+import {
+  DrizzleAccountRepository,
+  DrizzleBalanceQuery,
+  DrizzleCategoryRuleRepository,
+  DrizzleImportRepository,
+  DrizzleSelfPayeeQuery,
+  DrizzleTransactionRepository,
+} from "@/infra/repositories";
+import { OpenAccount, RecordTransaction, SeedChartOfAccounts } from "@/app/ledger.usecases";
+import {
+  OpenCashAccount,
+  PostAllRows,
+  PostImportBatch,
+  SeedCategoryRules,
+  SmartReviewImport,
+  StageStatementImport,
+} from "@/app/banking.usecases";
+import { checkBalanceContinuity, parseDelimitedText, parseStatementRows, toBankingStatement } from "@/infra/statements";
+import { check, checkTrue, done, section } from "./harness";
+
+const DB_FILE = "./tmp/post-all-rows.db";
+
+/* Opening 1,00,000.00; printed closing 1,47,300.00. */
+const STATEMENT = `Date,Narration,Withdrawal (Dr),Deposit (Cr),Closing Balance
+01/04/2026,SALARY CREDIT APR ACME LTD,,50000.00,150000.00
+03/04/2026,UPI-SWIGGY ORDER DINNER,500.00,,149500.00
+05/04/2026,UPI/P2A/111/TEST USER/self transfer/Other Bank,2000.00,,147500.00
+07/04/2026,QQZX VENDOR 77,300.00,,147200.00
+09/04/2026,QQZX REFUND 88,,100.00,147300.00`;
+
+const BROKEN = `Date,Narration,Withdrawal (Dr),Deposit (Cr),Closing Balance
+01/04/2026,QQZX ONE,100.00,,900.00
+02/04/2026,QQZX TWO,100.00,,700.00`;
+
+async function main() {
+  for (const suffix of ["", "-shm", "-wal"]) {
+    try {
+      rmSync(DB_FILE + suffix);
+    } catch {
+      /* not there */
+    }
+  }
+  const client = createClient({ url: "file:" + DB_FILE });
+  const db = drizzle(client, { schema }) as unknown as Database;
+  const dir = "./src/infra/db/migrations";
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const statement of readFileSync(`${dir}/${file}`, "utf8").split("--> statement-breakpoint")) {
+      if (statement.trim()) await client.execute(statement.trim());
+    }
+  }
+
+  const now = new Date("2026-06-01T10:00:00Z");
+  const clock = new FixedClock(now);
+  const accountRepo = new DrizzleAccountRepository(db);
+  const txnRepo = new DrizzleTransactionRepository(db);
+  const balances = new DrizzleBalanceQuery(db);
+  const importRepo = new DrizzleImportRepository(db);
+  const ruleRepo = new DrizzleCategoryRuleRepository(db);
+  const selfPayees = new DrizzleSelfPayeeQuery(db);
+  const record = new RecordTransaction(accountRepo, txnRepo);
+  const openCash = new OpenCashAccount(accountRepo, new OpenAccount(accountRepo, txnRepo, clock));
+  const stage = new StageStatementImport(accountRepo, txnRepo, importRepo, ruleRepo, selfPayees);
+  const postAll = new PostAllRows(
+    importRepo,
+    accountRepo,
+    new SeedChartOfAccounts(accountRepo),
+    new SmartReviewImport(importRepo, accountRepo, ruleRepo, selfPayees),
+    new PostImportBatch(importRepo, accountRepo, record, clock, balances),
+  );
+  const endOfApril = CalendarDate.parse("2026-04-30");
+
+  async function newUser(id: string) {
+    const userId = UserId.from(id);
+    await db.insert(users).values({
+      id: userId.value,
+      name: "Test",
+      email: `${id}@example.com`,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await new SeedChartOfAccounts(accountRepo).execute({ userId });
+    await new SeedCategoryRules(accountRepo, ruleRepo).execute({ userId });
+    const opened = await openCash.execute({
+      userId,
+      name: "Test Savings",
+      subtype: "BANK",
+      openingBalance: Money.fromRupees("100000"),
+      openingBalanceOn: CalendarDate.parse("2026-03-31"),
+    });
+    if (!opened.ok) throw new Error("account setup failed");
+    return { userId, accountId: opened.value.accountId };
+  }
+
+  const stageCsv = async (userId: UserId, accountId: AccountId, csv: string, name: string) => {
+    const staged = await stage.execute({
+      userId,
+      accountId,
+      fileName: name,
+      fileHash: `sha256-${name}`,
+      statement: toBankingStatement(parseStatementRows(parseDelimitedText(csv))),
+    });
+    if (!staged.ok) throw new Error(`staging ${name} failed: ${staged.error.message}`);
+    return staged.value.batchId;
+  };
+
+  /* ── The main path ───────────────────────────────────────────────── */
+
+  section("add all rows posts every unreviewed row");
+  const a = await newUser("user_post_all_a");
+  const uncategorisedExpense = (await accountRepo.findByCode(a.userId, AccountCode.parse(SystemAccountCodes.uncategorizedExpense)))!;
+  const transit = (await accountRepo.findByCode(a.userId, AccountCode.parse(SystemAccountCodes.transfersInTransit)))!;
+
+  // Already in the ledger: the Swiggy row should come back as "Looks familiar".
+  await record.execute({
+    userId: a.userId,
+    fromAccountId: a.accountId,
+    toAccountId: uncategorisedExpense.id,
+    amount: Money.fromRupees("500"),
+    postedOn: CalendarDate.parse("2026-04-03"),
+    narration: "UPI-SWIGGY ORDER DINNER",
+    source: "MANUAL",
+  });
+
+  const batchId = await stageCsv(a.userId, a.accountId, STATEMENT, "post-all-a.csv");
+  const staged = await importRepo.listRows(a.userId, batchId);
+  check("five rows staged", staged.length, 5);
+  check("one row looks familiar", staged.filter((row) => row.status === "MATCHED").length, 1);
+
+  const first = await postAll.execute({ userId: a.userId, batchId, decision: "CONFIRM" });
+  checkTrue("add all succeeds", first.ok);
+  if (!first.ok) throw new Error(first.error.message);
+  check("every PARSED row posted", first.value.posted, 4);
+  check("the familiar row is held", first.value.held, 1);
+  check("the self transfer is parked", first.value.parked, 1);
+
+  const after = await importRepo.listRows(a.userId, batchId);
+  check("the MATCHED row is still MATCHED", after.filter((row) => row.status === "MATCHED").length, 1);
+  check("no row is left PARSED", after.filter((row) => row.status === "PARSED").length, 0);
+  const selfRow = after.find((row) => row.description.includes("self transfer"))!;
+  check("the self transfer went to Transfers in Transit", selfRow.proposedAccountId?.value, transit.id.value);
+  check(
+    "transit holds exactly the transfer",
+    (await balances.balanceOf(a.userId, transit.id, endOfApril)).toDecimalString(),
+    "2000.00",
+  );
+  check(
+    "the account equals the printed closing balance",
+    (await balances.balanceOf(a.userId, a.accountId, endOfApril)).toDecimalString(),
+    "147300.00",
+  );
+
+  section("idempotent");
+  const second = await postAll.execute({ userId: a.userId, batchId, decision: "CONFIRM" });
+  check("a second run posts nothing", second.ok && second.value.posted, 0);
+  check(
+    "and the balance does not move",
+    (await balances.balanceOf(a.userId, a.accountId, endOfApril)).toDecimalString(),
+    "147300.00",
+  );
+
+  section("refusals");
+  const unconfirmed = await postAll.execute({
+    userId: a.userId,
+    batchId,
+    decision: "NOPE" as unknown as "CONFIRM",
+  });
+  checkTrue("no explicit confirm, no post", !unconfirmed.ok);
+  const otherUser = await newUser("user_post_all_other");
+  const foreign = await postAll.execute({ userId: otherUser.userId, batchId, decision: "CONFIRM" });
+  checkTrue("another user's batch is not found", !foreign.ok);
+
+  const brokenBatch = await stageCsv(otherUser.userId, otherUser.accountId, BROKEN, "post-all-broken.csv");
+  const broken = await postAll.execute({ userId: otherUser.userId, batchId: brokenBatch, decision: "CONFIRM" });
+  checkTrue("a statement whose balance breaks is refused", !broken.ok);
+  checkTrue(
+    "with a plain message",
+    !broken.ok && broken.error.message.includes("running balance breaks"),
+  );
+  check(
+    "and nothing was posted",
+    (await importRepo.listRows(otherUser.userId, brokenBatch, { statuses: ["PARSED"] })).length,
+    2,
+  );
+
+  /* ── A chart missing its Uncategorised accounts ──────────────────── */
+
+  section("missing Uncategorised accounts are restored and used");
+  const b = await newUser("user_post_all_b");
+  for (const code of [SystemAccountCodes.uncategorizedExpense, SystemAccountCodes.uncategorizedIncome]) {
+    const account = (await accountRepo.findByCode(b.userId, AccountCode.parse(code)))!;
+    await accountRepo.softDelete(b.userId, account.id, now);
+  }
+  const bBatch = await stageCsv(b.userId, b.accountId, STATEMENT, "post-all-b.csv");
+  const bResult = await postAll.execute({ userId: b.userId, batchId: bBatch, decision: "CONFIRM" });
+  check("every row posts", bResult.ok && bResult.value.posted, 5);
+  checkTrue("some went to Uncategorised", bResult.ok && bResult.value.uncategorised >= 1);
+  check(
+    "and the balance is the printed closing",
+    (await balances.balanceOf(b.userId, b.accountId, endOfApril)).toDecimalString(),
+    "147300.00",
+  );
+  const reopened = await accountRepo.findByCode(b.userId, AccountCode.parse(SystemAccountCodes.uncategorizedExpense));
+  checkTrue("Uncategorised is back", reopened !== null && !reopened.isClosed);
+
+  /* ── 437 vs 438 ──────────────────────────────────────────────────── */
+
+  section("continuity counts the first row when given the opening");
+  const parsed = parseStatementRows(parseDelimitedText(STATEMENT));
+  check("without an opening the first row is not checked", checkBalanceContinuity(parsed.rows).checked, 4);
+  check(
+    "with the opening every row is checked",
+    checkBalanceContinuity(parsed.rows, Money.fromRupees("100000")).checked,
+    parsed.rows.length,
+  );
+
+  client.close();
+  done();
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

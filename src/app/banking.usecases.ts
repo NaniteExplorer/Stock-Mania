@@ -19,7 +19,7 @@ import { Currency, Money } from "@/core/money";
 import { Percentage, Quantity } from "@/core/numeric";
 import { Count, Ordinal } from "@/core/units";
 import { CalendarDate, DateRange } from "@/core/time";
-import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, SystemAccountCodes } from "@/domain/accounts";
+import { Account, AccountClosedError, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, SystemAccountCodes } from "@/domain/accounts";
 import { BalanceSource, BillingCycle, CardMovement, CardStatement, CardTerms, CardTermsRepository, CashAsset, CreditCard, LiquidPosition, RewardPointBalance, liquidPositions, totalLiquid } from "@/domain/assets";
 import {
   BudgetLedger,
@@ -49,8 +49,23 @@ import {
   reconcile,
   resolveBudgets,
 } from "@/domain/banking";
-import { BalanceQuery, Transaction, TransactionRepository } from "@/domain/transactions";
-import { OpenAccount, RecordTransaction } from "@/app/ledger.usecases";
+import { BalanceAdjustment, BalanceQuery, TombstoneRefusedError, Transaction, TransactionId, TransactionRepository, UndoRefusedError, accountRef } from "@/domain/transactions";
+import {
+  adjustmentFor,
+  adjustmentsOf,
+  balanceAdjustmentFingerprint,
+  checkAccountHealth,
+  explainMismatch,
+  lastDayOfMonth,
+  planAdjustments,
+  withoutAdjustments,
+  type AccountHealth,
+  type AccountMovementSource,
+  type LedgerMovement,
+  type MismatchExplanation,
+  type PrintedRow,
+} from "@/domain/balance-health";
+import { OpenAccount, RecordTransaction, SeedChartOfAccounts } from "@/app/ledger.usecases";
 
 /* ═══ OpenCashAccount ═════════════════════════════════════════════════ */
 
@@ -1028,6 +1043,34 @@ export class SmartReviewImport
       }
 
       /*
+       * A row already known to be the user's own money moving, with no named
+       * destination: park it in `Assets:Transfers in Transit`.
+       *
+       * Runs *before* the Uncategorised fallback (12g, owner's decision): own
+       * money moving must never be counted as income or spending, or the other
+       * account's statement double-counts it once imported.
+       *
+       * The bank side of the statement is exact either way; what is unknown is
+       * only *which* of the user's accounts received it. Parking keeps net worth
+       * right — the money is still theirs — and leaves a balance that names how
+       * much is unlocated, which is a to-do list rather than a wrong number.
+       *
+       * Note what is *not* done here: a row of unknown intent is left alone. A
+       * catch-all that swallowed those too would turn "I don't know what this is"
+       * into a confident posting, and the balance would stop being a question
+       * anyone thought to ask.
+       */
+      if (transitId && row.intent === "TRANSFER") {
+        await this.imports.setRowStatus(input.userId, row.id, {
+          status: "CONFIRMED",
+          proposedAccountId: transitId,
+        });
+        confirmed += 1;
+        parked += 1;
+        continue;
+      }
+
+      /*
        * With no evidenced destination account, the statement only proves cash
        * flow. Production smart review has a categoriser context, so unresolved
        * outgoing transfers become uncategorized expense (and incoming ones
@@ -1047,30 +1090,6 @@ export class SmartReviewImport
         });
         confirmed += 1;
         recategorised += 1;
-        continue;
-      }
-
-      /*
-       * Last resort, and only for a row already known to be the user's own money
-       * moving: park it in `Assets:Transfers in Transit`.
-       *
-       * The bank side of the statement is exact either way; what is unknown is
-       * only *which* of the user's accounts received it. Parking keeps net worth
-       * right — the money is still theirs — and leaves a balance that names how
-       * much is unlocated, which is a to-do list rather than a wrong number.
-       *
-       * Note what is *not* done here: a row of unknown intent is left alone. A
-       * catch-all that swallowed those too would turn "I don't know what this is"
-       * into a confident posting, and the balance would stop being a question
-       * anyone thought to ask.
-       */
-      if (transitId && row.intent === "TRANSFER") {
-        await this.imports.setRowStatus(input.userId, row.id, {
-          status: "CONFIRMED",
-          proposedAccountId: transitId,
-        });
-        confirmed += 1;
-        parked += 1;
         continue;
       }
 
@@ -1121,6 +1140,157 @@ export class SmartReviewImport
       }
     }
     return score;
+  }
+}
+
+/* ═══ PostAllRows (12g) ═══════════════════════════════════════════════ */
+
+export interface PostAllRowsInput {
+  userId: UserId;
+  batchId: string;
+  /** The explicit go-ahead from the review screen. Anything else posts nothing. */
+  decision: "CONFIRM";
+}
+
+export interface PostAllRowsOutput {
+  /** Rows added to the ledger by this run. Zero on a second run. */
+  posted: number;
+  /** Own-account transfers with no named destination, parked in Transfers in Transit. */
+  parked: number;
+  /** Rows of unknown purpose that went to Expenses/Income:Uncategorized. */
+  uncategorised: number;
+  /** "Looks familiar" rows, left held for the user to decide. */
+  held: number;
+  problems: readonly { rowId: string; reason: string }[];
+  reconciliation?: ReconciliationReport;
+}
+
+/**
+ * "Add all N rows" (12g): every unreviewed row of a statement goes in, so the
+ * account ends exactly where the bank printed it would.
+ *
+ * Nothing new is decided here; it chains the existing steps:
+ *
+ *   1. Refuse if the statement's own running balance breaks — posting every row
+ *      of a misread file would put every misreading in the ledger at once.
+ *   2. Make sure Uncategorised and Transfers in Transit exist and are open.
+ *   3. Smart review (proposal → categoriser → narration → transit → Uncategorised).
+ *   4. Anything still unplaced: own-money moves to transit, the rest to
+ *      Uncategorised by direction. Amounts and directions are never touched.
+ *   5. `PostImportBatch`, which posts only CONFIRMED rows and dedupes by
+ *      fingerprint — so a second run posts nothing.
+ *
+ * `MATCHED` rows are never read, so "Looks familiar" stays held.
+ */
+export class PostAllRows implements UseCase<PostAllRowsInput, PostAllRowsOutput> {
+  constructor(
+    private readonly imports: ImportRepository,
+    private readonly accounts: AccountRepository,
+    private readonly seedChart: SeedChartOfAccounts,
+    private readonly smartReview: SmartReviewImport,
+    private readonly postBatch: PostImportBatch,
+  ) {}
+
+  async execute(input: PostAllRowsInput): Promise<Result<PostAllRowsOutput, AppError>> {
+    if (input.decision !== "CONFIRM") {
+      return Err(new ValidationError("Adding every row needs an explicit confirmation."));
+    }
+    const batch = await this.imports.findBatch(input.userId, input.batchId);
+    if (!batch) return Err(new NotFoundError("Import batch", input.batchId));
+    if (batch.status === "UNDONE") {
+      return Err(new ValidationError("This import was undone; import the file again."));
+    }
+    if (!batch.accountId) return Err(new ValidationError("This batch is not tied to an account."));
+
+    const allRows = await this.imports.listRows(input.userId, input.batchId);
+    const breaks = PostAllRows.continuityBreaks(allRows);
+    if (breaks > 0) {
+      return Err(
+        new ValidationError(
+          `The statement's running balance breaks at ${breaks} row${breaks === 1 ? "" : "s"}, so the file may have been misread. ` +
+            "Check those rows and confirm them one by one instead.",
+        ),
+      );
+    }
+
+    const ids = await this.ensureSystemAccounts(input.userId);
+    if (!ids.ok) return ids;
+    const { transitId, expenseId, incomeId } = ids.value;
+
+    const reviewed = await this.smartReview.execute({ userId: input.userId, batchId: input.batchId });
+    if (!reviewed.ok) return reviewed;
+    let parked = reviewed.value.parked;
+
+    // The guaranteed final fallback: smart review leaves a row only when it has
+    // no categoriser context or the chart had no fallback at staging time.
+    const leftover = await this.imports.listRows(input.userId, input.batchId, { statuses: ["PARSED"] });
+    for (const row of leftover) {
+      const target =
+        row.proposedAccountId ??
+        (row.intent === "TRANSFER" ? transitId : row.direction === "DEBIT" ? expenseId : incomeId);
+      if (!row.proposedAccountId && target.equals(transitId)) parked += 1;
+      await this.imports.setRowStatus(input.userId, row.id, {
+        status: "CONFIRMED",
+        proposedAccountId: target,
+      });
+    }
+
+    const pending = await this.imports.listRows(input.userId, input.batchId, { statuses: ["CONFIRMED"] });
+    const uncategorised = pending.filter(
+      (row) =>
+        !row.matchedTransactionId &&
+        row.proposedAccountId !== null &&
+        (row.proposedAccountId.equals(expenseId) || row.proposedAccountId.equals(incomeId)),
+    ).length;
+
+    const posted = await this.postBatch.execute({ userId: input.userId, batchId: input.batchId });
+    if (!posted.ok) return posted;
+
+    const held = (await this.imports.listRows(input.userId, input.batchId, { statuses: ["MATCHED"] })).length;
+
+    return Ok({
+      posted: posted.value.posted,
+      parked,
+      uncategorised,
+      held,
+      problems: posted.value.problems,
+      reconciliation: posted.value.reconciliation,
+    });
+  }
+
+  /** Same arithmetic as the review page's continuity panel, over the staged rows. */
+  static continuityBreaks(rows: readonly StagedRow[]): number {
+    let previous: Money | null = null;
+    let breaks = 0;
+    for (const row of [...rows].sort((a, b) => a.rowIndex - b.rowIndex)) {
+      if (row.balanceAfter && previous) {
+        const movement = row.direction === "DEBIT" ? row.amount.negated() : row.amount;
+        if (!previous.plus(movement).equals(row.balanceAfter)) breaks += 1;
+      }
+      if (row.balanceAfter) previous = row.balanceAfter;
+    }
+    return breaks;
+  }
+
+  /** Tops up the seeded chart and reopens a closed fallback account. */
+  private async ensureSystemAccounts(
+    userId: UserId,
+  ): Promise<Result<{ transitId: AccountId; expenseId: AccountId; incomeId: AccountId }, AppError>> {
+    const seeded = await this.seedChart.execute({ userId });
+    if (!seeded.ok) return seeded;
+
+    const resolved: AccountId[] = [];
+    for (const code of [
+      SystemAccountCodes.transfersInTransit,
+      SystemAccountCodes.uncategorizedExpense,
+      SystemAccountCodes.uncategorizedIncome,
+    ]) {
+      const account = await this.accounts.findByCode(userId, AccountCode.parse(code));
+      if (!account) return Err(new NotFoundError(`System account "${code}"`));
+      if (account.isClosed) await this.accounts.save(account.reopen());
+      resolved.push(account.id);
+    }
+    return Ok({ transitId: resolved[0], expenseId: resolved[1], incomeId: resolved[2] });
   }
 }
 
@@ -2207,3 +2377,478 @@ function signedEffectOn(txn: Transaction, account: Account): Money {
 
 export type { LiquidPosition, MovementIntent, ReconciliationReport, StagedRow };
 export { AccountCode };
+
+/* ═══ CheckAccountHealth ══════════════════════════════════════════════ */
+
+export interface AccountHealthOutput {
+  readonly health: AccountHealth | null;
+  /** File names of every import the report mentions, by batch id. */
+  readonly imports: readonly { readonly batchId: string; readonly fileName: string }[];
+  /** For the first off month: what the app can fix itself and what is left (12e). */
+  readonly explanation: MismatchExplanation | null;
+}
+
+interface AccountEvidence {
+  readonly account: Account;
+  readonly batches: readonly ImportBatchRecord[];
+  readonly printed: readonly PrintedRow[];
+  readonly ledger: readonly LedgerMovement[];
+}
+
+/**
+ * Everything the health check reads: the account's live bank-statement imports
+ * (their printed rows) and every live ledger movement on the account.
+ */
+class AccountEvidenceLoader {
+  constructor(
+    private readonly accounts: AccountRepository,
+    private readonly imports: ImportRepository,
+    private readonly movements: AccountMovementSource,
+  ) {}
+
+  async load(userId: UserId, accountId: AccountId): Promise<AccountEvidence | null> {
+    const account = await this.accounts.findById(userId, accountId);
+    if (!account) return null;
+
+    const batches = (await this.imports.listBatches(userId, COVERAGE_BATCH_DEPTH)).filter(
+      (batch) =>
+        batch.kind === "BANK_STATEMENT" &&
+        batch.accountId?.equals(account.id) &&
+        batch.status !== "UNDONE" &&
+        batch.status !== "FAILED",
+    );
+
+    const [rowSets, ledger] = await Promise.all([
+      Promise.all(batches.map((batch) => this.imports.listRows(userId, batch.id))),
+      this.movements.movementsOf(userId, account.id),
+    ]);
+    const printed: PrintedRow[] = rowSets.flat().map((row) => ({
+      batchId: row.batchId,
+      rowIndex: row.rowIndex,
+      date: row.date,
+      amount: row.amount.abs(),
+      direction: row.direction,
+      balanceAfter: row.balanceAfter,
+      description: row.description,
+      rowId: row.id,
+    }));
+    return { account, batches, printed, ledger };
+  }
+
+  /** Health as the user sees it: adjustments count, so an adjusted month matches. */
+  static shown(evidence: AccountEvidence): AccountHealth {
+    return checkAccountHealth({ currency: evidence.account.currency, printed: evidence.printed, ledger: evidence.ledger });
+  }
+
+  /** Health without adjustments — what every adjustment is measured against. */
+  static raw(evidence: AccountEvidence): AccountHealth {
+    return checkAccountHealth({
+      currency: evidence.account.currency,
+      printed: evidence.printed,
+      ledger: withoutAdjustments(evidence.ledger),
+    });
+  }
+}
+
+/**
+ * The account health check (statement-import-enterprise.md, amendment
+ * 2026-12-12d): compares the ledger with every balance the bank printed on the
+ * account's live statement imports and names the first month that went wrong.
+ * Read-only — nothing is posted, removed or re-matched.
+ */
+export class CheckAccountHealth
+  implements Query<{ userId: UserId; accountId: AccountId }, AccountHealthOutput>
+{
+  private readonly loader: AccountEvidenceLoader;
+
+  constructor(accounts: AccountRepository, imports: ImportRepository, movements: AccountMovementSource) {
+    this.loader = new AccountEvidenceLoader(accounts, imports, movements);
+  }
+
+  async execute(input: { userId: UserId; accountId: AccountId }): Promise<AccountHealthOutput> {
+    const evidence = await this.loader.load(input.userId, input.accountId);
+    if (!evidence) return { health: null, imports: [], explanation: null };
+    const health = AccountEvidenceLoader.shown(evidence);
+    return {
+      health,
+      imports: evidence.batches.map((batch) => ({ batchId: batch.id, fileName: batch.fileName })),
+      explanation: health.firstOffMonth ? explainMismatch(health.firstOffMonth, health.suspects) : null,
+    };
+  }
+}
+
+/* ═══ Mismatch resolution (amendment 2026-12-12e) ═════════════════════ */
+
+/** Every fix is one audited request: its id is the undo handle. */
+export interface MismatchFixOutput {
+  readonly requestId: string;
+  /** How many stored balance adjustments the fix re-sized or removed. */
+  readonly adjustmentsChanged: number;
+}
+
+/**
+ * Re-sizes every balance adjustment on an account to what its month still
+ * needs — bank change − app change, with adjustments left out — and removes one
+ * that needs ₹0. Run after every import, undo and fix, so an adjustment never
+ * outlives the problem it stood in for and is never counted twice.
+ * Idempotent: a second run finds nothing to change.
+ */
+export class RecomputeBalanceAdjustments
+  implements UseCase<{ userId: UserId; accountId: AccountId; requestId?: string }, { changed: number }>
+{
+  private readonly loader: AccountEvidenceLoader;
+
+  constructor(
+    private readonly accounts: AccountRepository,
+    imports: ImportRepository,
+    movements: AccountMovementSource,
+    private readonly journal: TransactionRepository,
+    private readonly clock: Clock,
+  ) {
+    this.loader = new AccountEvidenceLoader(accounts, imports, movements);
+  }
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    requestId?: string;
+  }): Promise<Result<{ changed: number }, AppError>> {
+    const evidence = await this.loader.load(input.userId, input.accountId);
+    if (!evidence) return Err(new NotFoundError("Account", input.accountId.value));
+    const stored = adjustmentsOf(evidence.ledger);
+    if (stored.length === 0) return Ok({ changed: 0 });
+
+    const changes = planAdjustments(AccountEvidenceLoader.raw(evidence), stored, evidence.account.currency);
+    if (changes.length === 0) return Ok({ changed: 0 });
+
+    const equity = await balanceAdjustmentAccount(this.accounts, input.userId);
+    const requestId = input.requestId ?? newUuid();
+    const at = this.clock.now();
+    await this.journal.softDeleteMany(
+      input.userId,
+      changes.map((change) => TransactionId.from(change.transactionId)),
+      at,
+      { requestId },
+    );
+    const replacements = changes
+      .filter((change) => !change.to.isZero)
+      .map((change) =>
+        buildBalanceAdjustment({
+          userId: input.userId,
+          account: evidence.account,
+          equity,
+          month: change.month,
+          batchId: change.batchId,
+          amount: change.to,
+          today: CalendarDate.parse(this.clock.today()),
+        }),
+      );
+    if (replacements.length > 0) await this.journal.saveBatch(input.userId, replacements, at, { requestId });
+    return Ok({ changed: changes.length });
+  }
+}
+
+/**
+ * Removes one extra copy of a row the bank printed fewer times. The server
+ * re-checks that the transaction really is a doubled row in the account's first
+ * off month — the form's word is not taken for it.
+ */
+export class RemoveExtraCopy
+  implements UseCase<{ userId: UserId; accountId: AccountId; transactionId: string }, MismatchFixOutput>
+{
+  private readonly loader: AccountEvidenceLoader;
+
+  constructor(
+    accounts: AccountRepository,
+    imports: ImportRepository,
+    movements: AccountMovementSource,
+    private readonly journal: TransactionRepository,
+    private readonly recompute: RecomputeBalanceAdjustments,
+    private readonly clock: Clock,
+  ) {
+    this.loader = new AccountEvidenceLoader(accounts, imports, movements);
+  }
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    transactionId: string;
+  }): Promise<Result<MismatchFixOutput, AppError>> {
+    const evidence = await this.loader.load(input.userId, input.accountId);
+    if (!evidence) return Err(new NotFoundError("Account", input.accountId.value));
+    const health = AccountEvidenceLoader.shown(evidence);
+    const doubled = health.suspects.find(
+      (suspect) => suspect.reason === "DOUBLED" && suspect.transactionIds.includes(input.transactionId),
+    );
+    if (!doubled) {
+      return Err(new ValidationError("That row is no longer an extra copy. Refresh the page and look again."));
+    }
+    const requestId = newUuid();
+    try {
+      await this.journal.softDeleteMany(input.userId, [TransactionId.from(input.transactionId)], this.clock.now(), {
+        requestId,
+      });
+    } catch (error) {
+      if (error instanceof TombstoneRefusedError) return Err(error);
+      throw error;
+    }
+    const healed = await this.recompute.execute({ userId: input.userId, accountId: input.accountId, requestId });
+    return Ok({ requestId, adjustmentsChanged: healed.ok ? healed.value.changed : 0 });
+  }
+}
+
+/**
+ * Adds a bank row the app is missing, from the statement row already stored —
+ * no typing. Posted as part of that statement's import (so undoing the import
+ * takes it too), against the row's chosen category or the uncategorised
+ * account, with a fingerprint unique to the stored row so it cannot be added twice.
+ */
+export class AddRowFromStatement
+  implements UseCase<{ userId: UserId; accountId: AccountId; rowId: string }, MismatchFixOutput & { transactionId: string }>
+{
+  private readonly loader: AccountEvidenceLoader;
+
+  constructor(
+    private readonly accounts: AccountRepository,
+    private readonly imports: ImportRepository,
+    movements: AccountMovementSource,
+    private readonly journal: TransactionRepository,
+    private readonly recompute: RecomputeBalanceAdjustments,
+    private readonly clock: Clock,
+  ) {
+    this.loader = new AccountEvidenceLoader(accounts, imports, movements);
+  }
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    rowId: string;
+  }): Promise<Result<MismatchFixOutput & { transactionId: string }, AppError>> {
+    const evidence = await this.loader.load(input.userId, input.accountId);
+    if (!evidence) return Err(new NotFoundError("Account", input.accountId.value));
+    const health = AccountEvidenceLoader.shown(evidence);
+    const missing = health.suspects.find(
+      (suspect) => suspect.reason === "MISSING" && suspect.statementRowIds.includes(input.rowId),
+    );
+    const printed = evidence.printed.find((row) => row.rowId === input.rowId);
+    if (!missing || !printed) {
+      return Err(new ValidationError("That statement row is no longer missing. Refresh the page and look again."));
+    }
+    const fingerprint = `statement-row:${input.rowId}`;
+    if (await this.journal.existsWithFingerprint(input.userId, fingerprint)) {
+      return Err(new ValidationError("That statement row has already been added."));
+    }
+
+    const staged = (await this.imports.listRows(input.userId, printed.batchId)).find((row) => row.id === input.rowId);
+    if (!staged) return Err(new NotFoundError("Statement row", input.rowId));
+    const counterId =
+      staged.proposedAccountId ??
+      (
+        await this.accounts.findByCode(
+          input.userId,
+          AccountCode.parse(
+            staged.direction === "DEBIT" ? SystemAccountCodes.uncategorizedExpense : SystemAccountCodes.uncategorizedIncome,
+          ),
+        )
+      )?.id;
+    const counter = counterId ? await this.accounts.findById(input.userId, counterId) : null;
+    if (!counter) return Err(new NotFoundError("Category account for the row"));
+
+    const from = staged.direction === "DEBIT" ? evidence.account : counter;
+    const to = staged.direction === "DEBIT" ? counter : evidence.account;
+    const built = RecordTransaction.build(
+      from,
+      to,
+      {
+        userId: input.userId,
+        txnDate: staged.date,
+        description: staged.description,
+        source: accountRef(from),
+        destination: accountRef(to),
+        txnSource: "IMPORT",
+        reference: staged.reference,
+        importBatchId: staged.batchId,
+        fingerprint,
+      },
+      { amount: staged.amount.abs(), categoryId: null },
+      undefined,
+    );
+    if (!built.ok) return built;
+
+    const requestId = newUuid();
+    await this.journal.saveBatch(input.userId, [built.value], this.clock.now(), { requestId });
+    const healed = await this.recompute.execute({ userId: input.userId, accountId: input.accountId, requestId });
+    return Ok({
+      requestId,
+      transactionId: built.value.id.value,
+      adjustmentsChanged: healed.ok ? healed.value.changed : 0,
+    });
+  }
+}
+
+/**
+ * Adds the user-chosen balance adjustment for one month. Never automatic: only
+ * this use case creates one, and only for a month that is off. The amount is
+ * computed here from the ledger, never taken from the form; the month's first
+ * import carries it, under the reserved fingerprint. A month that already has
+ * one is re-sized instead of getting a second.
+ */
+export class SetBalanceAdjustment
+  implements UseCase<{ userId: UserId; accountId: AccountId; month: string }, MismatchFixOutput & { amount: Money }>
+{
+  private readonly loader: AccountEvidenceLoader;
+
+  constructor(
+    private readonly accounts: AccountRepository,
+    imports: ImportRepository,
+    movements: AccountMovementSource,
+    private readonly journal: TransactionRepository,
+    private readonly recompute: RecomputeBalanceAdjustments,
+    private readonly clock: Clock,
+  ) {
+    this.loader = new AccountEvidenceLoader(accounts, imports, movements);
+  }
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    month: string;
+  }): Promise<Result<MismatchFixOutput & { amount: Money }, AppError>> {
+    const evidence = await this.loader.load(input.userId, input.accountId);
+    if (!evidence) return Err(new NotFoundError("Account", input.accountId.value));
+    if (!evidence.account.acceptsPostings) return Err(new AccountClosedError(evidence.account.displayName));
+
+    const raw = AccountEvidenceLoader.raw(evidence);
+    const rawMonth = raw.months.find((month) => month.month === input.month);
+    const amount = adjustmentFor(rawMonth, evidence.account.currency);
+    if (!rawMonth || amount.isZero) {
+      return Err(new ValidationError("That month already matches your bank. Nothing to adjust."));
+    }
+
+    const requestId = newUuid();
+    if (adjustmentsOf(evidence.ledger).some((entry) => entry.month === input.month)) {
+      const healed = await this.recompute.execute({ userId: input.userId, accountId: input.accountId, requestId });
+      if (!healed.ok) return healed;
+      return Ok({ requestId, adjustmentsChanged: healed.value.changed, amount });
+    }
+
+    const batchId = rawMonth.batchIds[0];
+    if (!batchId) return Err(new ValidationError("No statement import covers that month."));
+    const equity = await balanceAdjustmentAccount(this.accounts, input.userId);
+    const txn = buildBalanceAdjustment({
+      userId: input.userId,
+      account: evidence.account,
+      equity,
+      month: input.month,
+      batchId,
+      amount,
+      today: CalendarDate.parse(this.clock.today()),
+    });
+    await this.journal.saveBatch(input.userId, [txn], this.clock.now(), { requestId });
+    return Ok({ requestId, adjustmentsChanged: 0, amount });
+  }
+}
+
+/** Takes a balance adjustment out (the user's own undo of their choice). */
+export class RemoveBalanceAdjustment
+  implements UseCase<{ userId: UserId; accountId: AccountId; transactionId: string }, MismatchFixOutput>
+{
+  constructor(
+    private readonly movements: AccountMovementSource,
+    private readonly journal: TransactionRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    transactionId: string;
+  }): Promise<Result<MismatchFixOutput, AppError>> {
+    const ledger = await this.movements.movementsOf(input.userId, input.accountId);
+    if (!adjustmentsOf(ledger).some((entry) => entry.transactionId === input.transactionId)) {
+      return Err(new ValidationError("That balance adjustment is already gone."));
+    }
+    const requestId = newUuid();
+    await this.journal.softDeleteMany(input.userId, [TransactionId.from(input.transactionId)], this.clock.now(), {
+      requestId,
+    });
+    return Ok({ requestId, adjustmentsChanged: 0 });
+  }
+}
+
+/**
+ * Undoes one fix by its request id (tombstone/restore, never a reversal), then
+ * re-sizes adjustments. A request id from another user finds nothing.
+ */
+export class UndoMismatchFix
+  implements UseCase<{ userId: UserId; accountId: AccountId; requestId: string }, { restored: number; removed: number }>
+{
+  constructor(
+    private readonly journal: TransactionRepository,
+    private readonly recompute: RecomputeBalanceAdjustments,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(input: {
+    userId: UserId;
+    accountId: AccountId;
+    requestId: string;
+  }): Promise<Result<{ restored: number; removed: number }, AppError>> {
+    try {
+      const inverted = await this.journal.invertBatch(input.userId, input.requestId, this.clock.now());
+      await this.recompute.execute({ userId: input.userId, accountId: input.accountId, requestId: inverted.requestId });
+      return Ok({ restored: inverted.restored.length, removed: inverted.tombstoned.length });
+    } catch (error) {
+      if (error instanceof UndoRefusedError) return Err(error);
+      throw error;
+    }
+  }
+}
+
+/** `Equity:Adjustments`, opened on first use for a chart seeded before it existed. */
+async function balanceAdjustmentAccount(accounts: AccountRepository, userId: UserId): Promise<Account> {
+  const code = AccountCode.parse(SystemAccountCodes.balanceAdjustments);
+  const found = await accounts.findByCode(userId, code);
+  if (found) return found;
+  const parent = await accounts.findByCode(userId, AccountCode.parse("Equity"));
+  const opened = Account.open({
+    userId,
+    code,
+    name: "Balance Adjustments",
+    type: AccountType.EQUITY,
+    subtype: "ADJUSTMENT",
+    parentId: parent?.id ?? null,
+    isSystem: true,
+  });
+  await accounts.saveMany([opened]);
+  return opened;
+}
+
+function buildBalanceAdjustment(input: {
+  userId: UserId;
+  account: Account;
+  equity: Account;
+  month: string;
+  batchId: string;
+  amount: Money;
+  today: CalendarDate;
+}): BalanceAdjustment {
+  // Dated the month's last day — or today, while that month is still running,
+  // so today's balance already includes it.
+  const last = lastDayOfMonth(input.month);
+  const txnDate = last.isAfter(input.today) ? input.today : last;
+  return BalanceAdjustment.record(
+    {
+      userId: input.userId,
+      txnDate,
+      description: `Balance adjustment — not a bank transaction (${input.month})`,
+      source: accountRef(input.equity),
+      destination: accountRef(input.account),
+      txnSource: "IMPORT",
+      importBatchId: input.batchId,
+      fingerprint: balanceAdjustmentFingerprint(input.batchId, input.month),
+      today: input.today,
+    },
+    { amount: input.amount, account: accountRef(input.account) },
+  );
+}

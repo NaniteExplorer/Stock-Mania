@@ -62,3 +62,6 @@ next-env.d.ts
 /_architecture/requirements/
 /_design/
 /_reference/
+
+# Real bank statements (personal data) — never commit
+_samples/

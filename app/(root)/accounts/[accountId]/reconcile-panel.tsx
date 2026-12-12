@@ -8,10 +8,12 @@ import { Panel } from "@/components/ui/page-shell";
 import { Input } from "@/components/ui/input";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import type { ActionState } from "@/ui/action-state";
-import { bookAdjustmentAction, reconcileAccountAction } from "../actions";
+import { reconcileAccountAction } from "../actions";
 
 /**
- * Reconciliation, and the one thing to do about a difference.
+ * Reconciliation against a typed closing balance. Reports only: the frozen
+ * "book the difference" button was removed in amendment 2026-12-12e in favour of
+ * the self-healing balance adjustment on the bank-check strip.
  *
  * This control existed as a server action for the whole of Phase 2 with nothing
  * on any screen calling it. The reason it needs a client component is the
@@ -25,7 +27,6 @@ import { bookAdjustmentAction, reconcileAccountAction } from "../actions";
  */
 export default function ReconcilePanel({
   accountId,
-  accountName,
   today,
 }: {
   accountId: string;
@@ -107,30 +108,10 @@ export default function ReconcilePanel({
           </p>
 
           {differs && (
-            <div className="mt-4 border-t border-(--border-subtle) pt-4">
-              <p className="mb-3 text-xs text-(--fg-secondary)">
-                If the statement is right and the missing movements are not worth importing, book
-                the difference as an adjustment against{" "}
-                <span className="text-(--fg-secondary)">Equity:Opening Balances</span>. The original
-                postings are left alone — the correction is a new transaction, so both stay visible.
-              </p>
-              <ActionForm
-                action={bookAdjustmentAction}
-                fields={{ accountId, asOf, statementClosing: closing }}
-                confirm={{
-                  title: "Book the difference?",
-                  body: `A transaction is posted so ${accountName} reads ${closing} on ${asOf}. It can be reversed later, but not un-posted.`,
-                  confirmLabel: "Book the adjustment",
-                }}
-                onResult={(state) => {
-                  if (state.ok) setReport(null);
-                }}
-              >
-                <SubmitButton icon={<Scale aria-hidden />} className="h-10 px-4 text-xs">
-                  Book the difference as an adjustment
-                </SubmitButton>
-              </ActionForm>
-            </div>
+            <p className="mt-3 border-t border-(--border-subtle) pt-3 text-xs text-(--fg-secondary)">
+              To fix a difference, use the bank check at the top of this page: it finds extra copies
+              and missing rows first, and only then offers a balance adjustment that updates itself.
+            </p>
           )}
         </div>
       )}

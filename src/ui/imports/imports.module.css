@@ -1,0 +1,157 @@
+/* Imports — CRED-style: square corners, flat rows, caps eyebrows, tabular figures, one accent. */
+
+.upload,
+.log {
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+.upload { border-color: var(--border); }
+
+.eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.title { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: .2px; color: var(--fg); }
+.sub { margin: 0 0 8px; font-size: 14px; color: var(--fg-secondary); }
+.empty { margin: 0; padding: 32px 0; font-size: 14px; color: var(--fg-secondary); }
+
+/* Compact text actions — never big buttons in a row. */
+.linkAction, :global(.ghost-btn).linkAction {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color .12s ease-in-out, background-color .12s ease-in-out;
+}
+.linkAction:hover { color: var(--fg); background: var(--bg-hover); }
+.linkAction:focus-visible,
+.cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Year switcher */
+.yearNav { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.yearNow { padding: 0 8px; font-weight: 800; color: var(--fg); }
+
+/* Coverage grid */
+.gridScroll { overflow-x: auto; }
+.grid { width: 100%; min-width: 560px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.grid th {
+  padding: 6px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.grid td { padding: 2px; text-align: center; border-top: 1px solid var(--border-subtle); }
+.grid .gridAccount {
+  text-align: left;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  padding-right: 12px;
+}
+.accountName { display: inline-flex; align-items: center; gap: 8px; }
+.cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  text-decoration: none;
+  font-size: 16px;
+  line-height: 1;
+}
+.cell:hover { background: var(--bg-hover); }
+.cellOn { color: var(--accent); }
+.cellOff { color: var(--fg-muted); }
+.cellFuture { color: var(--fg-disabled); }
+.cellSelected { outline: 1px solid var(--fg); }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--fg-secondary);
+}
+
+/* Month filter chip */
+.chipRow { display: flex; align-items: center; gap: 8px; margin: 0; }
+.chip {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+
+/* Log rows: flat, hairline dividers */
+.list { list-style: none; margin: 0; padding: 0; }
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.itemMain { min-width: 0; }
+.itemLine { margin: 0; font-size: 14px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.itemFile {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+.tagAccent { color: var(--accent); border-color: var(--accent-line); }
+.actions { display: flex; align-items: center; gap: 2px; }
+
+.pager { display: flex; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+
+@media (max-width: 640px) {
+  .upload, .log { padding: 16px; }
+  .item { grid-template-columns: minmax(0, 1fr) auto; }
+  .actions { grid-column: 1 / -1; flex-wrap: wrap; margin-left: -8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linkAction { transition: none; }
+}

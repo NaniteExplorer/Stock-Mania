@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, MoreHorizontal, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import { InstitutionMark } from "@/ui/provider-picker";
@@ -16,10 +16,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { accountMeta, formatEntryDate, letterFor } from "./accounts-view";
+import { AccountResetDialog, type AccountResetMode } from "./account-reset-dialog";
+import { AccountResetMenuItems } from "./account-reset-menu";
+import { FreshnessLine, type FreshnessLineView } from "./freshness-line";
 import {
   bulkCloseAccountsAction,
   closeCashAccountAction,
-  deleteEmptyCashAccountAction,
   reopenCashAccountAction,
 } from "./actions";
 
@@ -37,6 +39,10 @@ export interface AccountRow {
   /** ISO date of the latest entry, or null when nothing was ever posted. */
   lastPostedOn: string | null;
   balance: string;
+  /** Live import batches and the entries they wrote, for the clear/delete sheet. */
+  imports: number;
+  importedEntries: number;
+  freshness: FreshnessLineView;
 }
 
 export interface AccountGroupView {
@@ -174,6 +180,7 @@ export default function AccountsTable({ groups }: { groups: readonly AccountGrou
                     <span className={styles.meta}>
                       {lastEntry ? `Last entry ${lastEntry}` : "No entries yet"}
                     </span>
+                    <FreshnessLine accountId={row.id} freshness={row.freshness} />
                   </span>
                   <span className={styles.rowActions}>
                     <RowActions row={row} />
@@ -209,10 +216,10 @@ function RowActions({ row }: { row: AccountRow }) {
 
   const canClose = !row.isSystem && !row.isClosed;
   const canReopen = !row.isSystem && row.isClosed;
-  // Delete, on the row, only for an account with nothing posted to it: there is
-  // nothing to lose. Deleting an account *with* history stays on the detail page.
-  const canDelete = !row.isSystem && row.postingCount === 0;
-  if (!canClose && !canReopen && !canDelete) return null;
+  // Clear / Delete open the typed-name sheet; the server decides what is allowed.
+  const canReset = !row.isSystem;
+  const [resetMode, setResetMode] = React.useState<AccountResetMode | null>(null);
+  if (!canClose && !canReopen && !canReset) return null;
 
   return (
     <div className="flex justify-end">
@@ -236,21 +243,6 @@ function RowActions({ row }: { row: AccountRow }) {
             <button type="submit" data-action="reopen" tabIndex={-1} />
           </ActionForm>
         )}
-        {canDelete && (
-          <ActionForm
-            action={deleteEmptyCashAccountAction}
-            fields={{ accountId: row.id }}
-            dialogClassName={styles.confirm}
-              confirm={{
-              title: `Delete ${row.name}?`,
-              body: "Nothing has ever been posted to this account, so nothing is lost.",
-              confirmLabel: "Delete it",
-              tone: "danger",
-            }}
-          >
-            <button type="submit" data-action="delete" tabIndex={-1} />
-          </ActionForm>
-        )}
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -271,14 +263,17 @@ function RowActions({ row }: { row: AccountRow }) {
               Reopen account
             </DropdownMenuItem>
           )}
-          {canDelete && (
-            <DropdownMenuItem className={styles.rowMenuItem} variant="destructive" onSelect={() => press("delete")}>
-              <Trash2 aria-hidden />
-              Delete account
-            </DropdownMenuItem>
-          )}
+          {canReset && <AccountResetMenuItems onChoose={setResetMode} />}
         </DropdownMenuContent>
       </DropdownMenu>
+      {resetMode && (
+        <AccountResetDialog
+          mode={resetMode}
+          target={{ id: row.id, name: row.name, imports: row.imports, importedEntries: row.importedEntries }}
+          open
+          onOpenChange={(open) => !open && setResetMode(null)}
+        />
+      )}
     </div>
   );
 }

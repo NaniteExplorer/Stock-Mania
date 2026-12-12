@@ -1472,6 +1472,56 @@ export class ValuationAdjustment extends Transaction<ValuationAdjustmentDetails>
   }
 }
 
+/* ═══ BalanceAdjustment ═══════════════════════════════════════════════ */
+
+interface BalanceAdjustmentDetails {
+  /** Signed: positive when the account's balance should rise. */
+  readonly amount: Money;
+  /** The account being brought into line with the bank. */
+  readonly account: AccountRef;
+}
+
+/**
+ * A statement-month balance adjustment (statement-import-enterprise.md, 12e).
+ *
+ * Not a real bank movement: it brings an account into line with the balance the
+ * bank printed, against `Equity:Adjustments`, so no income or expense account is
+ * touched and spending reports never see it. The context names the equity
+ * account as `source` and the adjusted account as `destination`; the sign of
+ * `amount` says which way the balance moves.
+ */
+export class BalanceAdjustment extends Transaction<BalanceAdjustmentDetails> {
+  get kind(): "RECONCILIATION" {
+    return "RECONCILIATION";
+  }
+
+  constructor(id: TransactionId, context: TransactionContext, details: BalanceAdjustmentDetails) {
+    super(id, context, details);
+  }
+
+  static record(context: TransactionContext, details: BalanceAdjustmentDetails): BalanceAdjustment {
+    return new BalanceAdjustment(TransactionId.create(), context, details);
+  }
+
+  protected buildPostings(): readonly Posting[] {
+    const refs = this.refs()!;
+    const { amount, account } = this.details;
+    const equity = refs.source.id.equals(account.id) ? refs.destination : refs.source;
+    const magnitude = amount.abs();
+    const debitsAccount = amount.isPositive === !isLiabilityRole(account.role);
+    return debitsAccount
+      ? [Posting.debit(account.id, magnitude), Posting.credit(equity.id, magnitude)]
+      : [Posting.credit(account.id, magnitude), Posting.debit(equity.id, magnitude)];
+  }
+
+  protected validate(): void {
+    if (this.details.amount.isZero) {
+      throw new DomainError("LEDGER_ADJUSTMENT_ZERO", "A balance adjustment of zero records nothing.");
+    }
+    this.assertUsable(this.details.account, this.details.amount.currency);
+  }
+}
+
 /* ═══ Roles ═══════════════════════════════════════════════════════════ */
 
 function isLiabilityRole(role: LegalityRole): boolean {

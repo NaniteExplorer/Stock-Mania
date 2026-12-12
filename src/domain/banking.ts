@@ -1219,6 +1219,46 @@ export interface ImportBatchRecord {
   readonly diagnostics: ImportDiagnostics | null;
 }
 
+/** A filtered, keyset-paged slice of the import history. */
+export interface ImportBatchPageQuery {
+  /** Case-insensitive "file name contains". */
+  readonly q?: string;
+  readonly status?: ImportBatchStatus;
+  readonly accountId?: string;
+  /** `YYYY-MM`: only batches with at least one row dated in that month. */
+  readonly month?: string;
+  /** Opaque cursor from a previous page's `olderCursor`. */
+  readonly before?: string;
+  /** Opaque cursor from a previous page's `newerCursor`. */
+  readonly after?: string;
+  readonly limit?: Count;
+}
+
+export interface ImportBatchPage {
+  /** Newest first. */
+  readonly batches: readonly ImportBatchRecord[];
+  readonly olderCursor: string | null;
+  readonly newerCursor: string | null;
+}
+
+/** Per-batch figures the history needs, from one aggregate over the rows. */
+export interface ImportBatchStats {
+  readonly batchId: string;
+  /** Staged but not yet added: `PARSED`, or `CONFIRMED` with no transaction. */
+  readonly remaining: Count;
+  /** ISO dates of the earliest and latest row, or null for an empty batch. */
+  readonly firstDate: string | null;
+  readonly lastDate: string | null;
+}
+
+/** One coverage cell: rows imported into an account for one month of a year. */
+export interface ImportCoverageCell {
+  readonly accountId: string;
+  /** 1–12. */
+  readonly month: Ordinal;
+  readonly rows: Count;
+}
+
 /**
  * Persistence for staged imports.
  *
@@ -1288,6 +1328,21 @@ export interface ImportRepository {
       completedAt?: Date;
     },
   ): Promise<void>;
+
+  /**
+   * Filtered history, paged by keyset on (created, id) in the database — no
+   * ceiling, no in-memory filtering. Additive alongside `listBatches`.
+   */
+  pageBatches(userId: UserId, query: ImportBatchPageQuery): Promise<ImportBatchPage>;
+
+  /** Remaining count and row-date range for many batches in one query. */
+  batchStats(userId: UserId, batchIds: readonly string[]): Promise<readonly ImportBatchStats[]>;
+
+  /**
+   * Rows per account per month for one calendar year, from live (not undone)
+   * bank-statement batches. One aggregate query; months with no rows are absent.
+   */
+  coverage(userId: UserId, year: Ordinal): Promise<readonly ImportCoverageCell[]>;
 
   /** Hides an import batch and its staged rows after it has been undone. */
   softDeleteBatch(userId: UserId, batchId: string, at: Date): Promise<void>;

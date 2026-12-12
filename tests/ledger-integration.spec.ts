@@ -72,7 +72,7 @@ async function main() {
    * chart entry is a decision, and one appearing without anybody choosing it is
    * the thing this catches.
    */
-  check("first seed creates the chart", first.ok && first.value.created, 70);
+  check("first seed creates the chart", first.ok && first.value.created, 71); // +Equity:Adjustments (12e)
   const second = await seed.execute({ userId });
   check("second seed creates nothing", second.ok && second.value.created, 0);
 

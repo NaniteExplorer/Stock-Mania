@@ -9,6 +9,7 @@ import type { IdentifierType, PricedAssetClass, QuoteType } from "@/domain/prici
 import { db } from "@/infra/db/client";
 import {
   DrizzleAccountRepository,
+  DrizzleAccountMovementQuery,
   DrizzleBalanceQuery,
   DrizzleBudgetRepository,
   DrizzleCardTermsRepository,
@@ -49,10 +50,19 @@ import { LoadCpiSeries, RecordCpiPoint, RemoveCpiPoint } from "@/app/cpi-series.
 import { LoadRebalancingBand, LoadTargetAllocation, RecordRebalancingBand, RecordTargetAllocation, RemoveRebalancingBand, RemoveTargetAllocation } from "@/app/target-allocation.usecases";
 import { LoadCardMinimumDues, RecordCardMinimumDue, RemoveCardMinimumDue } from "@/app/card-minimum-due.usecases";
 import { DrizzleCardMinimumDueReader, DrizzleCardMinimumDueWriter } from "@/infra/card-minimum-due-store";
+import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
+import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleRebalancingBandReader, DrizzleRebalancingBandWriter, DrizzleTargetAllocationReader, DrizzleTargetAllocationWriter } from "@/infra/target-allocation-store";
 import { DrizzleCpiSeriesReader, DrizzleCpiSeriesWriter } from "@/infra/cpi-series-store";
 import {
   AccountCoverageGaps,
+  CheckAccountHealth,
+  RecomputeBalanceAdjustments,
+  RemoveExtraCopy,
+  AddRowFromStatement,
+  SetBalanceAdjustment,
+  RemoveBalanceAdjustment,
+  UndoMismatchFix,
   AccrueCardCharges,
   ConfirmUnmatchedRows,
   ListCards,
@@ -63,6 +73,7 @@ import {
   ListCashPositions,
   OpenCashAccount,
   PlanBudgets,
+  PostAllRows,
   PostImportBatch,
   ReconcileAccount,
   RecordAccountTransfer,
@@ -339,6 +350,10 @@ export const services = cache(() => {
     reverseTransaction,
   );
   const transfer = new RecordAccountTransfer(accounts, record);
+  const movements = new DrizzleAccountMovementQuery(db);
+  const recomputeAdjustments = new RecomputeBalanceAdjustments(accounts, imports, movements, journal, clock);
+  const accountResetStore = new DrizzleAccountResetStore(db, clock);
+  const clearAccountImports = new ClearAccountImports(accounts, accountResetStore, new UndoImport(imports, journal, clock), recomputeAdjustments);
   const zerodhaCatalog = zerodhaAuthorization
     ? new ZerodhaInstrumentCsvMapping(http, () => clock.now(), {
         authorization: zerodhaAuthorization,
@@ -484,12 +499,36 @@ export const services = cache(() => {
       smartReview: new SmartReviewImport(imports, accounts, rules, selfPayees),
       reviewRow: new ReviewImportRow(imports, accounts),
       postBatch: new PostImportBatch(imports, accounts, record, clock, balances),
+      /** "Add all N rows" on the import review screen (2026-12-12g). */
+      postAll: new PostAllRows(
+        imports,
+        accounts,
+        new SeedChartOfAccounts(accounts),
+        new SmartReviewImport(imports, accounts, rules, selfPayees),
+        new PostImportBatch(imports, accounts, record, clock, balances),
+      ),
       undoImport: new UndoImport(imports, journal, clock),
       reconcile: new ReconcileAccount(accounts, balances, imports),
       /** The account page's coverage gap notice and first-statement line (DESIGN.md §9a). */
       coverageGaps: new AccountCoverageGaps(accounts, imports, journal, balances),
+      /** The account page health strip: first month off the bank's printed balance (2026-12-12d). */
+      accountHealth: new CheckAccountHealth(accounts, imports, movements),
+      /** Mismatch resolution (2026-12-12e): one-click fixes and the self-healing adjustment. */
+      recomputeAdjustments,
+      removeExtraCopy: new RemoveExtraCopy(accounts, imports, movements, journal, recomputeAdjustments, clock),
+      addRowFromStatement: new AddRowFromStatement(accounts, imports, movements, journal, recomputeAdjustments, clock),
+      setBalanceAdjustment: new SetBalanceAdjustment(accounts, imports, movements, journal, recomputeAdjustments, clock),
+      removeBalanceAdjustment: new RemoveBalanceAdjustment(movements, journal, clock),
+      undoMismatchFix: new UndoMismatchFix(journal, recomputeAdjustments, clock),
       planBudgets: new PlanBudgets(budgets, balances),
       seedRules: new SeedCategoryRules(accounts, rules),
+    },
+    /** Clear imported data / delete account / import freshness (account-reset-and-import-freshness). */
+    accountReset: {
+      preview: new PreviewAccountReset(accounts, accountResetStore),
+      clearImports: clearAccountImports,
+      deleteAccount: new DeleteAccount(accounts, accountResetStore, clearAccountImports, () => clock.now()),
+      summaries: (userId: UserId) => accountResetStore.summaries(userId),
     },
     cards: {
       open: new OpenCreditCard(openAccount, cardTerms),

@@ -7,7 +7,7 @@ import { Currency, Money } from "@/core/money";
 import { SystemClock } from "@/core/kernel";
 import { SortKey } from "@/core/units";
 import { CalendarDate, DateRange } from "@/core/time";
-import { AccountCode, AccountId, SystemAccountCodes } from "@/domain/accounts";
+import { AccountId } from "@/domain/accounts";
 import { TombstoneRefusedError, TransactionId } from "@/domain/transactions";
 import { RemoveTransactions } from "@/app/ledger.usecases";
 import { describeRemovalRefusal } from "../transactions/bulk-scope";
@@ -124,8 +124,8 @@ const reconcileSchema = z.object({
  *
  * Returns the difference rather than changing anything — see
  * `domain/banking.ts`'s note on why reconciliation reports instead of stamping
- * postings. {@link bookAdjustmentAction} is the separate, explicit step that
- * turns a difference the user accepts into a transaction.
+ * postings. A difference is resolved on the account's bank-check strip
+ * (amendment 2026-12-12e), not here.
  */
 export async function reconcileAccountAction(
   _previous: ActionState | null,
@@ -155,82 +155,140 @@ export async function reconcileAccountAction(
   };
 }
 
-const adjustmentSchema = z.object({
+/* ═══ Mismatch resolution (statement-import-enterprise.md, 2026-12-12e) ═══
+ *
+ * The frozen "book the difference" action that lived here was removed: a fixed
+ * adjustment double-corrects the account once the missing rows are imported.
+ * Its replacement is the self-healing balance adjustment below. Adjustments it
+ * already booked stay in the ledger as ordinary, visible transactions.
+ *
+ * Every fix is confirmed on the server, not only in the dialog: the submit
+ * button carries `decision=CONFIRM` and an action without it changes nothing.
+ * Each use case re-checks the account's health itself, so a stale or forged
+ * form cannot remove a row that is not an extra copy.
+ */
+
+export interface MismatchFixState extends ActionState {
+  /** The fix's undo handle. */
+  requestId?: string;
+}
+
+const confirmed = z.literal("CONFIRM", { message: "Confirm the change first." });
+
+const removeCopySchema = z.object({
   accountId: z.string().uuid(),
-  asOf: z.string().trim().min(1, "Pick the date this balance is true on."),
-  statementClosing: AMOUNT,
-  narration: z.string().trim().max(160).optional().or(z.literal("")),
+  transactionId: z.string().min(1).max(64),
+  decision: confirmed,
 });
 
-/**
- * Books the reconciliation difference as a real transaction.
- *
- * The other side is `Equity:Opening Balances`, which is what that account is
- * for: money that exists but whose history this ledger never saw. This is also
- * the only honest way to *correct* an opening balance — the original opening
- * transaction is not edited, because a transaction that has been posted is
- * append-only (A03), so the correction is a second posting and both stay
- * visible.
- *
- * The amount is recomputed here from the account's balance rather than taken
- * from the form. A difference the client calculated could be stale by the time
- * it arrives — an import posted in another tab is enough — and booking a stale
- * difference would leave the account wrong in a new way.
- */
-export async function bookAdjustmentAction(
-  _previous: ActionState | null,
+export async function removeExtraCopyAction(
+  _previous: MismatchFixState | null,
   formData: FormData,
-): Promise<ActionState> {
-  const parsed = adjustmentSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    return fail("Enter a date and the balance the statement shows.", flatten(parsed.error));
-  }
-
+): Promise<MismatchFixState> {
+  const parsed = removeCopySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Nothing was removed — the change was not confirmed.");
   const userId = await currentUserId();
-  const { accounts, balances } = services().repositories;
-  const accountId = AccountId.from(parsed.data.accountId);
-
-  const account = await accounts.findById(userId, accountId);
-  if (!account) return fail("That account no longer exists.");
-  if (account.isClosed) return fail(`${account.displayName} is closed. Reopen it first.`);
-
-  const equity = await accounts.findByCode(
+  const result = await services().banking.removeExtraCopy.execute({
     userId,
-    AccountCode.parse(SystemAccountCodes.openingBalances),
-  );
-  if (!equity) return fail("The chart of accounts has not been seeded yet.");
-
-  const asOf = CalendarDate.parse(parsed.data.asOf);
-  const target = Money.fromRupees(parsed.data.statementClosing);
-  const ledger = await balances.balanceOf(userId, accountId, asOf);
-  const difference = target.minus(ledger);
-
-  if (difference.isZero) {
-    return fail("There is nothing to adjust — the ledger already agrees with that balance.");
-  }
-
-  // Positive difference: the account holds more than the ledger knows, so money
-  // flows in from equity. Negative: the reverse. `record` wants a positive
-  // amount and takes the direction from which account is which.
-  const moneyIn = difference.isPositive;
-  const result = await services().ledger.record.execute({
-    userId,
-    fromAccountId: moneyIn ? equity.id : account.id,
-    toAccountId: moneyIn ? account.id : equity.id,
-    amount: difference.abs(),
-    postedOn: asOf,
-    narration:
-      parsed.data.narration ||
-      `Balance adjustment — ${account.displayName} as at ${asOf.toISO()}`,
+    accountId: AccountId.from(parsed.data.accountId),
+    transactionId: parsed.data.transactionId,
   });
-
   if (!result.ok) return fail(result.error.message);
-
   revalidateAccountSurfaces(parsed.data.accountId);
-  return ok(
-    `Adjusted by ${difference.abs().toDecimalString()} — ${account.displayName} now reads ` +
-      `${target.toDecimalString()} as at ${asOf.toISO()}.`,
-  );
+  return { ok: true, message: "Extra copy removed.", requestId: result.value.requestId };
+}
+
+const addRowSchema = z.object({
+  accountId: z.string().uuid(),
+  rowId: z.string().uuid(),
+  decision: confirmed,
+});
+
+export async function addRowFromStatementAction(
+  _previous: MismatchFixState | null,
+  formData: FormData,
+): Promise<MismatchFixState> {
+  const parsed = addRowSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Nothing was added — the change was not confirmed.");
+  const userId = await currentUserId();
+  const result = await services().banking.addRowFromStatement.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    rowId: parsed.data.rowId,
+  });
+  if (!result.ok) return fail(result.error.message);
+  revalidateAccountSurfaces(parsed.data.accountId);
+  return { ok: true, message: "Added from your statement.", requestId: result.value.requestId };
+}
+
+const setAdjustmentSchema = z.object({
+  accountId: z.string().uuid(),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  decision: confirmed,
+});
+
+/** The amount is computed on the server from the ledger; the form only names the month. */
+export async function setBalanceAdjustmentAction(
+  _previous: MismatchFixState | null,
+  formData: FormData,
+): Promise<MismatchFixState> {
+  const parsed = setAdjustmentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("No adjustment was added — the change was not confirmed.");
+  const userId = await currentUserId();
+  const result = await services().banking.setBalanceAdjustment.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    month: parsed.data.month,
+  });
+  if (!result.ok) return fail(result.error.message);
+  revalidateAccountSurfaces(parsed.data.accountId);
+  return {
+    ok: true,
+    message: `Balance adjustment of ${result.value.amount.abs().toDecimalString()} added. It updates itself as you fix rows.`,
+    requestId: result.value.requestId,
+  };
+}
+
+const removeAdjustmentSchema = z.object({
+  accountId: z.string().uuid(),
+  transactionId: z.string().min(1).max(64),
+  decision: confirmed,
+});
+
+export async function removeBalanceAdjustmentAction(
+  _previous: MismatchFixState | null,
+  formData: FormData,
+): Promise<MismatchFixState> {
+  const parsed = removeAdjustmentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Nothing was removed — the change was not confirmed.");
+  const userId = await currentUserId();
+  const result = await services().banking.removeBalanceAdjustment.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    transactionId: parsed.data.transactionId,
+  });
+  if (!result.ok) return fail(result.error.message);
+  revalidateAccountSurfaces(parsed.data.accountId);
+  return { ok: true, message: "Balance adjustment removed.", requestId: result.value.requestId };
+}
+
+const undoFixSchema = z.object({ accountId: z.string().uuid(), requestId: z.string().uuid() });
+
+export async function undoMismatchFixAction(
+  _previous: MismatchFixState | null,
+  formData: FormData,
+): Promise<MismatchFixState> {
+  const parsed = undoFixSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("There is nothing to undo.");
+  const userId = await currentUserId();
+  const result = await services().banking.undoMismatchFix.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    requestId: parsed.data.requestId,
+  });
+  if (!result.ok) return fail(result.error.message);
+  revalidateAccountSurfaces(parsed.data.accountId);
+  return { ok: true, message: "Undone — the account is back as it was." };
 }
 
 const editAccountSchema = z.object({
@@ -564,4 +622,62 @@ export async function bulkDeleteTransactionsAction(
 
   revalidateAccountSurfaces(parsed.data.accountId);
   return ok(`${result.value.removed} transaction(s) deleted.`);
+}
+
+/* ═══ Clear imported data / delete account (account-reset-and-import-freshness) ═══ */
+
+const resetSchema = z.object({
+  accountId: z.string().uuid(),
+  confirmName: z.string().max(200).default(""),
+  from: z.string().optional(),
+});
+
+/**
+ * Undoes every live import of the account. The typed name is checked by the use
+ * case on the server — the sheet's disabled button is a convenience, not the gate.
+ */
+export async function clearAccountImportsAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = resetSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Unknown account.");
+
+  const userId = await currentUserId();
+  const result = await services().accountReset.clearImports.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    confirmName: parsed.data.confirmName,
+  });
+  if (!result.ok) return fail(result.error.message);
+
+  revalidateAccountSurfaces(parsed.data.accountId);
+  const { imports, entries } = result.value;
+  return ok(
+    imports === 0
+      ? "Nothing to clear — this account has no imports."
+      : `${imports} import${imports === 1 ? "" : "s"} cleared, ${entries.toLocaleString("en-IN")} entr${entries === 1 ? "y" : "ies"} removed. You can import the statements again.`,
+  );
+}
+
+/** Permanently deletes the account, clearing its imports in the same step. */
+export async function deleteAccountAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = resetSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Unknown account.");
+
+  const userId = await currentUserId();
+  const result = await services().accountReset.deleteAccount.execute({
+    userId,
+    accountId: AccountId.from(parsed.data.accountId),
+    confirmName: parsed.data.confirmName,
+  });
+  if (!result.ok) return fail(result.error.message);
+
+  revalidateAccountSurfaces();
+  // From the account's own page there is nothing left to show.
+  if (parsed.data.from === "detail") redirect("/accounts");
+  return ok(`${result.value.name} deleted.`);
 }

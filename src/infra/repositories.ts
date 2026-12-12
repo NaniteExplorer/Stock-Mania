@@ -49,7 +49,8 @@ import {
   verifiedIsin,
 } from "@/domain/instrument-catalog";
 import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
-import { BudgetRepository, CategoryRuleRepository, ImportBatchRecord, ImportBatchStatus, ImportDiagnostics, ImportRepository, ImportRowStatus, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
+import type { AccountMovementSource, LedgerMovement } from "@/domain/balance-health";
+import { BudgetRepository, CategoryRuleRepository, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
 import { auditEvents, goldLeases, institutions, users as usersTable, ledgerEvents, netWorthSnapshots, projectionCache, taxSettings, priceBars, budgets, categoryRules, corporateActions, counterparties, creditCardTerms, depositContributions, depositTerms, fxRates, importBatches, importRows, instrumentCatalog, instrumentCatalogFetches, instrumentCatalogLinks, instrumentCatalogListings, instrumentProviderMappings, instruments, ledgerAccounts, loanPrepayments, loanTerms, lotMatches, lots, npsHoldings, postings, priceDivergences, priceQuotes, schemeRates, trades, transactions } from "@/infra/db/schema";
 import { Database } from "@/infra/db/client";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, min, ne, or, sql } from "drizzle-orm";
@@ -2344,6 +2345,24 @@ export class DrizzleFxRateRepository implements FxRateRepository {
  * proposal can be recomputed from the raw row without asking the user to upload
  * the file again, and the raw row is the evidence when the two disagree.
  */
+/** Opaque keyset cursor for the import history: `<createdAtMs>.<id>`, base64url. */
+const ImportCursor = {
+  encode(at: Date, id: string): string {
+    return Buffer.from(`${at.getTime()}.${id}`, "utf8").toString("base64url");
+  },
+  decode(cursor: string): { at: Date; id: string } | null {
+    try {
+      const text = Buffer.from(cursor, "base64url").toString("utf8");
+      const dot = text.indexOf(".");
+      const ms = Number(text.slice(0, dot));
+      if (dot < 1 || !Number.isSafeInteger(ms)) return null;
+      return { at: new Date(ms), id: text.slice(dot + 1) };
+    } catch {
+      return null;
+    }
+  },
+};
+
 export class DrizzleImportRepository implements ImportRepository {
   constructor(private readonly db: Database) {}
 
@@ -2631,6 +2650,132 @@ export class DrizzleImportRepository implements ImportRepository {
         .where(and(eq(importBatches.userId, userId.value), inArray(importBatches.id, ids)));
       return Count(ids.length);
     });
+  }
+
+  async pageBatches(userId: UserId, query: ImportBatchPageQuery): Promise<ImportBatchPage> {
+    const limit = Math.min(Math.max(Number(query.limit ?? 25), 1), 200);
+    const filters = [eq(importBatches.userId, userId.value), isNull(importBatches.deletedAt)];
+    const needle = query.q?.trim().toLowerCase();
+    if (needle) {
+      const escaped = needle.replace(/[!%_]/g, (c) => `!${c}`);
+      filters.push(sql`lower(${importBatches.fileName}) LIKE ${`%${escaped}%`} ESCAPE '!'`);
+    }
+    if (query.status) filters.push(eq(importBatches.status, query.status));
+    if (query.accountId) filters.push(eq(importBatches.accountId, query.accountId));
+    if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
+      filters.push(sql`EXISTS (
+        SELECT 1 FROM ${importRows}
+        WHERE ${importRows.batchId} = ${importBatches.id}
+          AND ${importRows.userId} = ${userId.value}
+          AND ${importRows.deletedAt} IS NULL
+          AND substr(json_extract(${importRows.parsedJson}, '$.date'), 1, 7) = ${query.month}
+      )`);
+    }
+
+    const after = query.after ? ImportCursor.decode(query.after) : null;
+    const before = !after && query.before ? ImportCursor.decode(query.before) : null;
+    if (after) {
+      filters.push(
+        or(
+          gt(importBatches.createdAt, after.at),
+          and(eq(importBatches.createdAt, after.at), gt(importBatches.id, after.id)),
+        )!,
+      );
+    } else if (before) {
+      filters.push(
+        or(
+          lt(importBatches.createdAt, before.at),
+          and(eq(importBatches.createdAt, before.at), lt(importBatches.id, before.id)),
+        )!,
+      );
+    }
+
+    const rows = await this.db
+      .select()
+      .from(importBatches)
+      .where(and(...filters))
+      .orderBy(
+        ...(after
+          ? [asc(importBatches.createdAt), asc(importBatches.id)]
+          : [desc(importBatches.createdAt), desc(importBatches.id)]),
+      )
+      .limit(limit + 1);
+
+    const more = rows.length > limit;
+    const slice = rows.slice(0, limit);
+    if (after) slice.reverse();
+    const first = slice[0];
+    const last = slice[slice.length - 1];
+    const hasOlder = after ? slice.length > 0 : more;
+    const hasNewer = after ? more : before !== null && slice.length > 0;
+    return {
+      batches: slice.map(ImportMapper.toBatch),
+      olderCursor: hasOlder && last ? ImportCursor.encode(last.createdAt, last.id) : null,
+      newerCursor: hasNewer && first ? ImportCursor.encode(first.createdAt, first.id) : null,
+    };
+  }
+
+  async batchStats(
+    userId: UserId,
+    batchIds: readonly string[],
+  ): Promise<readonly ImportBatchStats[]> {
+    if (batchIds.length === 0) return [];
+    const dateExpr = sql<string | null>`json_extract(${importRows.parsedJson}, '$.date')`;
+    const rows = await this.db
+      .select({
+        batchId: importRows.batchId,
+        remaining: sql<number>`SUM(CASE WHEN ${importRows.status} = 'PARSED'
+          OR (${importRows.status} = 'CONFIRMED' AND ${importRows.matchedTransactionId} IS NULL)
+          THEN 1 ELSE 0 END)`,
+        firstDate: sql<string | null>`MIN(${dateExpr})`,
+        lastDate: sql<string | null>`MAX(${dateExpr})`,
+      })
+      .from(importRows)
+      .where(
+        and(
+          eq(importRows.userId, userId.value),
+          isNull(importRows.deletedAt),
+          inArray(importRows.batchId, [...batchIds]),
+        ),
+      )
+      .groupBy(importRows.batchId);
+    return rows.map((row) => ({
+      batchId: row.batchId,
+      remaining: Count(Number(row.remaining ?? 0)),
+      firstDate: row.firstDate ?? null,
+      lastDate: row.lastDate ?? null,
+    }));
+  }
+
+  async coverage(userId: UserId, year: Ordinal): Promise<readonly ImportCoverageCell[]> {
+    const monthExpr = sql<string>`substr(json_extract(${importRows.parsedJson}, '$.date'), 1, 7)`;
+    const rows = await this.db
+      .select({
+        accountId: importBatches.accountId,
+        month: monthExpr,
+        rows: count(importRows.id),
+      })
+      .from(importRows)
+      .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
+      .where(
+        and(
+          eq(importRows.userId, userId.value),
+          isNull(importRows.deletedAt),
+          isNull(importBatches.deletedAt),
+          eq(importBatches.kind, "BANK_STATEMENT"),
+          ne(importBatches.status, "UNDONE"),
+          isNotNull(importBatches.accountId),
+          sql`substr(json_extract(${importRows.parsedJson}, '$.date'), 1, 4) = ${String(year).padStart(4, "0")}`,
+        ),
+      )
+      .groupBy(importBatches.accountId, monthExpr);
+    return rows
+      .filter((row): row is typeof row & { accountId: string } => row.accountId !== null)
+      .map((row) => ({
+        accountId: row.accountId,
+        month: Ordinal(Number(row.month.slice(5, 7))),
+        rows: Count(Number(row.rows)),
+      }));
   }
 
   async softDeleteBatch(userId: UserId, batchId: string, at: Date): Promise<void> {
@@ -5015,5 +5160,49 @@ export class DrizzleInvestmentActivityQuery implements InvestmentActivityQuery {
     return events.sort(
       (a, b) => a.on.compareTo(b.on) || a.transactionId.localeCompare(b.transactionId),
     );
+  }
+}
+
+/* ═══ Account health: ledger movements ════════════════════════════════ */
+
+/**
+ * Every live movement on one account with its signed effect (money in is
+ * positive for an asset account, by the same sign rule as `balanceOf`). Read-only;
+ * feeds the account health check (statement-import-enterprise.md, 2026-12-12d).
+ */
+export class DrizzleAccountMovementQuery implements AccountMovementSource {
+  constructor(private readonly db: Database) {}
+
+  async movementsOf(userId: UserId, accountId: AccountId): Promise<readonly LedgerMovement[]> {
+    const rows = await this.db
+      .select({
+        transactionId: transactions.id,
+        date: transactions.txnDate,
+        description: transactions.description,
+        importBatchId: transactions.importBatchId,
+        fingerprint: transactions.fingerprint,
+        currency: postings.currency,
+        signed: SIGNED_AMOUNT,
+      })
+      .from(postings)
+      .innerJoin(ledgerAccounts, eq(postings.accountId, ledgerAccounts.id))
+      .innerJoin(transactions, eq(postings.transactionId, transactions.id))
+      .where(
+        and(
+          eq(transactions.userId, userId.value), isNull(transactions.deletedAt),
+          isNull(postings.deletedAt),
+          eq(postings.accountId, accountId.value),
+        ),
+      )
+      .orderBy(asc(transactions.txnDate), asc(transactions.id));
+
+    return rows.map((row) => ({
+      transactionId: row.transactionId,
+      date: CalendarDate.parse(row.date),
+      signedAmount: Money.fromMinor(row.signed, Currency.of(row.currency)),
+      importBatchId: row.importBatchId,
+      description: row.description,
+      fingerprint: row.fingerprint,
+    }));
   }
 }

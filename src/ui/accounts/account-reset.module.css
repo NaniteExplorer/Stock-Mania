@@ -1,0 +1,30 @@
+/* Typed-name confirmation for clear / delete. Flat danger, square, no raise. */
+.form { display: grid; gap: 16px; }
+.eyebrow {
+  font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
+  color: var(--pop-t5);
+}
+.body p { color: var(--pop-t7); font-size: 13px; line-height: 1.6; }
+.counts { color: var(--pop-t9); font-weight: 600; font-variant-numeric: tabular-nums; }
+.label { font-size: 12px; color: var(--pop-t7); }
+.name { color: var(--pop-t9); font-weight: 600; }
+.input {
+  height: 40px; padding: 0 12px; border-radius: 0;
+  background: var(--pop-surface-2, #161616); border: 1px solid var(--pop-line, #3d3d3d);
+  color: var(--pop-t9); font-size: 14px;
+}
+.input:focus-visible { outline: 2px solid var(--loss); outline-offset: 2px; }
+.error { color: var(--loss); font-size: 13px; }
+.danger.danger {
+  padding: 0 16px; background: none; border: 1px solid color-mix(in srgb, var(--loss) 40%, transparent);
+  color: var(--loss); box-shadow: none; cursor: pointer;
+}
+.danger.danger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--loss) 70%, transparent); }
+.danger.danger:disabled { opacity: 0.5; cursor: not-allowed; }
+.danger.danger:focus-visible { outline: 2px solid var(--loss); outline-offset: 2px; }
+
+/* Freshness line, rows and header. */
+.fresh { display: block; font-size: 12px; color: var(--pop-t5); }
+.stale { color: var(--pop-t5); opacity: 0.8; }
+.importNext { margin-left: 8px; color: var(--pop-t7); text-decoration: underline; text-underline-offset: 3px; }
+.importNext:hover { color: var(--pop-t9); }

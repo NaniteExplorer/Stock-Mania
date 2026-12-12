@@ -629,6 +629,8 @@ export class Account extends AggregateRoot<AccountId> {
 export const SystemAccountCodes = {
   /** The counterweight for a starting balance — see `RecordOpeningBalance`. */
   openingBalances: "Equity:Opening Balances",
+  /** The counterweight for a statement-month balance adjustment (12e) — never income or expense. */
+  balanceAdjustments: "Equity:Adjustments",
   /** Brokerage, STT, GST and the rest. Kept out of the cost basis of a holding. */
   investingCharges: "Expenses:Investing:Charges",
   /** Where an import puts a row no keyword rule matched. */
@@ -736,6 +738,13 @@ export const DEFAULT_CHART: readonly SeedAccount[] = [
     code: SystemAccountCodes.openingBalances,
     name: "Opening Balances",
     type: "EQUITY",
+    isSystem: true,
+  },
+  {
+    code: SystemAccountCodes.balanceAdjustments,
+    name: "Balance Adjustments",
+    type: "EQUITY",
+    subtype: "ADJUSTMENT",
     isSystem: true,
   },
 

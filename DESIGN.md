@@ -1321,3 +1321,11 @@ Repairs the independent QA FAIL (`tmp/scoring-independent-review.md`,
 - Off-shell states (404, global-error, admin placeholder, ServiceUnavailable) use `src/ui/states/states.module.css` `.screen`; in-shell 404/error use `.block`. One plunk `.cta` per screen; secondary actions are underlined text links.
 - Loading: `WorkspaceSkeleton` / `Bone` from `src/ui/states/Skeleton.tsx` — square bones on `--pop-surface-1/2`, hairline, shimmer removed under `prefers-reduced-motion`.
 - Toasts: flat `--pop-menu` surface, `--pop-hairline` border, square, 2px left edge `--pop-gain` (success) / `--pop-loss` (error), 140ms fade/slide, no shadow; styled from the mount in `app/layout.tsx`.
+
+## Account transaction list and details sheet (2026-12-12, plan `transaction-list-redesign.md`)
+- Plain words for a non-expert: no "ledger", "narration", "other side" or account paths. Rows show who (parsed payee), how (UPI/NEFT/Card…), category name (e.g. "Uncategorised") and the amount.
+- Grouped by day, newest first; sticky caps eyebrow day header (11px, 2px tracking) with the signed day net for the rows on the page.
+- Row: 36px square initials tile, payee 14px, meta 12px muted joined by " · ", amount right-aligned tabular, always signed (+ / −); only credits use `--gain`, so colour is never the only cue. Flat rows, 1px dividers, square corners, `MANUAL` square tag on hand-entered rows.
+- No per-row buttons and no Reverse anywhere. The row opens a native `<dialog>` details sheet (right on desktop, bottom sheet under 768px, no slide under reduced motion) with labels "Category", "Paid by", "Bank", "Reference", "Note", "Bank description", "Added by".
+- Delete exists only for manual rows (sheet and bulk toolbar, existing confirm). Statement rows show the re-import hint instead.
+- Focus: 2px accent outline, 2px offset. Keyboard: ↑/↓ rows, Enter opens, `x` selects, Esc clears selection; focus returns to the row when the sheet closes.

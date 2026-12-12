@@ -1,0 +1,72 @@
+/* Account health strip — square corners, caps eyebrow, opacity text ramp, tabular figures. */
+
+.strip {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  background: var(--pop-surface-2, #161616);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 0;
+}
+.strip[data-state="off"] { border-left-color: var(--warning, #f5b301); }
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--fg-secondary);
+}
+
+.headline { margin: 0; font-size: 15px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.detail { margin: 6px 0 0; font-size: 13px; color: var(--fg-secondary); }
+.muted { color: var(--fg-muted); font-size: 12px; }
+.figure { font-variant-numeric: tabular-nums; color: var(--fg); }
+.num { text-align: right; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+.link { font-size: 12px; color: var(--fg-secondary); text-decoration: underline; padding: 8px 0; }
+.link:hover { color: var(--fg); }
+
+.resolution { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.fixes { list-style: none; margin: 0; padding: 0; }
+.fixRow,
+.adjustment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--fg-secondary);
+}
+.fixRow:last-child,
+.adjustment:last-child { border-bottom: 0; }
+
+.suspects { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.summary { cursor: pointer; font-size: 12px; color: var(--fg-secondary); padding: 8px 0; }
+
+.table { display: table; width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.head { display: table-header-group; }
+.body { display: table-row-group; }
+.row { display: table-row; }
+.th {
+  display: table-cell;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.td { display: table-cell; padding: 8px; border-bottom: 1px solid var(--border); color: var(--fg-secondary); vertical-align: top; }
+.td.num { text-align: right; }
+
+@media (max-width: 640px) {
+  .row > :nth-child(2) { display: none; }
+}

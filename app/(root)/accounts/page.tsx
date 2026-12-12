@@ -16,6 +16,7 @@ import { AccountsToolbar } from "./accounts-toolbar";
 import { AddAccountButton, AddAccountProvider, AddAccountStatus } from "./add-account-sheet";
 import { groupByKind } from "./accounts-view";
 import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
+import { describeFreshness } from "@/domain/account-reset";
 
 // Display serif (--font-pop-display) is loaded by app/(root)/layout.tsx.
 
@@ -52,13 +53,15 @@ export default async function Page({
   const today = CalendarDate.parse(new SystemClock().today());
   const monthRange = DateRange.monthOf(today);
 
-  const [result, flows, pendingRows, postingCounts, lastPosted] = await Promise.all([
+  const [result, flows, pendingRows, postingCounts, lastPosted, importSummaries] = await Promise.all([
     banking.listCashPositions.execute({ userId, asOf: today, includeClosed: true }),
     repositories.balances.monthlyFlows(userId, monthRange),
     repositories.imports.pendingRowCounts(userId),
     repositories.accounts.countPostingsByAccount(userId),
     repositories.accounts.lastPostingDatesByAccount(userId),
+    services().accountReset.summaries(userId),
   ]);
+  const todayIst = todayInIST();
 
   if (!result.ok) throw new Error(result.error.message);
 
@@ -129,6 +132,9 @@ export default async function Page({
         postingCount: Number(postingCounts.get(account.id.value) ?? 0),
         lastPostedOn: lastPosted.get(account.id.value)?.toISO() ?? null,
         balance: formatMoney(position.balance),
+        imports: Number(importSummaries.get(account.id.value)?.imports ?? 0),
+        importedEntries: Number(importSummaries.get(account.id.value)?.importedEntries ?? 0),
+        freshness: describeFreshness(importSummaries.get(account.id.value), todayIst),
         // Used for grouping and subtotals on the server; never sent to the client.
         subtype: account.subtype ?? null,
         balanceMoney: position.balance,

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { CalendarDate, DateRange } from "@/core/time";
 import { todayInIST } from "@/core/time/today";
-import type { AccountId } from "@/domain/accounts";
+import { AccountId } from "@/domain/accounts";
 import type { Transaction } from "@/domain/transactions";
 import { Field } from "@/components/ui/field";
 import { rupee, type Figure } from "@/core/format";
@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { InstitutionMark, ProviderPicker } from "@/ui/provider-picker";
-import { formatMoney } from "@/ui/format";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import type { SeriesPoint } from "@/ui/charts";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
@@ -35,12 +34,18 @@ import {
 } from "../actions";
 import BalanceChart from "./balance-chart";
 import ReconcilePanel from "./reconcile-panel";
-import LedgerTable from "./ledger-table";
+import TransactionList from "./transaction-list";
+import TransactionFilters from "./transaction-filters";
+import { groupByDay } from "./transaction-rows";
 import { Count } from "@/core/units";
 import { gapNotice, newAccountNotice } from "./gap-notice";
 import { GapNoticeView } from "./gap-notice-view";
+import { HealthStrip } from "./health-strip";
 import { accountMonthFlows } from "./month-flows";
 import { ACCOUNT_KINDS, closeRefusal, kindLabel } from "../kinds";
+import { describeFreshness } from "@/domain/account-reset";
+import { AccountResetMenu } from "../account-reset-menu";
+import { FreshnessLine } from "../freshness-line";
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -62,7 +67,7 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ accountId: string }>;
-  searchParams: Promise<{ asOf?: string; page?: string; q?: string }>;
+  searchParams: Promise<{ asOf?: string; page?: string; q?: string; month?: string }>;
 }) {
   await connection();
 
@@ -74,7 +79,9 @@ export default async function Page({
   const today = todayInIST();
 
   // A hand-edited `?asOf=` should not take the whole page down with a parse error.
-  let asOf = today;
+  // No `?asOf=`: follow the account's last recorded transaction, not today, so the
+  // tiles describe the data the user actually has (2026-12-12b).
+  let asOf = await lastActivityOn(userId, accountId, today);
   if (query.asOf) {
     try {
       asOf = CalendarDate.parse(query.asOf);
@@ -87,10 +94,22 @@ export default async function Page({
   const account = accounts.find((candidate) => candidate.id.value === accountId);
   if (!account) notFound();
 
+  // `?month=YYYY-MM` narrows the list; a malformed value is ignored, not fatal.
+  let month: string | undefined;
+  let monthRange: DateRange | undefined;
+  if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
+    try {
+      monthRange = DateRange.monthOf(CalendarDate.parse(`${query.month}-01`));
+      month = query.month;
+    } catch {
+      monthRange = undefined;
+    }
+  }
+
   const page = Math.max(0, Number.parseInt(query.page ?? "0", 10) || 0);
   const window = DateRange.of(asOf.plusDays(-365), asOf);
 
-  const [balance, balanceToday, postingCount, ledger, series, monthLedger, coverage] = await Promise.all([
+  const [balance, balanceToday, postingCount, ledger, series, monthLedger, coverage, health] = await Promise.all([
     repositories.balances.balanceOf(userId, account.id, asOf),
     // The close action checks today's balance, so the close control does too.
     repositories.balances.balanceOf(userId, account.id, today),
@@ -98,6 +117,7 @@ export default async function Page({
     repositories.journal.find(userId, {
       accountIds: [account.id],
       search: query.q || undefined,
+      range: monthRange,
       limit: Count(PAGE_SIZE),
       offset: Count(page * PAGE_SIZE),
     }),
@@ -105,9 +125,13 @@ export default async function Page({
     // This account's own postings in the month of `asOf` — not the ledger-wide flows.
     monthTransactions(userId, account.id, DateRange.monthOf(asOf)),
     banking.coverageGaps.execute({ userId, accountId: account.id }),
+    // Read-only: first month off the bank's printed balance (2026-12-12d).
+    // Fails soft: a broken check must not take the account page down with it.
+    banking.accountHealth.execute({ userId, accountId: account.id }).catch(() => null),
   ]);
 
   const byId = new Map(accounts.map((candidate) => [candidate.id.value, candidate]));
+  const importSummary = (await services().accountReset.summaries(userId)).get(account.id.value);
   const thisMonth = accountMonthFlows(monthLedger, account.id, account.currency);
   const closeBlocked = closeRefusal(account.displayName, balanceToday);
 
@@ -115,6 +139,10 @@ export default async function Page({
     x: point.date.toISO(),
     balance: point.balance.minor.toString(),
   }));
+
+  const filters = (
+    <TransactionFilters accountId={accountId} asOf={query.asOf} month={month} q={query.q} />
+  );
 
   const pageCount = Math.max(1, Math.ceil(ledger.totalCount / PAGE_SIZE));
   const canDelete = !account.isSystem && postingCount === 0;
@@ -128,7 +156,7 @@ export default async function Page({
         side={
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href="/imports">
+              <Link href={account.isClosed ? "/imports" : `/imports?account=${account.id.value}`}>
                 <Upload className="h-3.5 w-3.5" aria-hidden />
                 Import a statement
               </Link>
@@ -136,6 +164,16 @@ export default async function Page({
             <Button asChild variant="ghost" size="sm">
               <Link href="/accounts">All accounts</Link>
             </Button>
+            {!account.isSystem && (
+              <AccountResetMenu
+                target={{
+                  id: account.id.value,
+                  name: account.displayName,
+                  imports: Number(importSummary?.imports ?? 0),
+                  importedEntries: Number(importSummary?.importedEntries ?? 0),
+                }}
+              />
+            )}
           </div>
         }
       />
@@ -154,6 +192,7 @@ export default async function Page({
             {account.isClosed ? "Closed" : "Open"}
           </span>
         </p>
+        <FreshnessLine accountId={account.id.value} freshness={describeFreshness(importSummary, today)} />
       </div>
 
       {/* ── Coverage gaps: above the balance they qualify (DESIGN.md §9a) ── */}
@@ -165,12 +204,14 @@ export default async function Page({
         return notice ? <GapNoticeView key={gap.resumesOn.toISO()} notice={notice} /> : null;
       })}
 
+      <HealthStrip accountId={account.id.value} report={health} />
+
       {/* ── Balance, on a date the user chooses ─────────────────────────── */}
       <KpiStrip>
-        <Kpi label="Balance" value={rupee(balance)} detail={`As at ${asOf.toISO()}`} />
+        <Kpi label="Balance" value={rupee(balance)} detail={`As at ${dayLabel(asOf)}`} />
         <Kpi label="Postings" value={String(postingCount) as Figure} detail="Lines behind that figure" />
-        <Kpi label="Money in" value={rupee(thisMonth.moneyIn)} detail={`This account, ${asOf.toMonthKey()}`} />
-        <Kpi label="Money out" value={rupee(thisMonth.moneyOut)} detail={`This account, ${asOf.toMonthKey()}`} />
+        <Kpi label="Money in" value={rupee(thisMonth.moneyIn)} detail={`This account, ${monthLabel(asOf)}`} />
+        <Kpi label="Money out" value={rupee(thisMonth.moneyOut)} detail={`This account, ${monthLabel(asOf)}`} />
       </KpiStrip>
 
       {/* `Field` derives the input id from `name`, and the reconcile panel below
@@ -192,7 +233,7 @@ export default async function Page({
         </Button>
         {query.asOf && (
           <Link href={`/accounts/${accountId}`} className="text-xs text-(--fg-secondary) hover:underline">
-            Back to today
+            Back to latest
           </Link>
         )}
       </form>
@@ -302,52 +343,37 @@ export default async function Page({
       {/* ── This account's ledger ───────────────────────────────────────── */}
       <Panel
         title="Transactions"
-        actions={
-          <form method="get" className="flex items-center gap-2">
-            {query.asOf && <input type="hidden" name="asOf" value={query.asOf} />}
-            <Input
-              name="q"
-              type="search"
-              defaultValue={query.q ?? ""}
-              placeholder="Search narration or reference"
-              aria-label="Search this account's transactions"
-            />
-            <Button type="submit" variant="outline" size="sm">
-              Search
-            </Button>
-          </form>
-        }
       >
 
         {ledger.transactions.length === 0 ? (
-          <Banner title={query.q ? "Nothing matches that search" : "No transactions yet"}>
-            <p>
-              {query.q
-                ? "Try a shorter search, or clear it to see everything."
-                : "Import a statement to fill this account in."}
-            </p>
-          </Banner>
+          <>
+            {filters}
+            <Banner
+              title={
+                query.q
+                  ? "Nothing matches that search"
+                  : month
+                    ? `No transactions in ${monthTitle(month)}`
+                    : "No transactions yet"
+              }
+            >
+              <p>
+                {query.q || month ? (
+                  <Link href={pageHref(accountId, { asOf: query.asOf }, 0)} className="hover:underline">
+                    Show all transactions
+                  </Link>
+                ) : (
+                  "Import a statement to fill this account in."
+                )}
+              </p>
+            </Banner>
+          </>
         ) : (
           <>
-            <LedgerTable
+            <TransactionList
               accountId={account.id.value}
-              rows={ledger.transactions.map((txn) => {
-                const postings = txn.postings();
-                const mine = postings.find((posting) => posting.accountId.equals(account.id));
-                const other = postings.find((posting) => !posting.accountId.equals(account.id));
-                const otherAccount = other ? byId.get(other.accountId.value) : undefined;
-                return {
-                  id: txn.id.value,
-                  date: txn.txnDate.toISO(),
-                  narration: txn.description,
-                  otherSide: otherAccount?.code.toString() ?? "—",
-                  amount: mine ? formatMoney(mine.amount) : "—",
-                  // A debit to an asset is money arriving; to a liability it is
-                  // debt being paid off. Both read as "in" for this account.
-                  incoming: mine?.isDebit ?? false,
-                  isReversal: txn.isReversal,
-                };
-              })}
+              toolbar={filters}
+              days={groupByDay(ledger.transactions, account.id, account.currency, byId, today.toISO())}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border) pt-3">
@@ -358,12 +384,12 @@ export default async function Page({
               <div className="flex gap-2">
                 {page > 0 && (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={pageHref(accountId, query, page - 1)}>Previous</Link>
+                    <Link href={pageHref(accountId, { ...query, month }, page - 1)}>Previous</Link>
                   </Button>
                 )}
                 {page < pageCount - 1 && (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={pageHref(accountId, query, page + 1)}>Next</Link>
+                    <Link href={pageHref(accountId, { ...query, month }, page + 1)}>Next</Link>
                   </Button>
                 )}
               </div>
@@ -458,15 +484,22 @@ export default async function Page({
 
 function pageHref(
   accountId: string,
-  query: { asOf?: string; q?: string },
+  query: { asOf?: string; q?: string; month?: string },
   page: number,
 ): string {
   const params = new URLSearchParams();
   if (query.asOf) params.set("asOf", query.asOf);
   if (query.q) params.set("q", query.q);
+  if (query.month) params.set("month", query.month);
   if (page > 0) params.set("page", String(page));
   const suffix = params.toString();
   return suffix ? `/accounts/${accountId}?${suffix}` : `/accounts/${accountId}`;
+}
+
+function monthTitle(month: string): string {
+  return new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
 }
 
 /**
@@ -491,4 +524,34 @@ async function monthTransactions(
     all.push(...batch.transactions);
     if (batch.transactions.length < size || all.length >= batch.totalCount) return all;
   }
+}
+
+/** The latest transaction date on this account on or before `today`; `today` if none. */
+async function lastActivityOn(
+  userId: Awaited<ReturnType<typeof currentUserId>>,
+  accountId: string,
+  today: CalendarDate,
+): Promise<CalendarDate> {
+  const { repositories } = services();
+  try {
+    const latest = await repositories.journal.find(userId, {
+      accountIds: [AccountId.from(accountId)],
+      range: DateRange.of(CalendarDate.of(1900, 1, 1), today),
+      limit: Count(1),
+      offset: Count(0),
+    });
+    return latest.transactions[0]?.txnDate ?? today;
+  } catch {
+    return today;
+  }
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function monthLabel(date: CalendarDate): string {
+  const [year, month] = date.toMonthKey().split("-");
+  return `${MONTHS[Number(month) - 1]} ${year}`;
+}
+function dayLabel(date: CalendarDate): string {
+  const [year, month, day] = date.toISO().split("-");
+  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
 }

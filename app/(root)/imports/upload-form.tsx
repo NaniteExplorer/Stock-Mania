@@ -30,7 +30,14 @@ const MAX_BYTES = 3 * 1024 * 1024;
  * is going to be rejected by the body-size limit should be rejected *before*
  * it is uploaded over a slow connection, not after.
  */
-export default function UploadForm({ accounts }: { accounts: readonly AccountOption[] }) {
+export default function UploadForm({
+  accounts,
+  defaultAccountId,
+}: {
+  accounts: readonly AccountOption[];
+  /** `/imports?account=<id>` preselects the account ("Import next" from /accounts). */
+  defaultAccountId?: string;
+}) {
   const [state, action, pending] = React.useActionState<ImportActionState | null, FormData>(
     stageStatementAction,
     null,
@@ -38,7 +45,9 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
   const [chosen, setChosen] = React.useState<File | null>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const errors = state?.fieldErrors ?? {};
-  const [accountId, setAccountId] = React.useState("");
+  const [accountId, setAccountId] = React.useState(
+    () => accounts.find((account) => account.id === defaultAccountId)?.id ?? "",
+  );
   const target = accounts.find((account) => account.id === accountId);
 
   const tooBig = chosen !== null && chosen.size > MAX_BYTES;
@@ -76,7 +85,7 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
             {...props}
             name="accountId"
             required
-            defaultValue=""
+            defaultValue={accountId}
             placeholder="Choose an account"
             onChange={(event) => setAccountId(event.target.value)}
             options={accounts.map((account) => ({ value: account.id, label: account.label }))}
@@ -156,7 +165,7 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
             maxLength={200}
           />
           <p className="mt-1.5 text-xs text-(--fg-muted)">
-            The reason is stored with the import, so this batch stays explicable later.
+            The reason is kept with the import, so you can see later why it went in.
           </p>
         </div>
       )}
@@ -164,10 +173,9 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
       {wasDuplicate && (
         <div className="md:col-span-2">
           <Checkbox name="allowReimport" label={<span>
-            <span className="font-medium text-(--fg)">Import it anyway.</span> These exact bytes
-            were staged before. Tick this only if you meant to import the same statement a second
-            time — the row-level duplicate checks still run, so anything already in your ledger will
-            still be flagged.
+            <span className="font-medium text-(--fg)">Import it anyway.</span> You have imported
+            this exact file before. Tick this only if you meant to import it a second time — every
+            transaction is still checked, so anything you already have is skipped.
           </span>} />
         </div>
       )}
@@ -178,10 +186,10 @@ export default function UploadForm({ accounts }: { accounts: readonly AccountOpt
           loading={pending}
           disabled={pending || tooBig || accounts.length === 0}
         >
-          Stage for review
+          Import statement
         </Button>
         <p className="text-xs text-(--fg-muted)">
-          Nothing is added to the ledger until you confirm it on the next screen.
+          We check every transaction against the bank&apos;s balance before adding it.
         </p>
         {state && !state.ok && (
           <p className="text-sm text-(--loss)" role="status">

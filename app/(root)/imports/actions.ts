@@ -45,6 +45,19 @@ function revalidateBatch(batchId: string) {
   revalidatePath(`/imports/${batchId}`);
 }
 
+/**
+ * Re-sizes the account's balance adjustments after its ledger changed (12e), so
+ * an adjustment shrinks or disappears as soon as the real rows arrive. Never
+ * fails the import itself: the next fix or import re-runs it.
+ */
+async function healAdjustments(userId: UserId, batchId: string): Promise<void> {
+  const batch = await services().repositories.imports.findBatch(userId, batchId);
+  if (!batch?.accountId) return;
+  await services()
+    .banking.recomputeAdjustments.execute({ userId, accountId: batch.accountId })
+    .catch(() => undefined);
+}
+
 function revalidateLedger(batchId: string) {
   revalidateBatch(batchId);
   revalidatePath("/transactions");
@@ -303,10 +316,45 @@ export async function smartReviewAndPostAction(
   });
   if (!posted.ok) return fail(posted.error.message);
 
+  await healAdjustments(userId, parsed.data.batchId);
   revalidateLedger(parsed.data.batchId);
   return ok(
     `${posted.value.posted} posted. ${reviewed.value.needingChoice} row(s) still need a choice.`,
   );
+}
+
+const postAllSchema = z.object({ batchId: z.string().uuid(), decision: z.literal("CONFIRM") });
+
+/**
+ * "Add all N rows" (2026-12-12g): every unreviewed row goes in. Unclear rows
+ * land in Uncategorised, own-account transfers in Transfers in Transit, and
+ * "Looks familiar" rows stay held. Refused when the statement's running
+ * balance breaks.
+ */
+export async function postAllRowsAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = postAllSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Confirm adding every row first.");
+
+  const userId = await currentUserId();
+  const result = await services().banking.postAll.execute({
+    userId,
+    batchId: parsed.data.batchId,
+    decision: parsed.data.decision,
+  });
+  if (!result.ok) return fail(result.error.message);
+
+  await healAdjustments(userId, parsed.data.batchId);
+  revalidateLedger(parsed.data.batchId);
+  const { posted, parked, uncategorised, held } = result.value;
+  if (posted === 0) return ok("Nothing new to add — every row is already in.");
+  const parts = [`${posted} row${posted === 1 ? "" : "s"} added`];
+  if (uncategorised > 0) parts.push(`${uncategorised} to Uncategorised`);
+  if (parked > 0) parts.push(`${parked} to Transfers in transit`);
+  if (held > 0) parts.push(`${held} that look familiar still held`);
+  return ok(`${parts.join(", ")}.`);
 }
 
 const decisionSchema = z.object({
@@ -483,6 +531,7 @@ export async function postBatchAction(
   });
   if (!result.ok) return fail(result.error.message);
 
+  await healAdjustments(userId, parsed.data.batchId);
   revalidateLedger(parsed.data.batchId);
   const { posted, skipped } = result.value;
   return ok(
@@ -507,6 +556,7 @@ export async function undoBatchAction(
   });
   if (!result.ok) return fail(result.error.message);
 
+  await healAdjustments(userId, parsed.data.batchId);
   revalidateLedger(parsed.data.batchId);
   return ok("Import undone — every transaction it posted has been reversed.");
 }
