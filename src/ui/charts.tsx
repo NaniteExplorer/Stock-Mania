@@ -63,11 +63,17 @@ export const SCATTER_SAFE_SERIES = 3;
 export const CHART_GRID = "var(--grid, rgba(255, 255, 255, 0.06))";
 export const CHART_AXIS_TEXT = "rgba(255, 255, 255, 0.45)";
 export const CHART_SURFACE = "var(--bg-surface)";
+/** Axis tick text: 10px tracked caps, tabular figures (CRED). */
+export const CHART_AXIS_TICK = {
+  fill: CHART_AXIS_TEXT,
+  fontSize: 10,
+  letterSpacing: 1,
+  style: { textTransform: "uppercase", fontVariantNumeric: "tabular-nums" },
+} as const;
 /** Line weight for every series line; drawn with non-scaling strokes. */
 export const CHART_LINE_WIDTH = 1.5;
 export { styles as chartStyles };
 const GRID = CHART_GRID;
-const AXIS_TEXT = CHART_AXIS_TEXT;
 const SURFACE = CHART_SURFACE;
 /** Dashed hairline crosshair, matching the net worth readout (CRED pass 2026-12-12). */
 export const CURSOR = { stroke: "rgba(255, 255, 255, .35)", strokeWidth: 1, strokeDasharray: "3 3" };
@@ -76,6 +82,8 @@ export interface SeriesMeta {
   /** Key into each datum. */
   id: string;
   label: string;
+  /** Optional explicit mark colour so the legend matches a non-index mapping. */
+  color?: string;
 }
 
 /**
@@ -179,7 +187,7 @@ export function Chart({
                 <span
                   aria-hidden
                   className={styles.swatch}
-                  style={{ background: CHART_SERIES[index % CHART_SERIES.length] }}
+                  style={{ background: item.color ?? CHART_SERIES[index % CHART_SERIES.length] }}
                 />
                 {item.label}
               </li>
@@ -216,7 +224,7 @@ const axisProps = {
   /* No axis rule and no tick marks: the hairline grid is the only structure. */
   axisLine: false,
   tickLine: false,
-  tick: { fill: AXIS_TEXT, fontSize: 10 },
+  tick: CHART_AXIS_TICK,
 } as const;
 
 /**
@@ -310,7 +318,7 @@ export function LineSeries({
       {series.map((item, index) => (
         <Line
           key={item.id}
-          type="monotone"
+          type="linear"
           dataKey={item.id}
           name={item.label}
           stroke={CHART_SERIES[index % CHART_SERIES.length]}
@@ -393,8 +401,8 @@ export function DonutSeries({
         nameKey="label"
         innerRadius="58%"
         outerRadius="82%"
-        /* 2px of surface between adjacent segments, the same everywhere. */
-        paddingAngle={1}
+        /* Flat, square-edged slices (CRED): a 1px surface stroke separates them, no padding gaps. */
+        paddingAngle={0}
         stroke={SURFACE}
         strokeWidth={1}
         isAnimationActive={animate}

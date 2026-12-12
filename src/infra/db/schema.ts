@@ -399,6 +399,13 @@ export const ledgerAccounts = sqliteTable(
      * period-scoped projections precisely instead of dropping all of them.
      */
     minAffectedDate: calendarDate("min_affected_date"),
+    /**
+     * Bank-required monthly average balance in minor units, entered by the owner
+     * for bank accounts (migration 0031). Null means "not set". Not part of the
+     * `Account` entity: only the accounts analytics reads it
+     * (`src/infra/account-analytics.ts`), so `AccountMapper` never overwrites it.
+     */
+    minBalanceMinor: moneyMinor("min_balance_minor"),
     deletedAt: deletedAt(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

@@ -12,7 +12,7 @@
 .ok{font-size:var(--fs-sec);color:var(--accent)}
 /* The grid (DESIGN §6.1): one tab stop; the cursor row is shown while the grid has focus. */
 .grid:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.grid:focus-within tr[data-cursor]{background:var(--bg-hover);box-shadow:inset 2px 0 0 var(--accent)}
+.grid:focus-within tr[data-cursor]{background:var(--bg-hover);box-shadow:inset 3px 0 0 var(--pop-accent, var(--accent))}
 .dayRow th{color:var(--fg-secondary);font-weight:600;background:var(--bg-subtle)}
 .help{margin:0 0 12px;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--r-4);font-size:var(--fs-sec);color:var(--fg-secondary)}
 .help dl{display:grid;gap:4px;margin:0}

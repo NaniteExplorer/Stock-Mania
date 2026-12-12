@@ -1,11 +1,13 @@
-.table { width:100%; border-collapse:separate; border-spacing:0; color:var(--fg); font-family:var(--sans); font-size:13px; line-height:18px; }
-.table th, .table td { box-sizing:border-box; height:var(--row-h); padding:var(--cell-pad); border-bottom:1px solid var(--border-subtle); border-radius:0; text-align:left; vertical-align:middle; white-space:nowrap; }
+.table { width:100%; border-collapse:separate; border-spacing:0; color:var(--pop-t7, var(--fg)); font-family:var(--sans); font-size:13px; line-height:18px; }
+.table th, .table td { box-sizing:border-box; height:var(--row-h); padding:var(--cell-pad); border-bottom:1px solid var(--pop-divider, var(--border-subtle)); border-radius:0; text-align:left; vertical-align:middle; white-space:nowrap; }
 .table[data-density="compact"] { --row-h:var(--h-md); --cell-pad:6px 12px; }
-.table thead th { background:var(--bg-surface); color:var(--fg-muted); font-size:12px; font-weight:500; letter-spacing:.015em; border-bottom:1px solid var(--border); }
-.table tbody tr { transition:background-color var(--t-fast) var(--ease); }
-.table tbody tr:hover { background:var(--bg-hover); }
-.table tr[data-state="selected"] { box-shadow:inset 2px 0 0 var(--accent); }
-.table tfoot td { background:var(--bg-subtle); font-weight:600; border-top:1px solid var(--border); border-bottom:0; }
+.table thead th { background:var(--pop-base, var(--bg-surface)); color:var(--pop-t5, var(--fg-muted)); font-size:11px; font-weight:800; letter-spacing:2px; text-transform:uppercase; border-bottom:1px solid var(--pop-line, var(--border)); }
+.table[data-density="compact"] thead th { font-size:10px; }
+.table tbody tr { box-shadow:inset 3px 0 0 0 transparent; transition:background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.table tbody tr:hover { background:var(--pop-surface-2, var(--bg-hover)); }
+.table tr[data-state="selected"] { background:var(--pop-surface-2, var(--bg-hover)); box-shadow:inset 3px 0 0 0 var(--pop-accent, var(--accent)); }
+.table tbody tr:focus-visible { outline:2px solid var(--pop-accent, var(--accent)); outline-offset:-2px; }
+.table tfoot td { background:var(--pop-surface-1, var(--bg-subtle)); color:var(--pop-t9, var(--fg)); font-weight:600; border-top:1px solid var(--pop-line, var(--border)); border-bottom:0; }
 .caption { caption-side:bottom; text-align:left; color:var(--fg-muted); padding:var(--cell-pad); }
 .text > span { display:block; }
 .secondary { color:var(--fg-muted); font-size:11.5px; line-height:15px; }

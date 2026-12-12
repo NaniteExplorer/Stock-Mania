@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Sparkline } from "./sparkline";
 import { Archive, ArchiveRestore, MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
@@ -43,6 +44,8 @@ export interface AccountRow {
   imports: number;
   importedEntries: number;
   freshness: FreshnessLineView;
+  /** 90 daily balances (minor-unit strings) for bank/cash rows; absent otherwise. */
+  sparkline?: readonly string[];
 }
 
 export interface AccountGroupView {
@@ -176,6 +179,7 @@ export default function AccountsTable({ groups }: { groups: readonly AccountGrou
                     </span>
                   </Link>
                   <span className={styles.amount}>
+                    {row.sparkline && <Sparkline values={row.sparkline} label={`${row.name}, 90-day balance trend`} />}
                     <span className={`${styles.amountValue} ${styles.num}`}>{row.balance}</span>
                     <span className={styles.meta}>
                       {lastEntry ? `Last entry ${lastEntry}` : "No entries yet"}

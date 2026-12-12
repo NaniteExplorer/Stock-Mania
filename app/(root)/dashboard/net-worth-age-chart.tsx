@@ -1,29 +1,20 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { ChartGeometry } from "./net-worth-age-model";
 import styles from "./net-worth-age.module.css";
 
-/** Closes each drawn line down to the baseline so it can carry a soft fill. */
-function areaPath(d: string, base: number): string {
-  const coords = d.slice(1).split("L");
-  const first = coords[0]!.split(",")[0];
-  const last = coords[coords.length - 1]!.split(",")[0];
-  return `${d}L${last},${base}L${first},${base}Z`;
-}
-
 /**
- * Net worth line (DESIGN §8.1), CRED style: hairline grid, lime line over a fading fill,
+ * Net worth line (DESIGN §8.1), CRED style: horizontal hairline grid, flat lime line (no fill),
  * a crosshair readout on hover, and one keyboard focus stop per month (arrow keys move it).
  */
 export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label: string }) {
   const { plot } = chart;
   const middle = (plot.left + plot.right) / 2;
-  const gradientId = `nwfill${useId().replace(/:/g, "")}`;
   const svgRef = useRef<SVGSVGElement>(null);
   const stops = chart.points.filter((p) => p.stop);
   const [active, setActive] = useState<number | null>(null);
-  const base = chart.zeroY ?? plot.bottom;
+  const readoutRef = useRef<HTMLDivElement>(null);
   const point = active === null ? null : stops[active] ?? null;
 
   const nearest = (event: PointerEvent<SVGSVGElement>) => {
@@ -56,6 +47,12 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
   // Keep the card off the line: drop it to the bottom when the value sits near the top.
   const readoutLow = point !== null && point.y !== null && point.y < plot.top + (plot.bottom - plot.top) * 0.4;
 
+  // Position the readout imperatively (no inline style= attribute; see tests/f7-migration).
+  const readoutLeft = point ? `${(point.x / chart.width) * 100}%` : "";
+  useLayoutEffect(() => {
+    if (readoutRef.current) readoutRef.current.style.left = readoutLeft;
+  }, [readoutLeft]);
+
   return (
     <div className={styles.chartWrap}>
       <svg
@@ -67,12 +64,6 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
         onPointerMove={nearest}
         onPointerLeave={() => setActive(null)}
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
         {chart.yTicks.map((t) => (
           <g key={`y${t.y}`} aria-hidden="true">
             <line className={styles.grid} x1={plot.left} x2={plot.right} y1={t.y} y2={t.y} />
@@ -95,7 +86,6 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
           </g>
         )}
         {chart.segmentLabels.map((s) => <text key={s.text} className={styles.segmentLabel} x={s.x} y={s.y}>{s.text}</text>)}
-        {chart.lines.map((d) => <path key={`a${d}`} d={areaPath(d, base)} fill={`url(#${gradientId})`} stroke="none" aria-hidden="true" />)}
         {chart.lines.map((d) => <path key={d} className={styles.line} d={d} aria-hidden="true" />)}
         {chart.points.filter((p) => p.isolated && p.y !== null).map((p) => <circle key={`dot${p.month}`} className={styles.dot} cx={p.x} cy={p.y!} r={3} aria-hidden="true" />)}
         {chart.xTicks.map((t) => <text key={`x${t.x}`} className={styles.axis} x={t.x} y={chart.height - 8} textAnchor="middle" aria-hidden="true">{t.label}</text>)}
@@ -126,8 +116,8 @@ export function NetWorthAgeChart({ chart, label }: { chart: ChartGeometry; label
       </svg>
       {point && (
         <div
-          className={styles.readout}
-          style={{ left: `${(point.x / chart.width) * 100}%`, ...(readoutLow ? { top: "auto", bottom: "28px" } : null), transform: point.x > middle ? "translateX(calc(-100% - 12px))" : "translateX(12px)" }}
+          ref={readoutRef}
+          className={`${styles.readout} ${readoutLow ? styles.readoutLow : ""} ${point.x > middle ? styles.readoutFlip : styles.readoutRight}`}
           aria-hidden="true"
         >
           <span className={styles.readoutEyebrow}>{caption}</span>

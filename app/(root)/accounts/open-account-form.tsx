@@ -63,7 +63,11 @@ export default function OpenAccountForm({
       setNameTouched(false);
       setFormKey((key) => key + 1);
       // The action names the ledger code ("opened as Assets:Bank:…"); keep that out of the UI.
-      onOpened?.(result.message.replace(/ opened as .*$/, " added."));
+      {
+        // Keep the minimum-balance warning the action may append after the code sentence.
+        const [head, ...warning] = result.message.split(" Its minimum balance");
+        onOpened?.(head.replace(/ opened as .*$/, " added.") + (warning.length ? ` Its minimum balance${warning.join("")}` : ""));
+      }
     }
     return result;
   };
@@ -150,7 +154,7 @@ export default function OpenAccountForm({
           </PopField>
         </div>
 
-        <details className={styles.more} open={Boolean(errors.currency || errors.accountNumberSuffix) || undefined}>
+        <details className={styles.more} open={Boolean(errors.currency || errors.accountNumberSuffix || errors.minBalance) || undefined}>
           <summary>More options</summary>
           <div className={styles.moreBody}>
             <PopField name="currency" label="Currency" error={errors.currency?.[0]}>
@@ -184,6 +188,25 @@ export default function OpenAccountForm({
                 />
               )}
             </PopField>
+            {kind !== "CASH" && (
+              <PopField
+                name="minBalance"
+                label="Minimum balance"
+                hint="The monthly average your bank asks for. Leave blank if none."
+                error={errors.minBalance?.[0]}
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    name="minBalance"
+                    className={`${styles.input} ${styles.num}`}
+                    inputMode="decimal"
+                    placeholder="10,000.00"
+                    autoComplete="off"
+                  />
+                )}
+              </PopField>
+            )}
           </div>
         </details>
 

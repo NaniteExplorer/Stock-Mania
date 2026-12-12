@@ -1,3 +1,4 @@
+import { Money } from "@/core/money";
 import { DatePicker } from "@/ui/date-picker";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -136,6 +137,7 @@ export default async function Page({
 
   const byId = new Map(accounts.map((candidate) => [candidate.id.value, candidate]));
   const importSummary = (await services().accountReset.summaries(userId)).get(account.id.value);
+  const minBalanceMinor = await services().accountAnalytics.minBalance(userId, account.id.value);
   const thisMonth = accountMonthFlows(monthLedger, account.id, account.currency);
   const closeBlocked = closeRefusal(account.displayName, balanceToday);
 
@@ -339,6 +341,29 @@ export default async function Page({
                   />
                 )}
               </Field>
+
+              {account.subtype !== "CASH" && (
+                <Field
+                  name="minBalance"
+                  label="Minimum balance"
+                  hint="Monthly average your bank requires. Blank means none."
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      name="minBalance"
+                      className="tabular-nums"
+                      defaultValue={
+                        minBalanceMinor === null
+                          ? ""
+                          : Money.fromMinor(minBalanceMinor, account.currency).toDecimalString()
+                      }
+                      inputMode="decimal"
+                      placeholder="10000.00"
+                    />
+                  )}
+                </Field>
+              )}
 
               <div className="flex items-end">
                 <SubmitButton icon={<Save aria-hidden />} className="h-12 w-full px-4 text-xs">

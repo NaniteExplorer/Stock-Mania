@@ -1,0 +1,394 @@
+/*
+ * Accounts analytics — CRED surface (.claude/skills/cred-style-design), rendered
+ * inside accounts.module.css's .root so its --pop-* tokens apply. Square corners,
+ * hairline borders, tracked caps eyebrows, serif hero numbers, one accent.
+ * Plan: _architecture/requirements/accounts-analytics.md.
+ */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+  margin: 0;
+}
+.card,
+.emptyCard {
+  background: var(--pop-surface-1);
+  border: 1px solid var(--pop-line);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.emptyCard {
+  align-items: flex-start;
+}
+.cardTitle {
+  margin: 0;
+  font-family: var(--pop-serif);
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--pop-t9);
+}
+.subhead {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pop-t7);
+}
+.note,
+.emptyNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--pop-t5);
+}
+.emptyNote {
+  padding: 32px 0;
+  text-align: center;
+}
+.link {
+  color: var(--pop-t9);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.up {
+  color: var(--pop-gain);
+}
+.down {
+  color: var(--pop-loss);
+}
+.warn {
+  color: var(--pop-accent);
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.wide {
+  grid-column: 1 / -1;
+}
+@media (max-width: 900px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* balance chart controls */
+.chartBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chartControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--pop-line);
+  color: var(--pop-t7);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--pop-ease), color var(--pop-ease);
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--pop-t9);
+  color: var(--pop-t9);
+}
+.chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.swatch {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+}
+.sw0 { background: var(--chart-1); }
+.sw1 { background: var(--chart-2); }
+.sw2 { background: var(--chart-3); }
+.sw3 { background: var(--chart-4); }
+.sw4 { background: var(--chart-5); }
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--pop-line);
+}
+.segItem {
+  min-width: 40px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--pop-t5);
+  text-decoration: none;
+}
+.segItem[aria-current="true"] {
+  background: var(--pop-accent);
+  color: var(--pop-on-accent);
+}
+
+/* readout */
+.readout {
+  background: var(--pop-surface-2);
+  border: 1px solid var(--pop-line);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--pop-t7);
+  min-width: 180px;
+}
+.readout ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.readout li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.readoutLabel {
+  margin: 0 0 4px;
+  color: var(--pop-t5);
+  font-size: 11px;
+}
+.readoutTotal {
+  border-top: 1px solid var(--pop-line);
+  margin-top: 4px;
+  padding-top: 4px;
+  color: var(--pop-t9);
+}
+
+/* rows and bars */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 48px;
+  gap: 4px 12px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.shareRow .bar {
+  grid-column: 1 / -1;
+}
+.moveRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  font-size: 13px;
+}
+.moveRow .rowMeta {
+  grid-column: 1 / -1;
+}
+.rowName {
+  color: var(--pop-t9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowValue {
+  color: var(--pop-t9);
+}
+.rowPct,
+.rowMeta {
+  color: var(--pop-t5);
+  font-size: 11px;
+  text-align: right;
+}
+.moveRow .rowMeta {
+  text-align: left;
+}
+.bar {
+  width: 100%;
+  height: 4px;
+  display: block;
+}
+.barTrack {
+  fill: var(--pop-surface-2);
+}
+.barFill {
+  fill: var(--pop-accent);
+}
+.barMuted {
+  fill: var(--pop-t5);
+}
+.moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 600px) {
+  .moves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+.lows li {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--pop-t9);
+}
+.lows .rowMeta {
+  text-align: left;
+}
+
+/* tiles */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1px;
+  background: var(--pop-line);
+  border: 1px solid var(--pop-line);
+}
+.tile {
+  background: var(--pop-surface-1);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tileValue {
+  margin: 0;
+  font-family: var(--pop-serif);
+  font-size: 24px;
+  color: var(--pop-t9);
+}
+.tileSub {
+  margin: 0;
+  font-size: 11px;
+  color: var(--pop-t5);
+}
+.score {
+  margin: 0;
+  font-family: var(--pop-serif);
+  font-size: 48px;
+  line-height: 1;
+  color: var(--pop-t9);
+}
+.scoreMax {
+  font-size: 16px;
+  color: var(--pop-t5);
+  margin-left: 4px;
+}
+
+/* tables */
+.tableWrap {
+  max-height: 260px;
+  overflow: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.table th,
+.table td {
+  text-align: right;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--pop-line);
+  color: var(--pop-t7);
+  font-weight: 400;
+}
+.table th:first-child {
+  text-align: left;
+}
+.table thead th {
+  color: var(--pop-t5);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* sparkline */
+.spark {
+  width: 96px;
+  height: 24px;
+  display: block;
+}
+.sparkEmpty {
+  width: 96px;
+  height: 24px;
+  display: block;
+}
+.spark polyline {
+  fill: none;
+  stroke-width: 1.5;
+}
+.sparkUp {
+  stroke: var(--pop-gain);
+}
+.sparkDown {
+  stroke: var(--pop-loss);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip {
+    transition: none;
+  }
+}
+
+/* CRED chart restyle 2026-12-13: account hues match the balance chart; square marks. */
+.hue0 { fill: var(--chart-1); }
+.hue1 { fill: var(--chart-2); }
+.hue2 { fill: var(--chart-3); }
+.hue3 { fill: var(--chart-4); }
+.hue4 { fill: var(--chart-5); }
+.moveIn,
+.moveOut {
+  padding-left: 10px;
+  border-left: 2px solid var(--pop-accent);
+}
+.moveOut {
+  border-left-color: rgba(255, 255, 255, 0.3);
+}

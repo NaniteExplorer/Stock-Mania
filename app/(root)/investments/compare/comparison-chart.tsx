@@ -34,7 +34,7 @@ import {
   YAxis,
 } from "recharts";
 import {
-  CHART_AXIS_TEXT,
+  CHART_AXIS_TICK,
   CHART_GRID,
   CHART_LINE_WIDTH,
   CHART_SERIES,
@@ -64,7 +64,6 @@ export interface ComparisonPoint {
 }
 
 const GRID = CHART_GRID;
-const AXIS_TEXT = CHART_AXIS_TEXT;
 const SURFACE = CHART_SURFACE;
 
 const formatIndex = (value: number): string => (value / 100).toFixed(0);
@@ -170,11 +169,11 @@ export default function ComparisonChart({
       >
         <LineChart data={data as ComparisonPoint[]} margin={{ top: 4, right: 12, bottom: 0, left: 4 }}>
           <CartesianGrid stroke={GRID} strokeWidth={1} vertical={false} />
-          <XAxis dataKey="x" axisLine={false} tickLine={false} tick={{ fill: AXIS_TEXT, fontSize: 10 }} />
+          <XAxis dataKey="x" axisLine={false} tickLine={false} tick={CHART_AXIS_TICK} />
           <YAxis
             axisLine={false}
             tickLine={false}
-            tick={{ fill: AXIS_TEXT, fontSize: 10 }}
+            tick={CHART_AXIS_TICK}
             tickFormatter={formatIndex}
             width={52}
           />
@@ -184,7 +183,7 @@ export default function ComparisonChart({
           {series.map((one, index) => (
             <Line
               key={one.id}
-              type="monotone"
+              type="linear"
               dataKey={one.id}
               name={one.label}
               stroke={CHART_SERIES[index % CHART_SERIES.length]}

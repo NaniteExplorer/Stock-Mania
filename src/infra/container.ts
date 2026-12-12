@@ -66,6 +66,7 @@ import { LoadCardMinimumDues, RecordCardMinimumDue, RemoveCardMinimumDue } from 
 import { DrizzleCardMinimumDueReader, DrizzleCardMinimumDueWriter } from "@/infra/card-minimum-due-store";
 import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
 import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
+import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
 import { DrizzleRebalancingBandReader, DrizzleRebalancingBandWriter, DrizzleTargetAllocationReader, DrizzleTargetAllocationWriter } from "@/infra/target-allocation-store";
 import { DrizzleCpiSeriesReader, DrizzleCpiSeriesWriter } from "@/infra/cpi-series-store";
 import {
@@ -599,6 +600,8 @@ export const services = cache(() => {
       planBudgets: new PlanBudgets(budgets, balances),
       seedRules: new SeedCategoryRules(accounts, rules),
     },
+    /** Accounts-page analytics reads + owner-entered minimum balance (accounts-analytics.md). */
+    accountAnalytics: new DrizzleAccountAnalyticsQuery(db),
     /** Clear imported data / delete account / import freshness (account-reset-and-import-freshness). */
     accountReset: {
       preview: new PreviewAccountReset(accounts, accountResetStore),

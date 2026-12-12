@@ -218,6 +218,13 @@
       "when": 1797080000000,
       "tag": "0030_net_worth_excludes_transit",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797090000000,
+      "tag": "0031_account_min_balance",
+      "breakpoints": true
     }
   ]
 }

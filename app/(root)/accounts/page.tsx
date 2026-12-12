@@ -18,6 +18,8 @@ import { AddAccountButton, AddAccountProvider, AddAccountStatus } from "./add-ac
 import { groupByKind } from "./accounts-view";
 import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
 import { describeFreshness } from "@/domain/account-reset";
+import { buildAccountsAnalytics, parseRange } from "@/app/account-analytics.usecases";
+import { AccountsAnalytics } from "./analytics-sections";
 
 // Display serif (--font-pop-display) is loaded by app/(root)/layout.tsx.
 
@@ -42,7 +44,7 @@ export const metadata: Metadata = { title: "Accounts" };
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; kind?: string; status?: string; sort?: string }>;
+  searchParams: Promise<{ q?: string; kind?: string; status?: string; sort?: string; range?: string }>;
 }) {
   await connection();
 
@@ -54,13 +56,19 @@ export default async function Page({
   const today = CalendarDate.parse(new SystemClock().today());
   const monthRange = DateRange.monthOf(today);
 
-  const [result, flows, pendingRows, postingCounts, lastPosted, importSummaries] = await Promise.all([
+  const [result, flows, pendingRows, postingCounts, lastPosted, importSummaries, analytics] = await Promise.all([
     banking.listCashPositions.execute({ userId, asOf: today, includeClosed: true }),
     repositories.balances.monthlyFlows(userId, monthRange),
     repositories.imports.pendingRowCounts(userId),
     repositories.accounts.countPostingsByAccount(userId),
     repositories.accounts.lastPostingDatesByAccount(userId),
     services().accountReset.summaries(userId),
+    // Bank + cash analytics (accounts-analytics.md); range lives in the URL.
+    // A failing analytics build must not take the accounts list down with it.
+    buildAccountsAnalytics(services().accountAnalytics, userId, today.toISO(), parseRange(filters.range)).catch((error: unknown) => {
+      console.error("accounts analytics failed", error);
+      return null;
+    }),
   ]);
   const todayIst = todayInIST();
 
@@ -138,6 +146,7 @@ export default async function Page({
         imports: Number(importSummaries.get(account.id.value)?.imports ?? 0),
         importedEntries: Number(importSummaries.get(account.id.value)?.importedEntries ?? 0),
         freshness: describeFreshness(importSummaries.get(account.id.value), todayIst),
+        sparkline: analytics?.sparklines[account.id.value],
         // Used for grouping and subtotals on the server; never sent to the client.
         subtype: account.subtype ?? null,
         balanceMoney: position.balance,
@@ -255,6 +264,11 @@ export default async function Page({
                 ))}
               </ul>
             </section>
+          )}
+
+          {positions.length > 0 && analytics && <AccountsAnalytics view={analytics} query={filters} />}
+          {positions.length > 0 && !analytics && (
+            <p className={styles.analyticsUnavailable} role="status">Analytics are unavailable right now. Your accounts below are unaffected.</p>
           )}
 
           {positions.length === 0 ? (

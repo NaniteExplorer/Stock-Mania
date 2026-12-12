@@ -90,3 +90,18 @@
 .footnote a{color:var(--accent);text-decoration:none;border-bottom:1px solid currentColor}
 .footnotes{display:flex;flex-direction:column;gap:2px;padding-top:12px;border-top:1px solid var(--border-subtle,rgba(255,255,255,.06))}
 .footnotes p{margin:0;font-size:11px;letter-spacing:.02em;color:rgba(255,255,255,.4)}
+
+/* ── CRED chart restyle (2026-12-13): match Accounts analytics — flat, square, hairline ── */
+.line{stroke:var(--pop-accent,#e5fe40)}
+.dot{fill:var(--pop-accent,#e5fe40)}
+.grid{stroke:rgba(255,255,255,.06);stroke-dasharray:none}
+.axis{font-size:10px;letter-spacing:1px;text-transform:uppercase;fill:rgba(255,255,255,.45);font-variant-numeric:tabular-nums}
+.marker{fill:var(--pop-accent,#e5fe40);stroke:var(--bg-surface,#111)}
+.stop:focus-visible .hit{stroke:var(--pop-accent,#e5fe40)}
+.readout{box-shadow:none;border-radius:0}
+.readoutFigure{color:var(--fg,#fff)}
+
+/* readout placement classes (replace former inline style, 2026-12-13) */
+.readoutLow{top:auto;bottom:28px}
+.readoutFlip{transform:translateX(calc(-100% - 12px))}
+.readoutRight{transform:translateX(12px)}

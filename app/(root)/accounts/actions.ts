@@ -51,6 +51,8 @@ const openSchema = z.object({
     .optional()
     .or(z.literal("")),
   openingBalance: AMOUNT.optional().or(z.literal("")),
+  /** Bank-required monthly average balance; blank = not set. */
+  minBalance: AMOUNT.optional().or(z.literal("")),
   openingBalanceOn: z
     .string()
     .trim()
@@ -102,6 +104,21 @@ export async function openCashAccountAction(
 
   if (!result.ok) return fail(result.error.message);
 
+  let minBalanceWarning = "";
+  if (input.minBalance) {
+    try {
+      await services().accountAnalytics.setMinBalance(
+        userId,
+        result.value.accountId.value,
+        Money.fromRupees(input.minBalance, currency).minor,
+      );
+    } catch {
+      // The account already exists: report success so the form closes (no duplicate
+      // submit) and the list revalidates, but say the minimum didn't save.
+      minBalanceWarning = " Its minimum balance couldn't be saved; set it on the account's page.";
+    }
+  }
+
   if (currency.code !== Currency.reporting.code) {
     const today = CalendarDate.parse(new SystemClock().today());
     await services().pricing.fx.refresh(
@@ -112,7 +129,7 @@ export async function openCashAccountAction(
   }
 
   revalidateAccountSurfaces();
-  return ok(`${input.name} opened as ${result.value.code}.`);
+  return ok(`${input.name} opened as ${result.value.code}.${minBalanceWarning}`);
 }
 
 const reconcileSchema = z.object({
@@ -305,6 +322,8 @@ const editAccountSchema = z.object({
     .optional()
     .or(z.literal("")),
   sortOrder: z.string().trim().regex(/^-?\d{1,4}$/).optional().or(z.literal("")),
+  /** Bank-required monthly average balance; blank clears it. Absent = untouched. */
+  minBalance: AMOUNT.optional().or(z.literal("")),
 });
 
 export async function updateCashAccountAction(
@@ -332,6 +351,13 @@ export async function updateCashAccountAction(
   });
 
   await services().repositories.accounts.save(next);
+  if (parsed.data.minBalance !== undefined) {
+    await services().accountAnalytics.setMinBalance(
+      userId,
+      next.id.value,
+      parsed.data.minBalance ? Money.fromRupees(parsed.data.minBalance, next.currency).minor : null,
+    );
+  }
   revalidateAccountSurfaces(parsed.data.accountId);
   return ok(`${next.displayName} saved.`);
 }
