@@ -23,7 +23,7 @@ const Header = ({ user }: { user: User }) => {
   return (
     <header className={styles.header}>
       {/* Mobile brand — the sidebar that normally carries it is hidden here. */}
-      <Link href="/" className={styles.headerBrand} aria-label="stockMania home">
+      <Link href="/" className={styles.headerBrand} aria-label="Kosh home">
         <BrandMark variant="pop" />
       </Link>
 

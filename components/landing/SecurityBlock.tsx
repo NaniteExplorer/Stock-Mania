@@ -2,7 +2,7 @@ import s from "./landing.module.css";
 
 const POINTS = [
   ["i.", "No bank logins stored", "Statements are uploaded by you and parsed on our server, never scraped."],
-  ["ii.", "Read-only by design", "Stockmania cannot move money, place orders or share your data."],
+  ["ii.", "Read-only by design", "Kosh cannot move money, place orders or share your data."],
   ["iii.", "An audit trail for everything", "Every entry in your ledger keeps a record of where it came from."],
 ] as const;
 

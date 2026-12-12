@@ -40,6 +40,8 @@ export default function RootLayout({
         <Toaster
           theme="dark"
           className={states.toaster}
+          duration={5000}
+          offset={20}
           style={{ "--border-radius": "0px", "--normal-bg": "var(--pop-menu)", "--normal-text": "var(--pop-t9)", "--normal-border": "var(--pop-hairline)" } as React.CSSProperties}
           toastOptions={{
             classNames: {

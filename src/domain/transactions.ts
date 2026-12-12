@@ -2787,6 +2787,15 @@ export interface AuditOptions {
   readonly requestId?: string;
 }
 
+/**
+ * `saveBatch` options. `importRowLinks` points staged import rows at the
+ * transactions they became, written in the same database transaction (12h), so a
+ * crash cannot leave a row confirmed but unlinked — or linked to nothing.
+ */
+export interface SaveBatchOptions extends AuditOptions {
+  readonly importRowLinks?: readonly { readonly rowId: string; readonly transactionId: string }[];
+}
+
 /** What an undo (or redo) did, under its own new request id. */
 export interface InvertedBatch {
   /** The request the undo itself was audited under — undoing it is the redo. */
@@ -2884,7 +2893,7 @@ export interface TransactionRepository {
    * Saves new transactions as one audited batch — an edit is its reversal plus its
    * replacement under one request id. Reversals are audited `REVERSE`, the rest `CREATE`.
    */
-  saveBatch(userId: UserId, txns: readonly Transaction[], at: Date, options?: AuditOptions): Promise<{ requestId: string }>;
+  saveBatch(userId: UserId, txns: readonly Transaction[], at: Date, options?: SaveBatchOptions): Promise<{ requestId: string }>;
 
   /** The audited ledger writes of one request, oldest first. Empty for an unknown or foreign id. */
   batch(userId: UserId, requestId: string): Promise<readonly BatchEntry[]>;

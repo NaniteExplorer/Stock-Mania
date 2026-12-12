@@ -20,7 +20,7 @@ checkTrue("Wordmark renders BrandMark", read("components/landing/Wordmark.tsx").
 checkTrue("ServiceUnavailable uses BrandMark", read("components/ServiceUnavailable.tsx").includes("<BrandMark"));
 
 const icon = read("app/icon.svg").toLowerCase();
-checkTrue("icon.svg is the pop tile", icon.includes("#e5fe40") && icon.includes("#7d8c12") && icon.includes("#0d0d0d"));
+checkTrue("icon.svg is the Kosh notch", icon.includes("#e5fe40") && icon.includes("m25 0h32v7z") && icon.includes("#0d0d0d"));
 checkTrue("icon.svg has no violet, gradient or rounding", !/#9d90ff|#6d5cff|#5b50e8|gradient|rx=/.test(icon));
 checkTrue("unreferenced violet logo assets removed", !existsSync("public/assets/icons/logo.svg") && !existsSync("public/assets/images/logo.png"));
 

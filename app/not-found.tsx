@@ -10,7 +10,7 @@ import s from "@/ui/states/states.module.css";
 export default function NotFound() {
   return (
     <main className={s.screen}>
-      <Link href="/" aria-label="stockMania home" className={s.link}>
+      <Link href="/" aria-label="Kosh home" className={s.link}>
         <BrandMark />
       </Link>
       <span className={s.eyebrow}>Error 404</span>

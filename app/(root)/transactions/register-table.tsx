@@ -8,6 +8,7 @@ import { useTableKeyboard } from "../../../components/ui/use-table-keyboard";
 import { SearchInput } from "../../../components/ui/search-input";
 import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/utils";
+import styles from "@/ui/transactions/register.module.css";
 import { count } from "@/core/format";
 import BulkRemove, { useRemovalUndo, type BulkRemoveProps } from "./bulk-remove";
 import SingleRemove, { type SingleRemoveRow } from "./single-remove";
@@ -143,7 +144,7 @@ export default function RegisterTable({
   const selected = new Set(keyboard.selected);
 
   return (
-    <div className="space-y-3">
+    <div className={styles.root}>
       <BulkRemove
         {...bulk}
         open={dialogOpen}
@@ -163,7 +164,7 @@ export default function RegisterTable({
         empty
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className={styles.bar}>
             <SearchInput
               ref={filterRef}
               value={query}
@@ -172,19 +173,19 @@ export default function RegisterTable({
               aria-label="Filter transactions"
               wrapperClassName="w-full md:w-96"
             />
-            <p className="text-xs text-(--fg-muted)">
+            <p className={styles.status}>
               {count(filtered.length)} of {count(rows.length)} shown
               {selected.size > 0 && ` · ${count(selected.size)} selected`} · ↑ ↓ move, Space select, ? all keys
             </p>
           </div>
 
           {help && (
-            <section aria-label="Keyboard bindings for the register" className="rounded-2xl border border-(--border) px-4 py-3">
-              <dl className="grid gap-x-4 gap-y-1 text-xs md:grid-cols-[auto_1fr]">
+            <section aria-label="Keyboard bindings for the register" className={styles.help}>
+              <dl>
                 {BINDINGS.map(([keys, effect]) => (
                   <React.Fragment key={keys}>
-                    <dt className="tnum text-(--fg)">{keys}</dt>
-                    <dd className="text-(--fg-secondary)">{effect}</dd>
+                    <dt>{keys}</dt>
+                    <dd>{effect}</dd>
                   </React.Fragment>
                 ))}
               </dl>
@@ -197,26 +198,26 @@ export default function RegisterTable({
           <span className="sr-only" {...keyboard.liveRegionProps}>{notice ?? keyboard.announcement}</span>
 
           {filtered.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-(--fg-muted)">Nothing matches “{query}”.</p>
+            <p className={styles.none}>Nothing matches “{query}”.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className={styles.scroll}>
               <Table
                 ref={gridRef}
                 {...keyboard.gridProps}
                 onKeyDown={onGridKeyDown}
                 aria-label="Transaction register"
-                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                className={styles.table}
               >
                 <TableCaption className="sr-only">
                   Transaction register: date, narration, category, account and amount. Arrow keys move, Space selects, ? lists every key.
                 </TableCaption>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-28">Date</TableHead>
+                    <TableHead className={styles.dateCol}>Date</TableHead>
                     <TableHead>Narration</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead>Account</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead align="right" className={styles.right}>Amount</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -225,24 +226,23 @@ export default function RegisterTable({
                       key={row.id}
                       {...keyboard.rowProps(keyRows[index], index)}
                       data-state={selected.has(row.id) ? "selected" : undefined}
-                      className="data-[cursor=true]:bg-(--bg-hover)/40"
                     >
-                      <TableCell><span className="tnum text-(--fg-secondary)">{row.date}</span></TableCell>
+                      <TableCell><span className={styles.num}>{row.date}</span></TableCell>
                       <TableCell>
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-(--fg)">{row.description}</p>
-                          <p className="truncate text-xs text-(--fg-muted)">{row.kind}{row.reconciled && " · Reconciled"}</p>
+                        <div className={styles.cell}>
+                          <p className={styles.primary}>{row.description}</p>
+                          <p className={styles.sub}>{row.kind}{row.reconciled && " · Reconciled"}</p>
                         </div>
                       </TableCell>
-                      <TableCell><span className="text-(--fg-secondary)">{row.category}</span></TableCell>
-                      <TableCell><span className="text-(--fg-secondary)">{row.account}</span></TableCell>
-                      <TableCell className="text-right">
+                      <TableCell>{row.category}</TableCell>
+                      <TableCell>{row.account}</TableCell>
+                      <TableCell className={styles.right}>
                         <span
                           className={cn(
-                            "tnum",
-                            row.direction === "IN" && "text-(--gain)",
-                            row.direction === "OUT" && "text-(--loss)",
-                            row.direction === "NEUTRAL" && "text-(--fg-secondary)",
+                            styles.num,
+                            row.direction === "IN" && styles.gain,
+                            row.direction === "OUT" && styles.loss,
+                            row.direction === "NEUTRAL" && styles.neutral,
                           )}
                         >
                           {row.direction === "OUT" ? "−" : row.direction === "IN" ? "+" : ""}

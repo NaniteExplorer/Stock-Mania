@@ -153,7 +153,7 @@ export default function TransactionList({
                         </span>
                         <span className={styles.meta}>{row.meta}</span>
                       </span>
-                      <span className={`${styles.figure} ${row.incoming ? styles.gain : ""}`}>
+                      <span className={`${styles.figure} ${row.incoming ? styles.gain : styles.loss}`}>
                         {row.incoming ? "+ " : "− "}
                         {row.amount}
                       </span>

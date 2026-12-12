@@ -6,6 +6,7 @@ import { BRAND } from "@/branding/brand";
 import { WELCOME_EMAIL_TEMPLATE } from "@/lib/nodemailer/templates";
 import { PASSWORD_RESET_EMAIL_TEMPLATE } from "@/lib/nodemailer/reset-template";
 import { VERIFY_EMAIL_TEMPLATE } from "@/lib/nodemailer/verify-template";
+import { fill } from "@/lib/nodemailer/fill";
 
 /**
  * Outbound mail, gated on SMTP actually being configured.
@@ -57,12 +58,6 @@ async function send(to: string, subject: string, html: string): Promise<void> {
   }
 }
 
-const fill = (template: string, values: Record<string, string>): string =>
-  Object.entries(values).reduce(
-    (html, [key, value]) => html.replaceAll(`{{${key}}}`, value),
-    template,
-  );
-
 export async function sendWelcomeEmail(args: {
   email: string;
   name: string;
@@ -71,7 +66,12 @@ export async function sendWelcomeEmail(args: {
   await send(
     args.email,
     `Welcome to ${BRAND.name}`,
-    fill(WELCOME_EMAIL_TEMPLATE, { name: args.name, intro: args.intro }),
+    fill(WELCOME_EMAIL_TEMPLATE, {
+      name: args.name,
+      intro: args.intro,
+      appUrl: config.auth().baseUrl,
+      address: BRAND.address,
+    }),
   );
 }
 

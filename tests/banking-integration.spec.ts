@@ -218,7 +218,7 @@ async function main() {
       },
       problems: april.problems.map((problem) => ({ ...problem, rowIndex: Ordinal(problem.rowIndex) })),
       override: { reason: "recorded so the round-trip is testable", at: "2026-04-30T00:00:00.000Z" },
-      statement: { accountSuffix: "7890", periodFrom: "2026-04-01", periodTo: "2026-04-30" },
+      statement: { accountSuffix: "4321", periodFrom: "2026-04-01", periodTo: "2026-04-30" },
       warnings: [],
       fingerprint: april.fingerprint ?? null,
     },
@@ -292,7 +292,7 @@ async function main() {
   check(
     "the account the statement named is kept, four digits of it",
     batchAfter?.diagnostics?.statement?.accountSuffix,
-    "7890",
+    "4321",
   );
   check(
     "and the period it covered",
@@ -598,10 +598,12 @@ async function main() {
 
   const smartReviewed = await smartReview.execute({ userId, batchId: smartStaged.value.batchId });
   check("smart review confirmed the transfer", smartReviewed.ok && smartReviewed.value.confirmed, 1);
-  check("and inferred the counter-account", smartReviewed.ok && smartReviewed.value.inferredTransfers, 1);
+  // Bank accounts are independent (2026-12-12): never inferred, parked in transit instead.
+  check("and did not infer another bank", smartReviewed.ok && smartReviewed.value.inferredTransfers, 0);
+  check("but parked it in transit", smartReviewed.ok && smartReviewed.value.parked, 1);
 
   const smartPosted = await post.execute({ userId, batchId: smartStaged.value.batchId });
-  check("the inferred transfer posts", smartPosted.ok && smartPosted.value.posted, 1);
+  check("the parked transfer posts", smartPosted.ok && smartPosted.value.posted, 1);
 
   const smartAxisBalance = await balances.balanceOf(
     userId,
@@ -614,7 +616,7 @@ async function main() {
     CalendarDate.parse("2026-04-30"),
   );
   check("Axis was reduced", smartAxisBalance.toDecimalString(), "195000.00");
-  check("SBI received the transfer", smartSbiBalance.toDecimalString(), "5000.00");
+  check("SBI is untouched by Axis's import", smartSbiBalance.toDecimalString(), "0.00");
 
   section("a transfer to an account the user does not have is parked, not blocked");
 
@@ -679,7 +681,8 @@ async function main() {
     check(
       "and holds exactly the unlocated amount",
       transitBalance.toDecimalString(),
-      "7000.00",
+      // 7,000 parked here + the 5,000 Axis→SBI self-transfer parked above.
+      "12000.00",
     );
   }
 
@@ -754,7 +757,7 @@ async function main() {
       },
       problems: [],
       override: null,
-      statement: { accountSuffix: "1234", periodFrom: "2026-04-25", periodTo: "2026-05-31" },
+      statement: { accountSuffix: "4321", periodFrom: "2026-04-25", periodTo: "2026-05-31" },
       warnings: [],
       /*
        * Same export shape, different columns: this is what a bank moving a
@@ -773,8 +776,8 @@ async function main() {
     warnings.some((warning) => warning.includes("hdfc-april.csv")),
   );
   checkTrue(
-    "and so is the account number that does not match",
-    warnings.some((warning) => warning.includes("1234")),
+    "the correct account has no identity mismatch warning",
+    !warnings.some((warning) => warning.includes("but you are importing it into")),
   );
   checkTrue(
     "and the column that moved between the two exports",

@@ -1,0 +1,136 @@
+/*
+ * Transaction register — CRED surface matching src/ui/accounts/accounts.module.css.
+ * Tokens come from the app shell's .shell scope (src/ui/shell/shell.module.css).
+ * Plan: _architecture/requirements/cred-transaction-tables.md
+ */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--pop-t5);
+  letter-spacing: 0.4px;
+}
+.root :focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--pop-t5);
+  font-variant-numeric: tabular-nums;
+}
+.help {
+  padding: 12px 16px;
+  background: var(--pop-surface-2);
+  border: 1px solid var(--pop-line);
+  border-radius: 0;
+}
+.help dl {
+  display: grid;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 12px;
+}
+@media (min-width: 768px) {
+  .help dl { grid-template-columns: auto 1fr; }
+}
+.help dt { color: var(--pop-t9); font-variant-numeric: tabular-nums; }
+.help dd { margin: 0; color: var(--pop-t7); }
+.none {
+  margin: 0;
+  padding: 40px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--pop-t5);
+  border-top: 1px solid var(--pop-line);
+  border-bottom: 1px solid var(--pop-line);
+}
+.scroll {
+  overflow-x: auto;
+  border-top: 1px solid var(--pop-line);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--pop-base);
+  border-radius: 0;
+}
+.table:focus-visible {
+  outline: 2px solid var(--pop-accent);
+  outline-offset: 2px;
+}
+.table th {
+  height: 40px;
+  padding: 0 16px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+  background: var(--pop-base);
+  border-bottom: 1px solid var(--pop-line);
+  white-space: nowrap;
+}
+.table td {
+  padding: 12px 16px;
+  font-size: 14px;
+  color: var(--pop-t7);
+  border-bottom: 1px solid var(--pop-divider, var(--pop-line));
+  vertical-align: middle;
+}
+.table tbody tr {
+  background: var(--pop-surface-1);
+  box-shadow: inset 3px 0 0 0 transparent;
+  transition: background-color var(--pop-ease), box-shadow var(--pop-ease);
+}
+.table tbody tr:hover { background: var(--pop-surface-2); }
+.table tbody tr[data-cursor="true"] {
+  background: var(--pop-surface-2);
+  box-shadow: inset 3px 0 0 0 var(--pop-t7);
+  outline: 1px solid var(--pop-t5);
+  outline-offset: -1px;
+}
+.table tbody tr[data-state="selected"] {
+  background: var(--pop-surface-2);
+  box-shadow: inset 3px 0 0 0 var(--pop-accent);
+}
+/* Keyboard cursor on a selected row: keep the lime edge, add the cursor outline. */
+.table tbody tr[data-state="selected"][data-cursor="true"] {
+  outline: 1px solid var(--pop-t7);
+  outline-offset: -1px;
+}
+.dateCol { width: 7rem; }
+.right { text-align: right !important; }
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+.primary {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--pop-t9);
+}
+.sub {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--pop-t5);
+}
+.cell { min-width: 0; }
+.gain { color: var(--pop-gain); }
+.loss { color: var(--pop-loss); }
+.neutral { color: var(--pop-t7); }

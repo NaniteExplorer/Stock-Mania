@@ -7,7 +7,7 @@ export const VERIFY_EMAIL_TEMPLATE = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Verify your stockMania email</title>
+  <title>Verify your Kosh email</title>
 </head>
 <body style="margin:0;padding:0;background-color:#0a0b12;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#0a0b12;padding:32px 16px;">
@@ -23,7 +23,7 @@ export const VERIFY_EMAIL_TEMPLATE = `<!DOCTYPE html>
           <tr>
             <td style="padding:8px 32px 0 32px;">
               <p style="margin:0 0 16px 0;color:#c3c9d6;font-size:14px;line-height:22px;">
-                Hi {{name}}, welcome to stockMania! Please confirm your email address
+                Hi {{name}}, welcome to Kosh! Please confirm your email address
                 to activate your account. Click the button below to verify.
               </p>
             </td>
@@ -47,7 +47,7 @@ export const VERIFY_EMAIL_TEMPLATE = `<!DOCTYPE html>
             </td>
           </tr>
         </table>
-        <p style="margin:16px 0 0 0;color:#5b6472;font-size:11px;">© stockMania</p>
+        <p style="margin:16px 0 0 0;color:#5b6472;font-size:11px;">© Kosh</p>
       </td>
     </tr>
   </table>

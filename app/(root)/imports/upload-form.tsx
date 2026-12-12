@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ export default function UploadForm({
   // the retry affordance appears once that has actually happened.
   const wasDuplicate = state?.ok === false && state.message.includes("already been imported");
   const locked = state?.needsPassword;
+  const [showPassword, setShowPassword] = React.useState(false);
   const unreconciled = state?.needsOverride === true;
 
   /*
@@ -85,7 +87,7 @@ export default function UploadForm({
             {...props}
             name="accountId"
             required
-            defaultValue={accountId}
+            value={accountId}
             placeholder="Choose an account"
             onChange={(event) => setAccountId(event.target.value)}
             options={accounts.map((account) => ({ value: account.id, label: account.label }))}
@@ -127,24 +129,75 @@ export default function UploadForm({
       )}
 
       {locked && (
-        <Field
-          name="pdfPassword"
-          label="PDF password"
-          hint="Used once to open the file. It is not saved, and never leaves this import."
-          error={locked === "retry" ? "That password did not open the file." : undefined}
+        <section
+          aria-labelledby="pdf-lock-title"
+          className="md:col-span-2 border border-(--pop-line,var(--border)) border-l-4 border-l-(--pop-accent) bg-(--pop-surface-2,var(--bg-surface)) p-4 shadow-[3px_3px_0_0_var(--pop-accent-edge,var(--pop-accent))]"
         >
-          {(props) => (
-            <Input
-              {...props}
-              name="pdfPassword"
-              type="password"
-              autoComplete="off"
-              placeholder="The password the bank sent with the statement"
-              required
-              autoFocus
-            />
+          <p
+            id="pdf-lock-title"
+            className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-(--fg)"
+          >
+            <span className="flex h-5 w-5 items-center justify-center bg-(--pop-accent) text-(--pop-on-accent)">
+              <LockKeyhole className="h-3 w-3" aria-hidden />
+            </span>
+            Statement is locked
+          </p>
+          <p className="mb-3 text-xs text-(--fg-muted)">
+            {state?.savedPasswordFailed
+              ? "The password saved on this account didn't open it. The bank may have changed its rule."
+              : "Type the bank's password. It opens this file once and is not kept by the import."}
+          </p>
+          {state?.passwordHint && (
+            <p className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 border border-(--pop-hairline,var(--border)) bg-(--pop-menu,var(--bg-raised)) px-3 py-2 text-xs">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-(--fg-muted)">
+                Password rule
+              </span>
+              <span className="font-medium text-(--fg)">{state.passwordHint}</span>
+            </p>
           )}
-        </Field>
+          <Field
+            name="pdfPassword"
+            label="PDF password"
+            hint={
+              state?.passwordHint
+                ? undefined
+                : "Tip: save it on the account (\u24d8 button) to skip this next time."
+            }
+            error={
+              state?.savedPasswordFailed
+                ? "The saved password did not open the file."
+                : locked === "retry"
+                  ? "That password did not open the file."
+                  : undefined
+            }
+          >
+            {(props) => (
+              <div className="relative">
+                <Input
+                  {...props}
+                  name="pdfPassword"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="off"
+                  placeholder="The password the bank sent with the statement"
+                  className="pr-11"
+                  required
+                  autoFocus
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 right-0 h-full w-11 rounded-none text-(--fg-muted) hover:text-(--fg)"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+                </Button>
+              </div>
+            )}
+          </Field>
+        </section>
       )}
 
       {unreconciled && (

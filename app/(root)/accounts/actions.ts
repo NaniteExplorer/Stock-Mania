@@ -7,11 +7,13 @@ import { Currency, Money } from "@/core/money";
 import { SystemClock } from "@/core/kernel";
 import { SortKey } from "@/core/units";
 import { CalendarDate, DateRange } from "@/core/time";
+import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import { TombstoneRefusedError, TransactionId } from "@/domain/transactions";
 import { RemoveTransactions } from "@/app/ledger.usecases";
 import { describeRemovalRefusal } from "../transactions/bulk-scope";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { saveStatementPassword } from "@/infra/statement-passwords";
 import { fail, ok, type ActionState } from "@/ui/action-state";
 import { closeRefusal, openingDateError } from "./kinds";
 
@@ -680,4 +682,111 @@ export async function deleteAccountAction(
   // From the account's own page there is nothing left to show.
   if (parsed.data.from === "detail") redirect("/accounts");
   return ok(`${result.value.name} deleted.`);
+}
+
+const statementPasswordSchema = z.object({
+  accountId: z.string().uuid(),
+  hint: z.string().trim().max(200, "Keep the note under 200 characters").optional(),
+  password: z.string().max(256, "Maximum 256 characters").optional(),
+  forget: z.literal("on").optional(),
+});
+
+/**
+ * Saves an account's statement-password note and (optionally) the password,
+ * encrypted. A blank password field keeps the saved one; "forget" removes it.
+ * The password is never echoed back in the returned state.
+ */
+export async function saveStatementPasswordAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = statementPasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Check the password details.", flatten(parsed.error));
+
+  const userId = await currentUserId();
+  const account = await services().repositories.accounts.findById(
+    userId,
+    AccountId.from(parsed.data.accountId),
+  );
+  if (!account || account.isSystem) return fail("That account no longer exists.");
+
+  const typed = parsed.data.password ?? "";
+  const forget = parsed.data.forget === "on";
+  await saveStatementPassword(userId, parsed.data.accountId, {
+    // A blank note keeps the saved one; only typing a new note replaces it.
+    hint: parsed.data.hint || undefined,
+    password: forget ? null : typed === "" ? undefined : typed,
+  });
+  revalidatePath(`/accounts/${parsed.data.accountId}`);
+  return ok(
+    forget
+      ? "Saved password removed. Imports will ask for it again."
+      : typed
+        ? "Password saved, encrypted. Imports for this account will use it."
+        : parsed.data.hint
+          ? "Note saved."
+          : "Nothing to change.",
+  );
+}
+
+const manualEntrySchema = z.object({
+  accountId: z.string().uuid(),
+  kind: z.enum(["out", "in", "move"]),
+  otherAccountId: z.string().uuid({ message: "Choose where the money went or came from" }),
+  amount: z
+    .string()
+    .trim()
+    .regex(/^\d{1,13}(\.\d{1,2})?$/, "Enter an amount like 250 or 250.50"),
+  postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
+  narration: z.string().trim().min(1, "Add a short description").max(200, "Keep it under 200 characters"),
+});
+
+/**
+ * Records one entry by hand on a cash/bank account: money out to a spending
+ * category, money in from an income category, or a move to another account
+ * the user owns. Uses the same ledger use cases as everything else, so the
+ * entry is balanced, audited and undoable.
+ */
+export async function addManualEntryAction(
+  _previous: ActionState | null,
+  formData: FormData,
+): Promise<ActionState> {
+  const parsed = manualEntrySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail("Check the entry.", flatten(parsed.error));
+  const { accountId, kind, otherAccountId, narration } = parsed.data;
+
+  let amount: Money;
+  let postedOn: CalendarDate;
+  try {
+    amount = Money.fromRupees(parsed.data.amount);
+    postedOn = CalendarDate.parse(parsed.data.postedOn);
+  } catch {
+    return fail("Check the amount and date.");
+  }
+  if (!amount.isPositive) return fail("Enter an amount greater than zero.", { amount: ["Must be more than 0"] });
+  if (accountId === otherAccountId) return fail("Pick a different account.", { otherAccountId: ["Must differ"] });
+  // Allow one day past IST today for browsers ahead of the server near midnight.
+  if (postedOn.isAfter(todayInIST().plusDays(1)))
+    return fail("That date is in the future.", { postedOn: ["Can't be after today"] });
+
+  const userId = await currentUserId();
+  const account = await services().repositories.accounts.findById(userId, AccountId.from(accountId));
+  if (!account || account.isSystem) return fail("That account no longer exists.");
+
+  const here = AccountId.from(accountId);
+  const there = AccountId.from(otherAccountId);
+  const banking = services().banking;
+  const result =
+    kind === "out"
+      ? await banking.recordSpend.execute({ userId, fromAccountId: here, categoryAccountId: there, amount, postedOn, narration })
+      : kind === "in"
+        ? await banking.recordReceipt.execute({ userId, incomeAccountId: there, toAccountId: here, amount, postedOn, narration })
+        : await banking.recordTransfer.execute({ userId, fromAccountId: here, toAccountId: there, amount, postedOn, narration });
+  if (!result.ok) return fail(result.error.message);
+
+  revalidateAccountSurfaces(accountId);
+  if (kind === "move") revalidateAccountSurfaces(otherAccountId);
+  return ok(
+    kind === "out" ? "Spending recorded." : kind === "in" ? "Money in recorded." : "Transfer recorded.",
+  );
 }

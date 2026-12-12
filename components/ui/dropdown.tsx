@@ -135,6 +135,22 @@ export function Dropdown({
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, active]);
 
+  React.useEffect(() => {
+    const ownerForm = selectRef.current?.form;
+    if (!ownerForm) return;
+
+    // React resets the native select after an action, but not the custom trigger.
+    const restoreSelection = () => {
+      queueMicrotask(() => {
+        const select = selectRef.current;
+        if (select?.form === ownerForm) select.value = current;
+      });
+    };
+
+    ownerForm.addEventListener("reset", restoreSelection);
+    return () => ownerForm.removeEventListener("reset", restoreSelection);
+  }, [current, form]);
+
   const onListKey = (event: React.KeyboardEvent) => {
     switch (event.key) {
       case "ArrowDown": event.preventDefault(); setActive((a) => move(a, 1)); break;

@@ -24,7 +24,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
       {/* Left — form */}
       <section className={s.formCol}>
         <div className={s.topBar}>
-          <Link href="/" className={s.brandLink} aria-label="stockMania home">
+          <Link href="/" className={s.brandLink} aria-label="Kosh home">
             <BrandMark />
           </Link>
           <Link href="/" className={s.homeLink}>
@@ -39,7 +39,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
       </section>
 
       {/* Right — flat CRED panel */}
-      <section className={s.aside} aria-label="Why stockMania">
+      <section className={s.aside} aria-label="Why Kosh">
         <span className={s.eyebrow}>
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
           Broker-ready architecture

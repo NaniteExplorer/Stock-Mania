@@ -58,12 +58,17 @@
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  background: var(--pop-accent);
-  box-shadow: 3px 3px 0 var(--pop-accent-edge);
+  background: transparent; /* Kosh notch: the tile is drawn in the SVG */
   border-radius: 0;
 }
 .markTick {
   stroke: var(--pop-on-accent);
+}
+.markTile {
+  fill: rgba(255, 255, 255, 0.92);
+}
+.markNotch {
+  fill: var(--pop-accent);
 }
 .wordmark {
   display: block;
@@ -641,3 +646,19 @@
     display: inline;
   }
 }
+
+/* ===== CRED: skeleton, spinner, tooltip, switch, radio (2026-12-12) ===== */
+:global(.shell) [class*="__skeleton"] { border-radius: 0; background: linear-gradient(90deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,.09) 50%, rgba(255,255,255,.05) 100%); background-size: 200% 100%; animation: credShimmer 1.4s linear infinite; }
+@keyframes credShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { :global(.shell) [class*="__skeleton"] { animation: none; background: rgba(255,255,255,.05); } }
+:global(.shell) [class*="__spinner"] { border-width: 1.5px; border-color: rgba(255,255,255,.15); border-top-color: rgba(255,255,255,.7); }
+:global(body):has(.shell) [class*="__tooltip"] { border-radius: 0; background: #161616; border: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.9); font-size: 12px; }
+:global(body):has(.shell) [class*="__tooltipArrow"] { fill: #161616; }
+:global(.shell) [class*="__switchMarker"], :global(.shell) [class*="__switchMarker"]::after { border-radius: 0; }
+:global(.shell) [class*="__switchMarker"] { background: #141414; border: 1px solid rgba(255,255,255,.08); }
+:global(.shell) [class*="__switchMarker"]::after { background: #0d0d0d; }
+:global(.shell) [data-slot="switch"]:checked + [class*="__switchMarker"] { background: #E5FE40; border-color: #E5FE40; }
+:global(.shell) [class*="__radioMarker"] { border-radius: 50%; border: 1px solid rgba(255,255,255,.08); background: #121212; }
+:global(.shell) [data-slot="radio"]:checked + [class*="__radioMarker"] { border-color: #E5FE40; background: #121212; }
+/* QA 2026-12-12: the library draws the checked dot with ::after in --accent-on (dark); paint it lime instead. */
+:global(.shell) [data-slot="radio"]:checked + [class*="__radioMarker"]::after { background: #E5FE40; }

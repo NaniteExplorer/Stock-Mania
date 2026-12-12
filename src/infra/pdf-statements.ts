@@ -36,6 +36,8 @@ import {
   withPrintedTotals,
 } from "./statements";
 import { readStatementHeader } from "./statement-header";
+import { BANK_PDF_READERS, MIN_CONFIDENCE, ReaderFactory } from "./statement-readers/factory";
+import { StatementReadError, type ReadStatement, type StatementSource } from "./statement-readers/types";
 
 /**
  * pdf.js `PasswordResponses`, inlined.
@@ -470,7 +472,6 @@ export async function parsePdfStatement(
      * text reading is built too and the two compete, which is the rule
      * `parseStatementRows` already applies to its own candidates.
      */
-    if (geometry.verdict.trust === "RECONCILED") return geometry;
   }
 
   /*
@@ -483,13 +484,27 @@ export async function parsePdfStatement(
   try {
     lines = await extractPdfLines(bytes, password);
   } catch (error) {
+    if (geometry?.verdict.trust === "RECONCILED") return geometry;
     if (geometry && !(error instanceof StatementLockedError)) return refuse(geometry);
     throw error;
   }
 
+  /*
+   * A bank this app has a dedicated reader for (HDFC, Axis, Jio Payments) is
+   * read by that reader and nothing else. The generic text recovery below needs
+   * three trailing amounts per row; HDFC prints two (amount, balance), so the
+   * generic path dropped every row but the last and glued the statement summary
+   * onto it. A reader that claims the file and then refuses it is the answer:
+   * its reason is shown, never replaced by a weaker reading.
+   */
+  const byBank = readBankPdf(lines, currency);
+  if (byBank) return byBank;
+  if (geometry?.verdict.trust === "RECONCILED") return geometry;
+
   const rows: RawRow[] = [HEADER];
 
-  for (const record of toRecords(lines)) {
+  const records = toRecords(lines);
+  for (const record of records) {
     const row = toRow(record);
     if (row) rows.push(row);
   }
@@ -527,7 +542,123 @@ export async function parsePdfStatement(
    * a row already posted from another statement. The reference is kept; only the
    * claim of identity is dropped.
    */
+  refuseIfMostlyDropped(records.length, parsed.rows.length);
   return describedBy(header, withoutMachineIds(parsed));
+}
+
+/** Below this many dated records a statement is too short to judge by ratio. */
+const DROP_GUARD_MIN_RECORDS = 4;
+
+/**
+ * Refuse a text reading that kept fewer than half of the dated records it found.
+ *
+ * Each record starts at a printed date; one that yields no row is a transaction
+ * whose amounts the text path could not read. Losing most of them is a layout
+ * this path does not understand (HDFC's two-amount rows were the case: 32
+ * records, one kept, and that one carrying the summary totals). The chain check
+ * cannot see it — a single row has nothing to chain against — so the count is
+ * the only evidence, and a partial statement is never imported.
+ */
+function refuseIfMostlyDropped(records: number, kept: number): void {
+  if (records < DROP_GUARD_MIN_RECORDS || kept * 2 >= records) return;
+  throw new StatementParseError(
+    `That statement could not be read reliably: ${records} dated entries were found ` +
+      `but only ${kept} could be read as transactions. Nothing has been imported. ` +
+      "This bank's PDF layout is not supported yet — try its CSV or Excel export.",
+  );
+}
+
+/**
+ * Read already-extracted PDF text with a dedicated bank reader, if one claims it.
+ *
+ * Returns null when no reader is confident enough (the generic path should
+ * run). Throws `StatementParseError` when a reader claims the file but cannot
+ * read it exactly, or when two readers claim it equally — both are answers to
+ * show the user, not reasons to guess with a weaker reader.
+ */
+export function readBankPdf(
+  lines: readonly string[],
+  currency: Currency = Currency.reporting,
+  fileName = "That statement",
+): ParsedStatement | null {
+  const source: StatementSource = { fileName, format: "pdf", lines };
+  const claimed = BANK_PDF_READERS.some((reader) => {
+    try {
+      return reader.formats.includes("pdf") && reader.detect(source) >= MIN_CONFIDENCE;
+    } catch {
+      return false;
+    }
+  });
+  if (!claimed) return null;
+
+  let read: ReadStatement;
+  try {
+    read = new ReaderFactory(BANK_PDF_READERS).pick(source).read(source);
+  } catch (cause) {
+    if (cause instanceof StatementReadError) {
+      throw new StatementParseError(
+        `That statement could not be read reliably: ${cause.message} Nothing has been imported.`,
+        { cause },
+      );
+    }
+    throw cause;
+  }
+  return fromBankReader(read, currency, lines);
+}
+
+/**
+ * A bank reader's result in the shape every other parse produces.
+ *
+ * The rows are laid out as the same six-column table the text path builds and
+ * handed to `parseStatementRows`, so direction, reference handling, occurrence
+ * numbering, fingerprint and the balance-chain verdict come from the one shared
+ * implementation rather than a second copy. The printed opening and closing
+ * balances are then applied exactly as for any other PDF.
+ */
+function fromBankReader(
+  read: ReadStatement,
+  currency: Currency,
+  lines: readonly string[] = [],
+): ParsedStatement {
+  const table: RawRow[] = [HEADER];
+  for (const row of read.rows) {
+    const amount = row.signedAmount.abs().toDecimalString();
+    const debit = row.signedAmount.isNegative ? amount : "";
+    const credit = row.signedAmount.isNegative ? "" : amount;
+    table.push([
+      row.date.toISO(),
+      row.narration?.trim() || "(no narration)",
+      row.bankReference ?? "",
+      debit,
+      credit,
+      row.balanceAfter?.toDecimalString() ?? "",
+    ]);
+  }
+  const parsed = withPrintedTotals(
+    withOpeningBalance(parseStatementRows(table, currency), read.openingPrinted),
+    read.closingPrinted,
+    null,
+  );
+  if (parsed.rows.length !== read.rows.length) {
+    throw new StatementParseError(
+      `That statement could not be read reliably: the ${read.readerId} reader found ` +
+        `${read.rows.length} transactions but only ${parsed.rows.length} could be carried ` +
+        "into the import. Nothing has been imported.",
+    );
+  }
+  if (parsed.verdict.trust === "BROKEN") refuse(parsed);
+  // Readers do not report the account yet; the shared letterhead reader does.
+  const suffix =
+    (read.accountHint ? read.accountHint.replace(/\D/g, "").slice(-4) || null : null) ??
+    readStatementHeader(lines, currency).accountSuffix;
+  return {
+    ...withoutMachineIds(parsed),
+    header: {
+      accountSuffix: suffix,
+      periodFrom: read.periodStart.toISO(),
+      periodTo: read.periodEnd.toISO(),
+    },
+  };
 }
 
 /**
@@ -593,4 +724,4 @@ function withoutMachineIds(parsed: ParsedStatement): ParsedStatement {
 }
 
 /** Internals, exposed for the spec — not part of the module's contract. */
-export const __test__ = { geometryBeats, toRecords, toRow, takeTail, isFurniture, withoutMachineIds, whyThereIsNoText, readProvenance, passwordProblem };
+export const __test__ = { fromBankReader, refuseIfMostlyDropped, geometryBeats, toRecords, toRow, takeTail, isFurniture, withoutMachineIds, whyThereIsNoText, readProvenance, passwordProblem };

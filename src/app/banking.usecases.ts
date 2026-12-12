@@ -32,6 +32,7 @@ import {
   ImportBatchRecord,
   type ImportDiagnostics,
   ImportRepository,
+  RowStatusPatch,
   MatchTarget,
   MatchableRow,
   MonthBudget,
@@ -65,7 +66,7 @@ import {
   type MismatchExplanation,
   type PrintedRow,
 } from "@/domain/balance-health";
-import { OpenAccount, RecordTransaction, SeedChartOfAccounts } from "@/app/ledger.usecases";
+import { OpenAccount, RecordTransaction, type RecordTransactionInput, SeedChartOfAccounts } from "@/app/ledger.usecases";
 
 /* ═══ OpenCashAccount ═════════════════════════════════════════════════ */
 
@@ -422,6 +423,43 @@ export class StageStatementImport
     private readonly balances?: BalanceQuery,
   ) {}
 
+  /** Refuse a proven wrong destination before matching or writing any rows. */
+  private async identityConflict(input: StageStatementImportInput, account: Account): Promise<string | null> {
+    const suffix = input.diagnostics?.statement?.accountSuffix;
+    if (!suffix || !/^\d{4}$/.test(suffix)) return null;
+    const wrongDestination = `This statement does not belong to ${account.displayName}. Choose the account this statement belongs to; nothing has been imported.`;
+    if (account.accountNumberSuffix && account.accountNumberSuffix !== suffix) return wrongDestination;
+
+    const owned = new Map((await this.accounts.list(input.userId, { includeClosed: true }))
+      .map((candidate) => [candidate.id.value, candidate]));
+    const identities = new Map<string, Set<string>>();
+    let before: string | undefined;
+    do {
+      const page = await this.imports.pageBatches(input.userId, { before, limit: HISTORY_DEPTH });
+      for (const batch of page.batches) {
+        const printed = batch.diagnostics?.statement?.accountSuffix;
+        if (batch.kind !== "BANK_STATEMENT" || batch.status === "UNDONE" || batch.status === "FAILED" ||
+          !batch.accountId || !owned.has(batch.accountId.value) || !printed || !/^\d{4}$/.test(printed)) continue;
+        const known = identities.get(batch.accountId.value) ?? new Set<string>();
+        known.add(printed);
+        identities.set(batch.accountId.value, known);
+      }
+      before = page.olderCursor ?? undefined;
+    } while (before);
+
+    const selected = identities.get(account.id.value);
+    if (!account.accountNumberSuffix && selected?.size === 1 && !selected.has(suffix)) return wrongDestination;
+    const matching = [...owned.values()].filter((candidate) => {
+      if (candidate.accountNumberSuffix) return candidate.accountNumberSuffix === suffix;
+      const known = identities.get(candidate.id.value);
+      return known?.size === 1 && known.has(suffix);
+    });
+    if (matching.length === 1 && !matching[0].id.equals(account.id)) {
+      return `This statement belongs to ${matching[0].displayName}, not ${account.displayName}. Choose ${matching[0].displayName}; nothing has been imported.`;
+    }
+    return null;
+  }
+
   /**
    * Does this statement start where the ledger left off?
    *
@@ -472,10 +510,10 @@ export class StageStatementImport
    * already imported, are questions about the account's history, and this is
    * the only place both are in scope.
    *
-   * All of it is a warning and none of it is a refusal. A statement whose
-   * account number does not match may be a genuinely mis-selected account or a
-   * bank that prints a different number on its exports, and refusing on that
-   * basis would block a correct import over a formatting choice.
+   * These history diagnostics remain warnings. Proven destination identity
+   * conflicts are refused separately before staging. Unknown or ambiguous
+   * statement identity cannot prove a destination, so it must not be used to
+   * guess an account or refuse a valid import.
    */
   private withHistory(
     diagnostics: ImportDiagnostics,
@@ -580,6 +618,9 @@ export class StageStatementImport
       return Err(new ValidationError(`${account.displayName} is closed.`));
     }
 
+    const identityConflict = await this.identityConflict(input, account);
+    if (identityConflict) return Err(new ValidationError(identityConflict));
+
     // I02: the same bytes are a no-op, and saying so is better than staging 200
     // rows the user then has to reject one by one.
     const seen = input.allowReimport
@@ -635,7 +676,10 @@ export class StageStatementImport
       range: window,
       limit: Count(5000),
     });
-    const targets = StageStatementImport.targetsFor(existing.transactions, input.accountId);
+    const targets = StageStatementImport.targetsFor(
+      await this.ownedBy(input.userId, input.accountId, existing.transactions),
+      input.accountId,
+    );
 
     const fingerprints = input.statement.rows.map((row) =>
       fingerprintOf({
@@ -758,6 +802,35 @@ export class StageStatementImport
    * would make the matcher compare every incoming debit against the ledger's
    * credits, find nothing, and cheerfully re-import the whole file.
    */
+  /**
+   * The transactions that are this account's own (12h decision, owner: "each
+   * account is independent").
+   *
+   * A row is "Looks familiar" only against a transaction already in the SAME
+   * account. A transaction imported from another account's statement — the
+   * other side of an own-account transfer included — never holds a row here,
+   * even though one of its legs touches this account: that statement speaks for
+   * its own account, this one for this account. Manual entries (no import batch)
+   * are this account's when they touch it, as before.
+   */
+  private async ownedBy(
+    userId: UserId,
+    accountId: AccountId,
+    transactions: readonly Transaction[],
+  ): Promise<readonly Transaction[]> {
+    const batchIds = [
+      ...new Set(transactions.flatMap((txn) => (txn.context.importBatchId ? [txn.context.importBatchId] : []))),
+    ];
+    const foreign = new Set<string>();
+    for (const id of batchIds) {
+      const batch = await this.imports.findBatch(userId, id);
+      if (batch?.accountId && !batch.accountId.equals(accountId)) foreign.add(id);
+    }
+    return transactions.filter(
+      (txn) => !txn.context.importBatchId || !foreign.has(txn.context.importBatchId),
+    );
+  }
+
   static targetsFor(
     transactions: readonly Transaction[],
     accountId: AccountId,
@@ -982,6 +1055,13 @@ export class SmartReviewImport
          * than as inferred.
          */
         account.code.toString() !== SystemAccountCodes.transfersInTransit &&
+        /*
+         * Bank, cash and wallet accounts are never inferred (owner's decision,
+         * 2026-12-12): each one is filled only by its own statement or by hand.
+         * A self-transfer out of Axis parks in Transfers in Transit instead of
+         * writing into SBI, so no account's history depends on another's import.
+         */
+        !INDEPENDENT_SUBTYPES.has(account.subtype ?? "") &&
         !(batch.accountId && account.id.equals(batch.accountId)),
     );
 
@@ -999,6 +1079,8 @@ export class SmartReviewImport
         (account) => account.code.toString() === SystemAccountCodes.transfersInTransit,
       )?.id ?? null;
 
+    // Collected and written in one transaction (12h): one commit, not one per row.
+    const patches: { rowId: string; patch: RowStatusPatch }[] = [];
     let confirmed = 0;
     let inferredTransfers = 0;
     let recategorised = 0;
@@ -1007,10 +1089,7 @@ export class SmartReviewImport
 
     for (const row of rows) {
       if (row.proposedAccountId) {
-        await this.imports.setRowStatus(input.userId, row.id, {
-          status: "CONFIRMED",
-          proposedAccountId: row.proposedAccountId,
-        });
+        patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: row.proposedAccountId } });
         confirmed += 1;
         continue;
       }
@@ -1021,10 +1100,7 @@ export class SmartReviewImport
           context,
         );
         if (fresh.accountId) {
-          await this.imports.setRowStatus(input.userId, row.id, {
-            status: "CONFIRMED",
-            proposedAccountId: fresh.accountId,
-          });
+          patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: fresh.accountId } });
           confirmed += 1;
           recategorised += 1;
           continue;
@@ -1033,10 +1109,7 @@ export class SmartReviewImport
 
       const inferred = SmartReviewImport.inferCounterAccount(row, transferTargets);
       if (inferred) {
-        await this.imports.setRowStatus(input.userId, row.id, {
-          status: "CONFIRMED",
-          proposedAccountId: inferred,
-        });
+        patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: inferred } });
         confirmed += 1;
         inferredTransfers += 1;
         continue;
@@ -1061,10 +1134,7 @@ export class SmartReviewImport
        * anyone thought to ask.
        */
       if (transitId && row.intent === "TRANSFER") {
-        await this.imports.setRowStatus(input.userId, row.id, {
-          status: "CONFIRMED",
-          proposedAccountId: transitId,
-        });
+        patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: transitId } });
         confirmed += 1;
         parked += 1;
         continue;
@@ -1084,10 +1154,7 @@ export class SmartReviewImport
             ? context.fallbackIncomeId
             : null;
       if (cashFlowFallback) {
-        await this.imports.setRowStatus(input.userId, row.id, {
-          status: "CONFIRMED",
-          proposedAccountId: cashFlowFallback,
-        });
+        patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: cashFlowFallback } });
         confirmed += 1;
         recategorised += 1;
         continue;
@@ -1096,6 +1163,7 @@ export class SmartReviewImport
       needingChoice += 1;
     }
 
+    await this.imports.setRowStatuses(input.userId, patches);
     return Ok({ confirmed, inferredTransfers, recategorised, parked, needingChoice });
   }
 
@@ -1142,6 +1210,9 @@ export class SmartReviewImport
     return score;
   }
 }
+
+/** Account kinds that only their own statement (or manual entry) may write to. */
+const INDEPENDENT_SUBTYPES: ReadonlySet<string> = new Set(["BANK", "SAVINGS", "CASH", "WALLET", "DEPOSIT"]);
 
 /* ═══ PostAllRows (12g) ═══════════════════════════════════════════════ */
 
@@ -1224,16 +1295,15 @@ export class PostAllRows implements UseCase<PostAllRowsInput, PostAllRowsOutput>
     // The guaranteed final fallback: smart review leaves a row only when it has
     // no categoriser context or the chart had no fallback at staging time.
     const leftover = await this.imports.listRows(input.userId, input.batchId, { statuses: ["PARSED"] });
+    const leftoverPatches: { rowId: string; patch: RowStatusPatch }[] = [];
     for (const row of leftover) {
       const target =
         row.proposedAccountId ??
         (row.intent === "TRANSFER" ? transitId : row.direction === "DEBIT" ? expenseId : incomeId);
       if (!row.proposedAccountId && target.equals(transitId)) parked += 1;
-      await this.imports.setRowStatus(input.userId, row.id, {
-        status: "CONFIRMED",
-        proposedAccountId: target,
-      });
+      leftoverPatches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: target } });
     }
+    await this.imports.setRowStatuses(input.userId, leftoverPatches);
 
     const pending = await this.imports.listRows(input.userId, input.batchId, { statuses: ["CONFIRMED"] });
     const uncategorised = pending.filter(
@@ -1364,8 +1434,17 @@ export class PostImportBatch
       statuses: ["CONFIRMED"],
     });
 
-    let posted = 0;
     const problems: { rowId: string; reason: string }[] = [];
+    /*
+     * Everything this run posts goes through one `executeMany` (12h): the
+     * accounts read once, the fingerprints in one query, the transactions and
+     * the row links in one audited database transaction. It was one commit per
+     * row (~1,350 for 450 rows, 13-17 s). A refused input is reported at its
+     * index and does not block the rest, as before.
+     */
+    const inputs: RecordTransactionInput[] = [];
+    const inputRowIds: (string | null)[] = [];
+    const problemRowIds: string[] = [];
     const opening = await this.impliedOpeningBalance(input.userId, account, rows);
     if (opening && !opening.isZero) {
       const equity = await this.accounts.findByCode(
@@ -1381,7 +1460,7 @@ export class PostImportBatch
       }
 
       const firstRow = [...rows].sort((a, b) => a.date.compareTo(b.date) || a.rowIndex - b.rowIndex)[0];
-      const result = await this.record.execute({
+      inputs.push({
         userId: input.userId,
         fromAccountId: opening.isPositive ? equity.id : account.id,
         toAccountId: opening.isPositive ? account.id : equity.id,
@@ -1395,9 +1474,10 @@ export class PostImportBatch
         // did not, so two simultaneous post actions could create it twice.
         fingerprint: importOpeningFingerprint(input.batchId),
       });
-      if (!result.ok) {
-        problems.push({ rowId: firstRow.id, reason: result.error.message });
-      }
+      // The opening is not a row: it links nothing, and its problem is
+      // reported against the first row, as before.
+      inputRowIds.push(null);
+      problemRowIds.push(firstRow.id);
     }
 
     for (const row of rows) {
@@ -1412,7 +1492,7 @@ export class PostImportBatch
         continue;
       }
 
-      const result = await this.record.execute({
+      inputs.push({
         userId: input.userId,
         fromAccountId: sides.from,
         toAccountId: sides.to,
@@ -1431,21 +1511,20 @@ export class PostImportBatch
           occurrence: row.occurrence,
         }),
       });
-
-      if (!result.ok) {
-        problems.push({ rowId: row.id, reason: result.error.message });
-        continue;
-      }
-
-      posted += 1;
-      await this.imports.setRowStatus(input.userId, row.id, {
-        status: "CONFIRMED",
-        matchedTransactionId: result.value.transactionId.value,
-        // Null pass distinguishes "this row became this transaction" from "this
-        // row duplicated that one", which pass 1-3 mean.
-        matchPass: null,
-      });
+      // The link (matchedTransactionId, null pass — "this row became this
+      // transaction", not "duplicated that one") is written with the posting.
+      inputRowIds.push(row.id);
+      problemRowIds.push(row.id);
     }
+
+    const { results } = await this.record.executeMany(input.userId, inputs, this.clock.now(), {
+      importRowIds: inputRowIds,
+    });
+    let posted = 0;
+    results.forEach((result, index) => {
+      if (!result.ok) problems.push({ rowId: problemRowIds[index], reason: result.error.message });
+      else if (inputRowIds[index] !== null) posted += 1;
+    });
 
     const afterRows = await this.imports.listRows(input.userId, input.batchId);
     const stillPending = afterRows.some(

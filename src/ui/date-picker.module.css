@@ -38,7 +38,7 @@
   padding: 6px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 0;
-  background: #141414;
+  background: var(--pop-menu, #141414);
   color: rgba(255, 255, 255, 0.9);
   box-shadow: none;
   z-index: 1000;
@@ -119,15 +119,15 @@
   right: 30%;
   bottom: 5px;
   height: 1px;
-  background: #e5fe40;
+  background: var(--pop-accent, #e5fe40);
 }
 .day[data-selected] {
-  background: #e5fe40;
-  color: #0d0d0d;
+  background: var(--pop-accent, #e5fe40);
+  color: var(--pop-on-accent, #0d0d0d);
   font-weight: 700;
   opacity: 1;
 }
-.day[data-selected][data-today]::after { background: #0d0d0d; }
+.day[data-selected][data-today]::after { background: var(--pop-on-accent, #0d0d0d); }
 .day[data-disabled] { opacity: 0.2; cursor: not-allowed; background: transparent; }
 
 .pickGrid {
@@ -143,7 +143,7 @@
   font-weight: 500;
 }
 .pick:hover { background: rgba(255, 255, 255, 0.05); }
-.pick[data-current="true"] { background: #e5fe40; color: #0d0d0d; font-weight: 700; }
+.pick[data-current="true"] { background: var(--pop-accent, #e5fe40); color: var(--pop-on-accent, #0d0d0d); font-weight: 700; }
 
 .footer {
   display: flex;
@@ -171,7 +171,7 @@
 .pick:focus-visible,
 .link:focus-visible,
 .iconButton:focus-visible {
-  outline: 2px solid #e5fe40;
+  outline: 2px solid var(--pop-accent, #e5fe40);
   outline-offset: -2px;
 }
 

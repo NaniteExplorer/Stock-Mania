@@ -33,6 +33,10 @@ import {
   updateCashAccountAction,
 } from "../actions";
 import BalanceChart from "./balance-chart";
+import StatementPassword from "./statement-password";
+import ManualEntry, { type EntryOption } from "./manual-entry";
+import { AccountType } from "@/domain/accounts";
+import { statementPasswordInfo } from "@/infra/statement-passwords";
 import ReconcilePanel from "./reconcile-panel";
 import TransactionList from "./transaction-list";
 import TransactionFilters from "./transaction-filters";
@@ -192,6 +196,12 @@ export default async function Page({
             {account.isClosed ? "Closed" : "Open"}
           </span>
         </p>
+        {!account.isSystem && (
+          <StatementPassword
+            accountId={account.id.value}
+            info={await statementPasswordInfo(userId, account.id.value)}
+          />
+        )}
         <FreshnessLine accountId={account.id.value} freshness={describeFreshness(importSummary, today)} />
       </div>
 
@@ -337,6 +347,28 @@ export default async function Page({
               </div>
             </>
           </ActionForm>
+        </Panel>
+      )}
+
+      {/* ── Manual entry (for accounts with no statement, e.g. Cash) ────── */}
+      {!account.isSystem && account.acceptsPostings && account.type === AccountType.ASSET && (
+        <Panel
+          title="Add an entry"
+          description="For money with no statement to import, like cash. Each entry is balanced and can be undone."
+        >
+          <ManualEntry
+            accountId={account.id.value}
+            today={today.toISO()}
+            expenses={entryOptions(accounts, (a) => a.type === AccountType.EXPENSE)}
+            incomes={entryOptions(accounts, (a) => a.type === AccountType.INCOME)}
+            ownAccounts={entryOptions(
+              accounts,
+              (a) =>
+                (a.type === AccountType.ASSET || a.type === AccountType.LIABILITY) &&
+                !a.isSystem &&
+                !a.id.equals(account.id),
+            )}
+          />
         </Panel>
       )}
 
@@ -554,4 +586,16 @@ function monthLabel(date: CalendarDate): string {
 function dayLabel(date: CalendarDate): string {
   const [year, month, day] = date.toISO().split("-");
   return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
+}
+
+type ChartAccount = Awaited<ReturnType<ReturnType<typeof services>["repositories"]["accounts"]["list"]>>[number];
+
+/** Postable, open accounts matching `keep`, labelled by their chart path. */
+function entryOptions(accounts: readonly ChartAccount[], keep: (a: ChartAccount) => boolean): EntryOption[] {
+  // Group headings (anything with a child account) are not postable choices.
+  const parents = new Set(accounts.map((a) => a.parentId?.value).filter(Boolean));
+  return accounts
+    .filter((a) => a.acceptsPostings && !a.isClosed && !parents.has(a.id.value) && keep(a))
+    .map((a) => ({ id: a.id.value, label: a.code.toString().replace(/^(Expenses|Income|Assets|Liabilities):/, "") }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }

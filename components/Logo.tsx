@@ -3,25 +3,26 @@ import { BRAND } from "@/branding/brand";
 import pop from "@/ui/shell/shell.module.css";
 
 /**
- * The one stockMania mark (plan: _architecture/requirements/cred-auth-404-logo.md):
- * square accent tile with a 3px hard edge and a dark square-cap tick. Colours come
- * from the `--pop-*` tokens (`.popTokens`), so it renders correctly anywhere.
+ * The one Kosh mark, "the notch" (plan: _architecture/requirements/kosh-rename.md):
+ * white square tile with a K cut in and the top-right corner clipped in accent lime.
+ * Colours come from the `--pop-*` tokens (`.popTokens`), so it renders correctly anywhere.
  * `app/icon.svg` is the same artwork as a static asset.
  */
 export const Logo = ({ className }: { className?: string; variant?: "pop" }) => (
   <svg viewBox="0 0 32 32" className={cn(pop.popTokens, pop.mark, className)} role="img" aria-label={`${BRAND.name} logo`}>
+    <path d="M0 0H23L32 9V32H0Z" className={pop.markTile} />
+    <path d="M25 0H32V7Z" className={pop.markNotch} />
     <path
-      d="M7 20 L13 15 L17 18 L25 10"
+      d="M8 8V24M8 16L17 8M11 13L18 24"
       fill="none"
       className={pop.markTick}
-      strokeWidth="2.2"
+      strokeWidth="3.2"
       strokeLinecap="square"
-      strokeLinejoin="miter"
     />
   </svg>
 );
 
-/** Full brand lockup: mark + "stock" / serif "Mania" wordmark, optional caps subtitle. */
+/** Full brand lockup: mark + "Kosh" wordmark, optional caps subtitle. */
 export const BrandMark = ({
   className,
   logoClassName,
@@ -39,7 +40,7 @@ export const BrandMark = ({
     <Logo className={logoClassName} />
     <span>
       <span className={cn(pop.wordmark, wordmarkClassName)}>
-        stock<span className={pop.wordmarkSerif}>Mania</span>
+        {BRAND.name}
       </span>
       {subtitle && <span className={pop.eyebrow}>{subtitle}</span>}
     </span>

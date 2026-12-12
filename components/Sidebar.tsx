@@ -20,7 +20,7 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
 
   return (
     <aside className={styles.sidebar}>
-      <Link href="/" className={styles.sidebarBrand} aria-label="stockMania home">
+      <Link href="/" className={styles.sidebarBrand} aria-label="Kosh home">
         <BrandMark variant="pop" subtitle="Wealth OS" />
       </Link>
 

@@ -317,6 +317,98 @@ export class RecordTransaction
   ) {}
 
   async execute(input: RecordTransactionInput): Promise<Result<RecordTransactionOutput, AppError>> {
+    const shape = RecordTransaction.checkShape(input);
+    if (!shape.ok) return shape;
+
+    const [from, to] = await Promise.all([
+      this.accounts.findById(input.userId, input.fromAccountId),
+      this.accounts.findById(input.userId, input.toAccountId),
+    ]);
+
+    // An imported row we already have is a friendly no-op, not an error — the
+    // unique index would otherwise surface as a driver exception.
+    const seen = input.fingerprint
+      ? await this.journal.existsWithFingerprint(input.userId, input.fingerprint)
+      : false;
+
+    const built = RecordTransaction.prepare(input, from, to, seen);
+    if (!built.ok) return built;
+    const txn = built.value;
+
+    await this.journal.save(txn);
+
+    return Ok({ transactionId: txn.id, kind: txn.kind, warnings: txn.warnings });
+  }
+
+  /**
+   * Records many movements for one user in one audited database transaction
+   * (12h — "Add all rows" made ~1,350 separate commits).
+   *
+   * Every input is checked exactly as {@link execute} checks it, with the same
+   * messages; a refused input becomes an `Err` at its index and does not block
+   * the rest. The accounts are read once and the fingerprints in one query.
+   * The accepted transactions are saved with `saveBatch`, all or nothing, and
+   * `importRowLinks` (index -> import row id) are written in that same database
+   * transaction, so a row can never be left confirmed but unlinked.
+   */
+  async executeMany(
+    userId: UserId,
+    inputs: readonly RecordTransactionInput[],
+    at: Date,
+    options?: { importRowIds?: readonly (string | null)[] },
+  ): Promise<{ results: Result<RecordTransactionOutput, AppError>[]; requestId: string | null }> {
+    const results: Result<RecordTransactionOutput, AppError>[] = [];
+    if (inputs.length === 0) return { results, requestId: null };
+
+    const chart = await this.accounts.list(userId, { includeClosed: true });
+    const byId = new Map(chart.map((account) => [account.id.value, account]));
+    const fingerprints = inputs.flatMap((input) => (input.fingerprint ? [input.fingerprint] : []));
+    const existing = fingerprints.length > 0
+      ? await this.journal.findExistingFingerprints(userId, fingerprints)
+      : new Set<string>();
+    const claimed = new Set<string>();
+
+    const txns: Transaction[] = [];
+    const links: { rowId: string; transactionId: string }[] = [];
+    inputs.forEach((input, index) => {
+      if (input.userId.value !== userId.value) {
+        results.push(Err(new ValidationError("This transaction belongs to another user.")));
+        return;
+      }
+      const shape = RecordTransaction.checkShape(input);
+      if (!shape.ok) {
+        results.push(shape);
+        return;
+      }
+      const seen =
+        input.fingerprint !== null &&
+        input.fingerprint !== undefined &&
+        (existing.has(input.fingerprint) || claimed.has(input.fingerprint));
+      const built = RecordTransaction.prepare(
+        input,
+        byId.get(input.fromAccountId.value) ?? null,
+        byId.get(input.toAccountId.value) ?? null,
+        seen,
+      );
+      if (!built.ok) {
+        results.push(built);
+        return;
+      }
+      const txn = built.value;
+      if (input.fingerprint) claimed.add(input.fingerprint);
+      txns.push(txn);
+      const rowId = options?.importRowIds?.[index];
+      if (rowId) links.push({ rowId, transactionId: txn.id.value });
+      results.push(Ok({ transactionId: txn.id, kind: txn.kind, warnings: txn.warnings }));
+    });
+
+    if (txns.length === 0) return { results, requestId: null };
+    const { requestId } = await this.journal.saveBatch(userId, txns, at, { importRowLinks: links });
+    return { results, requestId };
+  }
+
+  /** The checks that need no database. */
+  private static checkShape(input: RecordTransactionInput): Result<void, AppError> {
     if (!input.amount.isPositive) {
       return Err(
         new ValidationError("Enter an amount greater than zero.", {
@@ -338,11 +430,16 @@ export class RecordTransaction
         }),
       );
     }
+    return Ok(undefined);
+  }
 
-    const [from, to] = await Promise.all([
-      this.accounts.findById(input.userId, input.fromAccountId),
-      this.accounts.findById(input.userId, input.toAccountId),
-    ]);
+  /** The account checks, the duplicate check, and the build — shared by both paths. */
+  private static prepare(
+    input: RecordTransactionInput,
+    from: Account | null,
+    to: Account | null,
+    fingerprintSeen: boolean,
+  ): Result<Transaction, AppError> {
     if (!from) return Err(new NotFoundError("Source account", input.fromAccountId.value));
     if (!to) return Err(new NotFoundError("Destination account", input.toAccountId.value));
 
@@ -361,17 +458,12 @@ export class RecordTransaction
       );
     }
 
-    // An imported row we already have is a friendly no-op, not an error — the
-    // unique index would otherwise surface as a driver exception.
-    if (input.fingerprint) {
-      const seen = await this.journal.existsWithFingerprint(input.userId, input.fingerprint);
-      if (seen) {
-        return Err(
-          new ValidationError("This transaction is already recorded.", {
-            fingerprint: ["Duplicate"],
-          }),
-        );
-      }
+    if (input.fingerprint && fingerprintSeen) {
+      return Err(
+        new ValidationError("This transaction is already recorded.", {
+          fingerprint: ["Duplicate"],
+        }),
+      );
     }
 
     const context = {
@@ -390,13 +482,7 @@ export class RecordTransaction
       categoryId: input.categoryId ?? null,
     };
 
-    const built = RecordTransaction.build(from, to, context, movement, input.chargeDeductibility);
-    if (!built.ok) return built;
-    const txn = built.value;
-
-    await this.journal.save(txn);
-
-    return Ok({ transactionId: txn.id, kind: txn.kind, warnings: txn.warnings });
+    return RecordTransaction.build(from, to, context, movement, input.chargeDeductibility);
   }
 
   /**

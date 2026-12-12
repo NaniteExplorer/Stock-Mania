@@ -70,6 +70,18 @@ async function main() {
     }
   }
 
+  // Every round trip to libSQL is counted (12h budget). Statements run inside
+  // one transaction go through the transaction object and count once, via
+  // `transaction` — which is the point: one commit, not one per row.
+  let dbCalls = 0;
+  for (const method of ["execute", "batch", "transaction"] as const) {
+    const original = (client[method] as (...args: unknown[]) => unknown).bind(client);
+    (client as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
+      dbCalls += 1;
+      return original(...args);
+    };
+  }
+
   const now = new Date("2026-06-01T10:00:00Z");
   const clock = new FixedClock(now);
   const accountRepo = new DrizzleAccountRepository(db);
@@ -234,6 +246,126 @@ async function main() {
     checkBalanceContinuity(parsed.rows, Money.fromRupees("100000")).checked,
     parsed.rows.length,
   );
+
+  /* ── 450 rows: speed, call budget, amounts (12h) ────────────────── */
+
+  section("450 rows post in a bounded number of database calls");
+  const big = await newUser("user_post_all_big");
+  const words = ["UPI-SWIGGY ORDER", "QQZX VENDOR", "NEFT SALARY ACME", "UPI/P2A/self transfer/Other Bank", "ATM WDL", "POS AMAZON"];
+  const bigLines = ["Date,Narration,Withdrawal (Dr),Deposit (Cr),Closing Balance"];
+  let paise = 100000n * 100n;
+  for (let i = 0; i < 450; i++) {
+    const day = new Date(Date.UTC(2026, 3, 1) + Math.floor(i / 3) * 86_400_000);
+    const date = `${String(day.getUTCDate()).padStart(2, "0")}/${String(day.getUTCMonth() + 1).padStart(2, "0")}/${day.getUTCFullYear()}`;
+    const credit = i % 7 === 0;
+    const amount = BigInt(credit ? 90000 + (i % 50) * 101 : 10000 + (i % 37) * 37);
+    paise += credit ? amount : -amount;
+    const rupees = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
+    bigLines.push(`${date},${words[i % words.length]} ${i},${credit ? "" : rupees(amount)},${credit ? rupees(amount) : ""},${rupees(paise)}`);
+  }
+  const printedClosing = `${paise / 100n}.${String(paise % 100n).padStart(2, "0")}`;
+  const bigBatch = await stageCsv(big.userId, big.accountId, bigLines.join("\n"), "post-all-big.csv");
+  const bigStaged = await importRepo.listRows(big.userId, bigBatch);
+  check("450 rows staged", bigStaged.length, 450);
+  const stagedAmounts = new Map(bigStaged.map((row) => [row.id, `${row.direction} ${row.amount.toDecimalString()}`]));
+
+  const callsBefore = dbCalls;
+  const startedAt = performance.now();
+  const bigResult = await postAll.execute({ userId: big.userId, batchId: bigBatch, decision: "CONFIRM" });
+  const elapsed = performance.now() - startedAt;
+  const calls = dbCalls - callsBefore;
+  console.log(`  PostAllRows, 450 rows: ${elapsed.toFixed(0)} ms, ${calls} db calls`);
+  checkTrue("add all succeeds", bigResult.ok);
+  check("all 450 posted", bigResult.ok && bigResult.value.posted, 450);
+  checkTrue(`at most 50 database calls (was ~3,600; got ${calls})`, calls <= 50);
+  check(
+    "the account equals the printed closing balance",
+    (await balances.balanceOf(big.userId, big.accountId, CalendarDate.parse("2026-12-31"))).toDecimalString(),
+    printedClosing,
+  );
+  const bigAfter = await importRepo.listRows(big.userId, bigBatch);
+  check("every row is linked to its transaction", bigAfter.filter((row) => row.matchedTransactionId).length, 450);
+  let amountsKept = 0;
+  for (const row of bigAfter) {
+    const txn = await txnRepo.findById(big.userId, { value: row.matchedTransactionId! } as never);
+    const leg = txn?.postings().find((posting) => posting.accountId.equals(big.accountId));
+    const posted = leg ? `${leg.isDebit ? "CREDIT" : "DEBIT"} ${leg.amount.toDecimalString()}` : null;
+    if (posted === stagedAmounts.get(row.id) && posted === `${row.direction} ${row.amount.toDecimalString()}`) amountsKept += 1;
+  }
+  check("every amount and direction is unchanged", amountsKept, 450);
+  const bigAgain = await postAll.execute({ userId: big.userId, batchId: bigBatch, decision: "CONFIRM" });
+  check("a second run posts nothing", bigAgain.ok && bigAgain.value.posted, 0);
+
+  section("an undone batch is refused");
+  const undoneBatch = await stageCsv(big.userId, big.accountId, STATEMENT, "post-all-undone.csv");
+  await importRepo.setBatchOutcome(big.userId, undoneBatch, { status: "UNDONE" });
+  const undone = await postAll.execute({ userId: big.userId, batchId: undoneBatch, decision: "CONFIRM" });
+  checkTrue("refused", !undone.ok && undone.error.message.includes("undone"));
+  check(
+    "and nothing was posted",
+    (await importRepo.listRows(big.userId, undoneBatch, { statuses: ["PARSED", "MATCHED"] })).length,
+    (await importRepo.listRows(big.userId, undoneBatch)).length,
+  );
+
+  /* ── Duplicates are per account (12h decision) ───────────────────── */
+
+  section("a match in another account never holds a row");
+  const c = await newUser("user_post_all_cross");
+  const zeta = await openCash.execute({
+    userId: c.userId,
+    name: "Zeta Bank",
+    subtype: "BANK",
+    openingBalance: Money.fromRupees("50000"),
+    openingBalanceOn: CalendarDate.parse("2026-03-31"),
+  });
+  if (!zeta.ok) throw new Error("second account setup failed");
+  const zetaId = zeta.value.accountId;
+  const SENT = `Date,Narration,Withdrawal (Dr),Deposit (Cr),Closing Balance
+05/04/2026,NEFT self transfer to Zeta Bank,2000.00,,98000.00`;
+  const RECEIVED = `Date,Narration,Withdrawal (Dr),Deposit (Cr),Closing Balance
+05/04/2026,NEFT self transfer from Test Savings,,2000.00,52000.00`;
+  const sentBatch = await stageCsv(c.userId, c.accountId, SENT, "cross-sent.csv");
+  const sent = await postAll.execute({ userId: c.userId, batchId: sentBatch, decision: "CONFIRM" });
+  check("the sending side posts", sent.ok && sent.value.posted, 1);
+  const sentRow = (await importRepo.listRows(c.userId, sentBatch))[0];
+  // Bank accounts are independent (2026-12-12): the other side is the transit
+  // holding, never Zeta Bank itself, so Zeta stays empty until its own import.
+  const cTransit = (await accountRepo.findByCode(c.userId, AccountCode.parse(SystemAccountCodes.transfersInTransit)))!;
+  check("and parks it in Transfers in Transit, not Zeta Bank", sentRow.proposedAccountId?.value, cTransit.id.value);
+
+  const receivedBatch = await stageCsv(c.userId, zetaId, RECEIVED, "cross-received.csv");
+  const receivedRows = await importRepo.listRows(c.userId, receivedBatch);
+  check("the receiving side is not held as familiar", receivedRows.filter((row) => row.status === "MATCHED").length, 0);
+  const received = await postAll.execute({ userId: c.userId, batchId: receivedBatch, decision: "CONFIRM" });
+  check("the receiving side posts its own row", received.ok && received.value.posted, 1);
+  check("nothing held", received.ok && received.value.held, 0);
+
+  section("a match in the same account still holds a row");
+  const again = await stage.execute({
+    userId: c.userId,
+    accountId: zetaId,
+    fileName: "cross-received-again.csv",
+    fileHash: "sha256-cross-received-again",
+    statement: toBankingStatement(parseStatementRows(parseDelimitedText(RECEIVED))),
+  });
+  if (!again.ok) throw new Error(again.error.message);
+  check(
+    "re-importing into the same account holds the row",
+    (await importRepo.listRows(c.userId, again.value.batchId)).filter((row) => row.status === "MATCHED").length,
+    1,
+  );
+  const againPosted = await postAll.execute({ userId: c.userId, batchId: again.value.batchId, decision: "CONFIRM" });
+  check("and adds nothing", againPosted.ok && againPosted.value.posted, 0);
+  const sentAgain = await stage.execute({
+    userId: c.userId,
+    accountId: c.accountId,
+    fileName: "cross-sent-again.csv",
+    fileHash: "sha256-cross-sent-again",
+    statement: toBankingStatement(parseStatementRows(parseDelimitedText(SENT))),
+  });
+  if (!sentAgain.ok) throw new Error(sentAgain.error.message);
+  const sentAgainPosted = await postAll.execute({ userId: c.userId, batchId: sentAgain.value.batchId, decision: "CONFIRM" });
+  check("re-importing the sending side adds nothing either", sentAgainPosted.ok && sentAgainPosted.value.posted, 0);
 
   client.close();
   done();

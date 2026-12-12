@@ -238,9 +238,10 @@ export function DatePicker({
       <button
         type="button"
         className={styles.iconButton}
-        tabIndex={-1}
         disabled={disabled}
         aria-label="Open calendar"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => (open ? close(true) : openPopup())}
       >

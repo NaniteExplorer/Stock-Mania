@@ -1266,6 +1266,15 @@ export interface ImportCoverageCell {
  * and belongs here rather than in a use case: the hash is the only thing that can
  * answer it, and asking the question anywhere else means one caller will forget.
  */
+/** A change to one staged row; an omitted field keeps its stored value. */
+export interface RowStatusPatch {
+  status: ImportRowStatus;
+  proposedAccountId?: AccountId | null;
+  matchedTransactionId?: string | null;
+  matchPass?: Ordinal | null;
+  rejectedReason?: string | null;
+}
+
 export interface ImportRepository {
   findBatchByFileHash(userId: UserId, fileHash: string): Promise<ImportBatchRecord | null>;
 
@@ -1304,16 +1313,15 @@ export interface ImportRepository {
     userId: UserId,
   ): Promise<readonly { accountId: string; rows: Count; batches: Count }[]>;
 
-  setRowStatus(
+  setRowStatus(userId: UserId, rowId: string, patch: RowStatusPatch): Promise<void>;
+
+  /**
+   * Many {@link setRowStatus} patches in one database transaction (12h): either
+   * all land or none do, and a 450-row statement is one commit rather than 450.
+   */
+  setRowStatuses(
     userId: UserId,
-    rowId: string,
-    patch: {
-      status: ImportRowStatus;
-      proposedAccountId?: AccountId | null;
-      matchedTransactionId?: string | null;
-      matchPass?: Ordinal | null;
-      rejectedReason?: string | null;
-    },
+    patches: readonly { rowId: string; patch: RowStatusPatch }[],
   ): Promise<void>;
 
   /** Records the outcome counts once a batch has been posted or undone. */

@@ -14,7 +14,7 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
   return (
     <html lang="en" className={`${displayFont.variable} ${sansFont.variable}`}>
       <body>
-        <title>Something went wrong | stockMania</title>
+        <title>Something went wrong | Kosh</title>
         <main className={s.screen} role="alert">
           <BrandMark />
           <span className={s.eyebrow}>Unexpected error</span>

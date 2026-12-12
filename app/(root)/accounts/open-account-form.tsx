@@ -44,9 +44,10 @@ export default function OpenAccountForm({
   const [name, setName] = React.useState("");
   const [nameTouched, setNameTouched] = React.useState(false);
 
-  const shortName = findFinancialProvider(bank)?.shortName ?? bank.trim();
+  const isCash = kind === "CASH";
+  const shortName = isCash ? "" : (findFinancialProvider(bank)?.shortName ?? bank.trim());
   const suggested = suggestAccountName(shortName, kind);
-  const shownName = nameTouched ? name : bank.trim() ? suggested : name;
+  const shownName = nameTouched ? name : isCash ? (name || "Cash") : bank.trim() ? suggested : name;
 
   /*
    * The same server action, wrapped so a success resets the form and closes the
@@ -72,6 +73,8 @@ export default function OpenAccountForm({
   return (
     <form key={formKey} action={action} className={styles.form}>
       <div className={styles.formBody}>
+        {/* Cash in hand lives at home: no bank, no statement, every entry is manual. */}
+        {kind !== "CASH" && (
         <PopField name="institution" label="Bank or provider" error={errors.institution?.[0]}>
           {(props) => (
             <div className={styles.picker}>
@@ -85,11 +88,12 @@ export default function OpenAccountForm({
             </div>
           )}
         </PopField>
+        )}
 
         <PopField
           name="name"
           label="Account name"
-          hint={!nameTouched && bank.trim() ? "Filled in from the bank; change it if you like." : undefined}
+          hint={isCash ? "Cash kept at home. No bank or statement; add each entry by hand from the account page." : !nameTouched && bank.trim() ? "Filled in from the bank; change it if you like." : undefined}
           error={errors.name?.[0]}
         >
           {(props) => (
@@ -111,7 +115,7 @@ export default function OpenAccountForm({
 
         <PopField name="subtype" label="Kind" error={errors.subtype?.[0]}>
           {(props) => (
-            <KindSelect {...props} name="subtype" value={kind} onChange={setKind} options={ACCOUNT_KINDS} />
+            <KindSelect {...props} name="subtype" value={kind} onChange={(next: string) => { if ((next === "CASH") !== (kind === "CASH")) setBank(""); setKind(next); }} options={ACCOUNT_KINDS} />
           )}
         </PopField>
 

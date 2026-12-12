@@ -48,9 +48,9 @@ import {
   normalizeCatalogText,
   verifiedIsin,
 } from "@/domain/instrument-catalog";
-import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
+import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type SaveBatchOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
 import type { AccountMovementSource, LedgerMovement } from "@/domain/balance-health";
-import { BudgetRepository, CategoryRuleRepository, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
+import { BudgetRepository, CategoryRuleRepository, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, RowStatusPatch, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
 import { auditEvents, goldLeases, institutions, users as usersTable, ledgerEvents, netWorthSnapshots, projectionCache, taxSettings, priceBars, budgets, categoryRules, corporateActions, counterparties, creditCardTerms, depositContributions, depositTerms, fxRates, importBatches, importRows, instrumentCatalog, instrumentCatalogFetches, instrumentCatalogLinks, instrumentCatalogListings, instrumentProviderMappings, instruments, ledgerAccounts, loanPrepayments, loanTerms, lotMatches, lots, npsHoldings, postings, priceDivergences, priceQuotes, schemeRates, trades, transactions } from "@/infra/db/schema";
 import { Database } from "@/infra/db/client";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, min, ne, or, sql } from "drizzle-orm";
@@ -659,9 +659,9 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     userId: UserId,
     txns: readonly Transaction[],
     at: Date,
-    options?: AuditOptions,
+    options?: SaveBatchOptions,
   ): Promise<{ requestId: string }> {
-    return this.audited(userId, at, options, async (uow, _q, requestId) => {
+    return this.audited(userId, at, options, async (uow, q, requestId) => {
       for (const txn of txns) {
         if (txn.userId.value !== userId.value) throw new Error("saveBatch: transaction belongs to another user");
         const legs = TransactionMapper.toPostingRows(txn);
@@ -684,6 +684,14 @@ export class DrizzleTransactionRepository implements TransactionRepository {
             return { result: undefined, after: { at: at.toISOString() } };
           },
         });
+      }
+      // Same SQL transaction as the postings: a row is linked exactly when its
+      // transaction exists. Scoped by user, so a foreign row id updates nothing.
+      for (const link of options?.importRowLinks ?? []) {
+        await q
+          .update(importRows)
+          .set({ matchedTransactionId: link.transactionId, matchPass: null, updatedAt: at })
+          .where(and(eq(importRows.userId, userId.value), eq(importRows.id, link.rowId)));
       }
       return { requestId };
     });
@@ -2590,6 +2598,56 @@ export class DrizzleImportRepository implements ImportRepository {
         updatedAt: new Date(),
       })
       .where(and(eq(importRows.userId, userId.value), eq(importRows.id, rowId)));
+  }
+
+  /**
+   * {@link setRowStatus} for many rows in one database transaction (12h): one read
+   * of the rows, one update each, one commit. Same patch semantics — an omitted
+   * field keeps its stored value; an unknown or foreign row id is skipped.
+   */
+  async setRowStatuses(
+    userId: UserId,
+    patches: readonly { rowId: string; patch: RowStatusPatch }[],
+  ): Promise<void> {
+    if (patches.length === 0) return;
+    await this.db.transaction(async (tx) => {
+      const ids = [...new Set(patches.map((entry) => entry.rowId))];
+      const existingById = new Map<string, typeof importRows.$inferSelect>();
+      for (let i = 0; i < ids.length; i += PARAM_CHUNK) {
+        const found = await tx
+          .select()
+          .from(importRows)
+          .where(and(eq(importRows.userId, userId.value), inArray(importRows.id, ids.slice(i, i + PARAM_CHUNK))));
+        for (const row of found) existingById.set(row.id, row);
+      }
+      const updatedAt = new Date();
+      for (const { rowId, patch } of patches) {
+        const existing = existingById.get(rowId);
+        if (!existing) continue;
+        const current = ImportMapper.toStagedRow(existing);
+        const next: StagedRow = {
+          ...current,
+          status: patch.status,
+          proposedAccountId:
+            patch.proposedAccountId === undefined ? current.proposedAccountId : patch.proposedAccountId,
+        };
+        const values = {
+          status: patch.status,
+          parsedJson: ImportMapper.toParsedJson(next),
+          matchedTransactionId:
+            patch.matchedTransactionId === undefined ? existing.matchedTransactionId : patch.matchedTransactionId,
+          matchPass: patch.matchPass === undefined ? existing.matchPass : patch.matchPass,
+          rejectedReason: patch.rejectedReason === undefined ? existing.rejectedReason : patch.rejectedReason,
+          updatedAt,
+        };
+        await tx
+          .update(importRows)
+          .set(values)
+          .where(and(eq(importRows.userId, userId.value), eq(importRows.id, rowId)));
+        // A later patch for the same row in this call sees this one.
+        existingById.set(rowId, { ...existing, ...values });
+      }
+    });
   }
 
   async setBatchOutcome(

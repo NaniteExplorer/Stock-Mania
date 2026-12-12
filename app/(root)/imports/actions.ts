@@ -18,6 +18,7 @@ import {
 import { COUNTER_ACCOUNT_KINDS, counterAccountKindNames } from "./counter-accounts";
 import { fail, ok, type ActionState } from "@/ui/action-state";
 import { archiveImportDocument } from "@/infra/document-archive";
+import { savedStatementPassword, statementPasswordInfo } from "@/infra/statement-passwords";
 
 export type { ActionState } from "@/ui/action-state";
 
@@ -38,6 +39,10 @@ export type ImportActionState = ActionState & {
   needsPassword?: "prompt" | "retry";
   /** The statement contradicts its own balance; the form offers an override. */
   needsOverride?: boolean;
+  /** The account's note on how its statement password is built (not secret). */
+  passwordHint?: string | null;
+  /** A saved password was tried and did not open the file. */
+  savedPasswordFailed?: boolean;
 };
 
 function revalidateBatch(batchId: string) {
@@ -146,15 +151,47 @@ export async function stageStatementAction(
   const bytes = new Uint8Array(await file.arrayBuffer());
   const fileHash = createHash("sha256").update(bytes).digest("hex");
 
+  /*
+   * Password order: what the user typed, else no password, else the password
+   * saved (encrypted) on this account. The saved one is read only when the file
+   * is actually locked, and is dropped when this call returns.
+   */
   let statement;
   try {
     statement = await parseStatementFile(file, undefined, password);
   } catch (error) {
-    if (error instanceof StatementLockedError) {
-      return { ...fail(error.message), needsPassword: error.wrongPassword ? "retry" : "prompt" };
+    if (!(error instanceof StatementLockedError)) {
+      if (error instanceof StatementParseError) return fail(error.message);
+      throw error;
     }
-    if (error instanceof StatementParseError) return fail(error.message);
-    throw error;
+    const saved = password ? null : await savedStatementPassword(userId, accountId);
+    let savedFailed = false;
+    if (saved) {
+      try {
+        statement = await parseStatementFile(file, undefined, saved);
+      } catch (retryError) {
+        if (!(retryError instanceof StatementLockedError)) {
+          if (retryError instanceof StatementParseError) return fail(retryError.message);
+          throw retryError;
+        }
+        savedFailed = true;
+      }
+    }
+    if (!statement) {
+      const { hint } = await statementPasswordInfo(userId, accountId);
+      return {
+        ...fail(
+          savedFailed
+            ? "The password saved for this account did not open the file. The bank may have " +
+                "changed how it builds the password. Type it below, then update it from the " +
+                "account's \u24d8 button."
+            : error.message,
+        ),
+        needsPassword: error.wrongPassword || savedFailed ? "retry" : "prompt",
+        passwordHint: hint,
+        savedPasswordFailed: savedFailed,
+      };
+    }
   }
 
   /*

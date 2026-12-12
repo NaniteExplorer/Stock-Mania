@@ -2161,6 +2161,30 @@ export const documents = sqliteTable(
   (table) => [uniqueIndex("documents_user_sha_uq").on(table.userId, table.sha256)],
 );
 
+/**
+ * A statement PDF password saved for one account, plus the user's note on how
+ * that bank builds it. Kept out of `ledger_accounts` so the secret never rides
+ * along on the many reads of an account row.
+ *
+ * `ciphertext` is AES-256-GCM (see `src/infra/secret-box.ts`), bound to
+ * `user_id:account_id`; null when only a note is saved. The note is not secret.
+ */
+export const statementPasswords = sqliteTable(
+  "statement_passwords",
+  {
+    accountId: text("account_id")
+      .primaryKey()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    hint: text("hint"),
+    ciphertext: text("ciphertext"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("statement_passwords_user_idx").on(table.userId)],
+);
+
 /* ═══ Projection cache ══════════════════════════════════════════════════ */
 
 /**
