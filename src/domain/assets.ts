@@ -22,7 +22,7 @@ import { Currency, Money } from "@/core/money";
 import { Percentage, Quantity, Rate, UnitPrice } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Count, Days, DaySpan, Ordinal } from "@/core/units";
-import { Account, AccountId, AccountSubtype, AccountType } from "@/domain/accounts";
+import { Account, AccountId, AccountSubtype, AccountType, countsTowardNetWorth } from "@/domain/accounts";
 import { DecliningBalance, type DepreciationModel, type ModelledValue, type Purchase } from "@/domain/depreciation";
 
 /* ═══ BalanceSource (port) ════════════════════════════════════════════ */
@@ -146,6 +146,8 @@ export abstract class CashAsset {
    */
   static classify(account: Account): CashAsset | null {
     if (account.type !== AccountType.ASSET) return null;
+    // Money not yet located is not spendable: it stays out of liquid and runway.
+    if (!countsTowardNetWorth(account.code)) return null;
     switch (account.subtype) {
       case "BANK":
       case "SAVINGS":

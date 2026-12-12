@@ -69,7 +69,8 @@ export { styles as chartStyles };
 const GRID = CHART_GRID;
 const AXIS_TEXT = CHART_AXIS_TEXT;
 const SURFACE = CHART_SURFACE;
-const CURSOR = { stroke: "var(--border-strong)", strokeWidth: 1 };
+/** Dashed hairline crosshair, matching the net worth readout (CRED pass 2026-12-12). */
+export const CURSOR = { stroke: "rgba(255, 255, 255, .35)", strokeWidth: 1, strokeDasharray: "3 3" };
 
 export interface SeriesMeta {
   /** Key into each datum. */
@@ -346,7 +347,7 @@ export function BarSeries({
       <CartesianGrid stroke={GRID} strokeWidth={1} vertical={false} />
       <XAxis dataKey="x" {...axisProps} />
       <YAxis {...axisProps} tickFormatter={(v: number) => moneyTick(v, currency)} width={64} />
-      <Tooltip content={<MoneyTooltip currency={currency} />} cursor={{ fill: "transparent" }} />
+      <Tooltip content={<MoneyTooltip currency={currency} />} cursor={{ fill: "rgba(255, 255, 255, .04)" }} />
       {series.map((item, index) => (
         <Bar
           key={item.id}

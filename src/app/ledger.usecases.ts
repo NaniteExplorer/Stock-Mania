@@ -273,6 +273,8 @@ export interface RecordTransactionInput {
   source?: TransactionSource;
   importBatchId?: string | null;
   fingerprint?: string | null;
+  /** The source's own id (L09: unique among live rows), e.g. "wallet:<recordId>". */
+  externalId?: string | null;
   /** Budget category, for a spend or a receipt. Rejected on a transfer (L12). */
   categoryId?: string | null;
   /**
@@ -476,6 +478,7 @@ export class RecordTransaction
       reference: input.reference ?? null,
       importBatchId: input.importBatchId ?? null,
       fingerprint: input.fingerprint ?? null,
+      externalId: input.externalId ?? null,
     };
     const movement = {
       amount: input.amount,

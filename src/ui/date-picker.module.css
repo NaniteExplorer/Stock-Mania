@@ -178,3 +178,21 @@
 @media (prefers-reduced-motion: reduce) {
   .popup { animation: none; }
 }
+
+/* ── CRED polish (2026-12-12): same card as the chart readouts — darker, brighter
+   hairline, 3px offset edge; selected cells get a thin dark inset so lime reads as a tile. */
+.popup {
+  background: #0d0d0d;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 3px 3px 0 rgba(255, 255, 255, 0.06);
+}
+.day[data-selected],
+.pick[data-current="true"] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.day:hover:not([data-selected]):not([data-disabled]),
+.pick:hover:not([data-current="true"]) { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+
+/* Month picker (src/ui/month-picker.tsx) */
+.monthTrigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 10rem; text-align: left; cursor: pointer; }
+.monthIcon { flex: none; color: rgba(255, 255, 255, 0.5); }
+.placeholder { color: rgba(255, 255, 255, 0.4); }
+.monthPanel { position: absolute; top: calc(100% + 4px); left: 0; width: 264px; }

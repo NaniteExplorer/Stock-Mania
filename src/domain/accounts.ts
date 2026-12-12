@@ -658,6 +658,28 @@ export const SystemAccountCodes = {
 
 export type SystemAccountKey = keyof typeof SystemAccountCodes;
 
+/**
+ * Account codes whose balance is held **outside** net worth (decision of
+ * 2026-12-12, `_architecture/requirements/net-worth-exclude-transit.md`).
+ *
+ * `Transfers in Transit` is an asset in the ledger — the double entry needs it to
+ * be one — but its balance is money the user has not located yet (typically paid
+ * to a wallet that is not linked). Counting it would report wealth nobody can
+ * point at, so every user-facing net worth, assets total, series and liquid
+ * figure leaves it out and shows it separately as "Unmatched transfers". The
+ * accounting identity (B02) and every reconciliation keep using the full ledger.
+ */
+export const NET_WORTH_EXCLUDED_CODES: readonly string[] = [SystemAccountCodes.transfersInTransit];
+
+/**
+ * The one rule for whether an account's balance counts toward net worth.
+ * Descendants of an excluded code are excluded with it.
+ */
+export function countsTowardNetWorth(code: string | { toString(): string }): boolean {
+  const value = String(code);
+  return !NET_WORTH_EXCLUDED_CODES.some((excluded) => value === excluded || value.startsWith(`${excluded}:`));
+}
+
 interface SeedAccount {
   code: string;
   name: string;

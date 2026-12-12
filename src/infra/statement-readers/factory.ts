@@ -3,7 +3,8 @@
  * single most confident one wins. A close tie is refused rather than guessed,
  * because reading a statement with the wrong layout produces confident nonsense.
  */
-import { StatementReadError, type StatementReader, type StatementSource } from "./types";
+import { StatementReadError, type PullSource, type StatementReader, type StatementSource } from "./types";
+import { walletSource } from "./wallet-source";
 import { axisPdfReader } from "./axis-pdf";
 import { hdfcPdfReader } from "./hdfc-pdf";
 import { jioPaymentsPdfReader } from "./jio-payments-pdf";
@@ -55,4 +56,15 @@ function safeScore(reader: StatementReader, source: StatementSource): number {
   } catch {
     return 0;
   }
+}
+
+/* Pulled sources live beside the file readers: one registry, one pipeline. */
+
+/** Every pulled source. A new feed is one source file plus one entry here. */
+export const PULL_SOURCES: readonly PullSource[] = [walletSource as PullSource];
+
+export function pullSourceFor(id: string): PullSource {
+  const found = PULL_SOURCES.find((source) => source.id === id);
+  if (!found) throw new StatementReadError(`No pulled source is registered as "${id}".`);
+  return found;
 }

@@ -612,11 +612,55 @@ export interface StatementMovement {
   readonly balanceAfter: Money | null;
   readonly occurrence: Ordinal;
   readonly raw: string;
+  /**
+   * Set by a source that knows the row is the owner's own money moving (e.g. a
+   * paired Wallet transfer). `accountId` is the known other account, or null
+   * when it is not linked — the pipeline then parks it in Transfers in Transit.
+   */
+  readonly counterpart?: { readonly accountId: AccountId | null } | null;
 }
 
 export interface StatementInput {
   readonly rows: readonly StatementMovement[];
   readonly problems: readonly { readonly rowIndex: Ordinal; readonly reason: string; readonly raw: string }[];
+}
+
+/* ═══ Pull sources ═══════════════════════════════════════════════════ */
+
+/**
+ * A source that is pulled rather than uploaded (Wallet). It is one more
+ * strategy beside the file readers and feeds the SAME staging → categorise →
+ * post pipeline; it never posts by itself.
+ *
+ * A `mutable` source can edit and delete what it sent before, so it declares
+ * the `externalIdPrefix` its rows carry and, per run, which previously posted
+ * transactions to remove (deleted at the source, or about to be re-posted
+ * because they were edited). Removal goes through the audited tombstone path.
+ */
+export interface PullSourceCapabilities {
+  readonly mutable: boolean;
+  readonly externalIdPrefix: string;
+}
+
+export interface PullSourceBatch {
+  readonly accountId: AccountId;
+  readonly label: string;
+  readonly statement: StatementInput;
+}
+
+export interface PullSourceRun {
+  readonly capabilities: PullSourceCapabilities;
+  /** Removed before staging; `externalId` lets a refused removal drop its re-post. */
+  readonly remove: readonly { readonly transactionId: string; readonly externalId: string }[];
+  readonly batches: readonly PullSourceBatch[];
+}
+
+/** Live source-posted transactions, for a mutable source's diff. */
+export interface SourceEntryQuery {
+  findLiveByExternalIdPrefix(
+    userId: UserId,
+    prefix: string,
+  ): Promise<{ transactionId: string; externalId: string; fingerprint: string | null }[]>;
 }
 
 /* ═══ Duplicate matching ══════════════════════════════════════════════ */
@@ -1108,6 +1152,12 @@ export interface StagedRow {
   readonly matchedTransactionId: string | null;
   readonly matchPass: Ordinal | null;
   readonly rejectedReason: string | null;
+  /**
+   * The source's own stable id, carried onto the posted transaction's
+   * `externalId` (unique among live rows). Only a mutable pull source (Wallet)
+   * sets it; file imports leave it null so their behaviour is unchanged.
+   */
+  readonly externalId?: string | null;
 }
 
 /**

@@ -10,6 +10,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Banner } from "@/components/ui/banner";
 import TaxSettingsForm from "./tax-settings-form";
 import DateOfBirthForm from "./dob-form";
+import { Suspense } from "react";
+import WalletSyncPanel, { WalletSyncPanelLoading } from "./wallet/wallet-sync-panel";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -80,11 +82,17 @@ export default async function SettingsPage() {
         />
       </Panel>
 
+      <Panel title="Wallet sync" description="Pull transactions from the Wallet app (BudgetBakers) into the Kosh accounts you choose.">
+        <Suspense fallback={<WalletSyncPanelLoading />}>
+          <WalletSyncPanel />
+        </Suspense>
+      </Panel>
+
       <Banner title="Manual mode is active.">
         <p>
-          No broker, mailbox, cloud drive or scheduled sync is connected — and none
-          is planned. Everything here is entered by you or imported from a file
-          you already have.
+          No broker, mailbox or cloud drive is connected — and none is planned. The
+          one optional exception is Wallet sync above, which you switch on yourself.
+          Everything else is entered by you or imported from a file you already have.
         </p>
       </Banner>
     </Page>

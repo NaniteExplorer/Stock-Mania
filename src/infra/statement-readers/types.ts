@@ -7,6 +7,7 @@
  * reader and nothing else.
  */
 import type { StatementRow } from "@/domain/statement-chain";
+import type { PullSourceCapabilities } from "@/domain/banking";
 import type { Money } from "@/core/money";
 import type { CalendarDate } from "@/core/time";
 import type { Ratio } from "@/core/units";
@@ -51,4 +52,15 @@ export interface StatementReader {
 
 export class StatementReadError extends Error {
   override readonly name = "StatementReadError";
+}
+
+/**
+ * A pulled source (an API, not a file). It produces the same normalised rows a
+ * file reader does — as a `PullSourceRun` for the shared pipeline — and never
+ * posts by itself. Registered in `PULL_SOURCES` (factory.ts).
+ */
+export interface PullSource<Input = unknown, Output = unknown> {
+  readonly id: string;
+  readonly capabilities: PullSourceCapabilities;
+  read(input: Input): Output;
 }

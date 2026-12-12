@@ -36,7 +36,7 @@ export const TABLE_NAMES = Object.freeze([
   "lots", "market_holidays", "net_worth_snapshots", "nps_holdings", "owner_profiles", "postings", "price_bars",
   "price_divergences", "price_quotes", "projection_assumptions", "projection_cache", "provider_fetch_log", "rebalancing_bands", "recurring_commitments",
   "physical_assets", "physical_asset_valuations", "scheme_rates", "session", "target_allocations", "tax_rules", "tax_settings", "tier_history", "trades", "transactions", "txn_type_legality",
-  "user", "verification",
+  "user", "verification", "wallet_links", "wallet_account_map",
 ] as const);
 
 export type TableName = (typeof TABLE_NAMES)[number];
@@ -80,6 +80,8 @@ export const MUTATION_CLASSES: Readonly<Record<TableName, Classification>> = Obj
   target_allocations: classed("B", "Owner-stated target allocation; replaced as a whole, removed sleeves tombstoned, never posted."),
   rebalancing_bands: classed("B", "Owner-stated rebalancing band; one live row per user, replaced in place, tombstoned, never posted."),
   card_minimum_dues: classed("B", "Owner-typed minimum due from a card statement; corrected in place, tombstoned, never posted."),
+  wallet_links: classed("B", "Owner config for Wallet sync (sealed credential, interval, last result); revoked/tombstoned, never posted. Its imports post through import_* (A)."),
+  wallet_account_map: classed("B", "Owner-stated Wallet account -> Kosh account link; replaced by tombstone + insert, never posted."),
   asset_acquisitions: classed("B", "Owner-stated link from an acquisition posting to a physical asset (1.8); a side table so L12 holds. The posting itself is A."),
 
   // C — system (ARCHITECTURE §10)

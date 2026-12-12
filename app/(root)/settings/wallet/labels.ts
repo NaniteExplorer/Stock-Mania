@@ -1,0 +1,55 @@
+import { Currency, Money } from "@/core/money";
+import { formatMoney } from "@/ui/format";
+import type { WalletIntervalHours, WalletLastResultView } from "@/ui/wallet/wallet-settings-view";
+
+/** Pure label helpers for the Settings "Wallet sync" card. */
+
+export const WALLET_INTERVALS: readonly { value: WalletIntervalHours; label: string }[] = [
+  { value: 0, label: "Off" },
+  { value: 6, label: "Every 6 h" },
+  { value: 12, label: "Every 12 h" },
+  { value: 24, label: "Every 24 h" },
+  { value: 168, label: "Weekly" },
+];
+
+export function intervalLabel(hours: number): string {
+  return WALLET_INTERVALS.find((i) => i.value === hours)?.label ?? `Every ${hours} h`;
+}
+
+export function money(minor: number, currency: string): string {
+  return formatMoney(Money.fromMinor(minor, Currency.of(currency)));
+}
+
+/** "Matches", "Off by ₹886.00", or null when there is nothing to compare. */
+export function mismatchLabel(mismatchMinor: number | null, currency: string): string | null {
+  if (mismatchMinor === null) return null;
+  if (mismatchMinor === 0) return "Matches";
+  return `Off by ${money(Math.abs(mismatchMinor), currency)}`;
+}
+
+/** "3 hours ago" relative to `now`; coarse, never in the future. */
+export function relativeTime(iso: string, now: Date = new Date()): string {
+  const seconds = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 1000));
+  const rtf = new Intl.RelativeTimeFormat("en-IN", { numeric: "auto" });
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return rtf.format(-Math.floor(seconds / 60), "minute");
+  if (seconds < 86400) return rtf.format(-Math.floor(seconds / 3600), "hour");
+  return rtf.format(-Math.floor(seconds / 86400), "day");
+}
+
+/** Absolute IST time, e.g. "12 Dec 2026, 9:05 am IST". */
+export function istTime(iso: string): string {
+  return `${new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+  }).format(new Date(iso))} IST`;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+export function resultSummary(r: WalletLastResultView): string {
+  if (!r.ok) return r.message ?? "The last sync failed.";
+  if (r.skippedNoChange) return "Nothing changed since the last sync.";
+  const parts = [`${r.created} added`, `${r.replaced} updated`, `${r.removed} removed`];
+  if (r.skippedUnmapped > 0) parts.push(`${plural(r.skippedUnmapped, "record")} skipped (unmapped account)`);
+  return parts.join(" · ");
+}

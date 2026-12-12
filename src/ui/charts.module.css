@@ -29,3 +29,12 @@
 /* Recharts internals: lines never scale their stroke; axis text tabular. */
 .figure :global(.recharts-curve), .figure :global(.recharts-cartesian-grid line), .figure :global(.recharts-reference-line line) { vector-effect: non-scaling-stroke; }
 .figure :global(.recharts-cartesian-axis-tick-value) { font-variant-numeric: tabular-nums; }
+
+/* CRED readout (2026-12-12): same card as the net worth chart — square, offset edge, caps eyebrow, serif figures. */
+.tooltip { min-width: 160px; padding: 10px 14px; background: #0d0d0d; border: 1px solid rgba(255, 255, 255, .12); box-shadow: 3px 3px 0 rgba(255, 255, 255, .06); }
+.tooltipLabel { margin: 0 0 8px; font-weight: 700; letter-spacing: 2px; }
+.tooltipList { gap: 6px; }
+.tooltipName { font-weight: 700; letter-spacing: 1.5px; }
+.tooltipValue { font-size: 18px; line-height: 1.1; color: var(--fg, rgba(255, 255, 255, .92)); }
+.tooltipValue { white-space: nowrap; }
+.tooltipList:has(> li:nth-child(6)) .tooltipValue { font-size: 14px; }

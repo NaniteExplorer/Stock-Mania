@@ -2867,3 +2867,65 @@ export const physicalAssetValuations = sqliteTable("physical_asset_valuations", 
   check("physical_asset_valuations_currency_check", sql`length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*'`),
   check("physical_asset_valuations_source_check", sql`source IN ('PROFESSIONAL_VALUATION','MARKET_COMPARABLE','PURCHASE_PRICE','SELF_ASSESSED')`),
 ]);
+
+/* ═══ Wallet (BudgetBakers) sync ═══════════════════════════════════════ */
+
+/**
+ * One row per user who linked Wallet. The API token is sealed with
+ * `secret-box` (context = user id) and is never returned to the browser.
+ * `interval_hours` 0 = automatic sync off. `running_since` is the single-flight
+ * claim; `last_result` is the JSON outcome the settings card shows.
+ * See _architecture/requirements/wallet-sync.md. Rollback: drop both tables.
+ */
+export const walletLinks = sqliteTable("wallet_links", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** New on every connect; part of the token's sealing context (AAD). */
+  linkId: text("link_id").notNull(),
+  /** Which `WalletCredentialProvider` serves this link. Only personal tokens exist today. */
+  authKind: text("auth_kind", { enum: ["personal_token", "oauth"] }).notNull().default("personal_token"),
+  /** Sealed access token (personal token today). Wiped on disconnect. */
+  sealedToken: text("sealed_token"),
+  /** Reserved for OAuth: sealed refresh token and access-token expiry. */
+  sealedRefreshToken: text("sealed_refresh_token"),
+  tokenExpiresAt: integer("token_expires_at", { mode: "timestamp_ms" }),
+  /** 401/403 from Wallet → needs_reconnect; disconnect → revoked. */
+  status: text("status", { enum: ["active", "needs_reconnect", "revoked"] }).notNull().default("active"),
+  intervalHours: integer("interval_hours").notNull().default(24),
+  lastRev: text("last_rev"),
+  lastSyncAt: integer("last_sync_at", { mode: "timestamp_ms" }),
+  lastResult: text("last_result"),
+  runningSince: integer("running_since", { mode: "timestamp_ms" }),
+  retryAfter: integer("retry_after", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  /** A03: never hard-deleted. Disconnect revokes (status) and NULLs the token instead. */
+  deletedAt: deletedAt(),
+});
+
+/** Wallet account → Kosh account. One-to-one per user in both directions. */
+export const walletAccountMap = sqliteTable(
+  "wallet_account_map",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    walletAccountId: text("wallet_account_id").notNull(),
+    walletAccountName: text("wallet_account_name").notNull(),
+    koshAccountId: text("kosh_account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** A03: a changed or removed mapping is tombstoned, never deleted (migration 0029). */
+    deletedAt: deletedAt(),
+  },
+  (table) => [
+    uniqueIndex("wallet_account_map_wallet_uq")
+      .on(table.userId, table.walletAccountId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    uniqueIndex("wallet_account_map_kosh_uq")
+      .on(table.userId, table.koshAccountId)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);

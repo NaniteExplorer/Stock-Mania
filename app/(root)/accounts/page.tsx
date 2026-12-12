@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isListedAccount } from "@/ui/accounts/visible-accounts";
 import Link from "next/link";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
 import { connection } from "next/server";
@@ -65,11 +66,13 @@ export default async function Page({
 
   if (!result.ok) throw new Error(result.error.message);
 
-  // Seeded buckets are parents, not real cash accounts. They must not be shown as
-  // spendable accounts even if a bad import once posted to them.
-  const GROUP_CODES = new Set(["Assets:Bank", "Assets:Cash", "Assets:Wallets"]);
-  const positions = result.value.positions.filter(
-    (position) => !GROUP_CODES.has(position.asset.account.code.toString()),
+  // Empty seeded buckets are hidden; one holding live entries is listed so the
+  // list, the total and the month's in/out all count the same accounts.
+  const positions = result.value.positions.filter((position) =>
+    isListedAccount(
+      position.asset.account.code.toString(),
+      Number(postingCounts.get(position.asset.account.id.value) ?? 0),
+    ),
   );
   const openPositions = positions.filter((position) => !position.asset.account.isClosed);
   // INR is summed; any other currency is shown beside it, never converted.

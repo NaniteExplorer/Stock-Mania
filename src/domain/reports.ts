@@ -20,7 +20,7 @@ import { Money } from "@/core/money";
 import { Percentage } from "@/core/numeric";
 import { Months } from "@/core/units";
 import { CalendarDate, DateRange } from "@/core/time";
-import { AccountType, AccountTypeName } from "@/domain/accounts";
+import { AccountType, AccountTypeName, countsTowardNetWorth } from "@/domain/accounts";
 
 /* ═══ Inputs ══════════════════════════════════════════════════════════ */
 
@@ -53,9 +53,16 @@ export interface BalanceSheet {
   readonly assets: StatementSection;
   readonly liabilities: StatementSection;
   readonly equity: StatementSection;
+  /** `assets − liabilities`, over the accounts that count toward net worth. */
   readonly netWorth: Money;
   /**
-   * `assets − liabilities − equity`. Zero when the books balance *and* every
+   * Balance held in accounts excluded from net worth (`countsTowardNetWorth`) —
+   * transfers whose destination is not linked yet. Informational, shown apart.
+   */
+  readonly unmatchedTransfers: Money;
+  /**
+   * `assets − liabilities − equity`, over the **full** ledger (unmatched transfers
+   * included), so B02 is unaffected by the net worth exclusion. Zero when the books balance *and* every
    * income and expense has been closed into equity; non-zero in a live ledger,
    * where it equals retained earnings for the period — which is exactly what
    * {@link checkAccountingIdentity} tests.
@@ -64,9 +71,14 @@ export interface BalanceSheet {
 }
 
 export function balanceSheet(balances: readonly ReportedBalance[], asOf: CalendarDate): BalanceSheet {
-  const assets = section("Assets", balances.filter((row) => row.type === "ASSET"));
+  const allAssets = balances.filter((row) => row.type === "ASSET");
+  // The user-facing assets section leaves unmatched transfers out; the identity
+  // below is computed over every asset so the books still balance.
+  const assets = section("Assets", allAssets.filter((row) => countsTowardNetWorth(row.code)));
+  const unmatched = section("Unmatched transfers", allAssets.filter((row) => !countsTowardNetWorth(row.code)));
   const liabilities = section("Liabilities", balances.filter((row) => row.type === "LIABILITY"));
   const equity = section("Equity", balances.filter((row) => row.type === "EQUITY"));
+  const ledgerAssets = assets.total.plus(unmatched.total);
 
   return {
     asOf,
@@ -74,7 +86,8 @@ export function balanceSheet(balances: readonly ReportedBalance[], asOf: Calenda
     liabilities,
     equity,
     netWorth: assets.total.minus(liabilities.total),
-    unclosedEarnings: assets.total.minus(liabilities.total).minus(equity.total),
+    unmatchedTransfers: unmatched.total,
+    unclosedEarnings: ledgerAssets.minus(liabilities.total).minus(equity.total),
   };
 }
 
@@ -363,7 +376,7 @@ export interface AllocationBucket {
 export function allocationByClass(balances: readonly ReportedBalance[]): readonly AllocationBucket[] {
   const buckets = new Map<string, Money>();
   for (const row of balances) {
-    if (row.type !== "ASSET" || row.balance.isZero) continue;
+    if (row.type !== "ASSET" || row.balance.isZero || !countsTowardNetWorth(row.code)) continue;
     const key = row.subtype ?? "OTHER";
     const label = Object.hasOwn(ASSET_CLASS_LABELS, key) ? ASSET_CLASS_LABELS[key] : "Other";
     buckets.set(label, (buckets.get(label) ?? Money.zero(row.balance.currency)).plus(row.balance));

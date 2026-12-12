@@ -2,6 +2,20 @@ import "server-only";
 
 import { cache } from "react";
 import { SystemClock, UserId } from "@/core/kernel";
+import { AccountCode, AccountId, AccountType, SystemAccountCodes } from "@/domain/accounts";
+import {
+  ConnectWallet,
+  DisconnectWallet,
+  SetWalletInterval,
+  SetWalletMapping,
+  SyncDueWalletUsers,
+  SyncWallet,
+  ViewWalletSettings,
+  type WalletSyncDeps,
+} from "@/app/wallet-sync.usecases";
+import { DrizzleWalletLinkStore, PersonalTokenProvider, SecretBoxWalletTokens } from "@/infra/wallet/wallet-link-store";
+import { HttpWalletApi } from "@/infra/wallet/wallet-client";
+import { walletSource } from "@/infra/statement-readers/wallet-source";
 import { Currency } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { config } from "@/core/config";
@@ -75,6 +89,7 @@ import {
   PlanBudgets,
   PostAllRows,
   PostImportBatch,
+  PostPullSource,
   ReconcileAccount,
   RecordAccountTransfer,
   RecordReceipt,
@@ -360,6 +375,57 @@ export const services = cache(() => {
       })
     : null;
 
+  /*
+   * Wallet sync (wallet-sync.md). No posting path of its own: the Wallet source
+   * feeds `PostPullSource`, which stages and posts through the same use cases
+   * an uploaded statement uses.
+   */
+  const walletStore = new DrizzleWalletLinkStore(db);
+  const personalToken = new PersonalTokenProvider(walletStore, new SecretBoxWalletTokens(config.auth().secret));
+  const walletDeps: WalletSyncDeps = {
+    store: walletStore,
+    // Only personal tokens exist today; an OAuth provider slots in here by kind.
+    credentials: () => personalToken,
+    personalToken,
+    api: (tokens) => new HttpWalletApi(tokens),
+    source: walletSource,
+    entries: journal,
+    pipeline: new PostPullSource(
+      journal,
+      new StageStatementImport(accounts, journal, imports, rules, selfPayees, undefined, undefined, balances),
+      new PostAllRows(
+        imports,
+        accounts,
+        new SeedChartOfAccounts(accounts),
+        new SmartReviewImport(imports, accounts, rules, selfPayees),
+        new PostImportBatch(imports, accounts, record, clock, balances),
+      ),
+      clock,
+    ),
+    ledger: {
+      openingAccountId: async (userId) => {
+        await new SeedChartOfAccounts(accounts).execute({ userId });
+        const found = await accounts.findByCode(userId, AccountCode.parse(SystemAccountCodes.openingBalances));
+        return found?.id.value ?? null;
+      },
+      mappableAccounts: async (userId) =>
+        (await accounts.list(userId, { includeClosed: false }))
+          .filter((account) => account.acceptsPostings && (account.type === AccountType.ASSET || account.type === AccountType.LIABILITY))
+          .filter((account) => !Object.values(SystemAccountCodes).includes(account.code.toString() as never))
+          .map((account) => ({
+            id: account.id.value,
+            name: account.displayName,
+            kind: account.subtype ?? account.type.name,
+            currency: account.currency.code,
+            liability: account.type === AccountType.LIABILITY,
+          })),
+      balanceMinor: async (userId, accountId) =>
+        (await balances.balanceOf(userId, AccountId.from(accountId), CalendarDate.parse(clock.today()))).minor,
+    },
+    clock,
+  };
+  const walletSync = new SyncWallet(walletDeps);
+
   return {
     clock,
     repositories: { accounts, journal, balances, imports, rules, selfPayees, budgets, cardTerms, lending, instruments, instrumentCatalog, investmentActivity, lots, quotes, bars, taxSettings, leases, platforms, income, insurance, commitments, activityLog, tierHistory, assetAcquisitions },
@@ -478,6 +544,16 @@ export const services = cache(() => {
       openAccount,
       record,
       reverse: reverseTransaction,
+    },
+    /** Wallet (BudgetBakers) sync; the owner always comes from the session in actions. */
+    wallet: {
+      connect: new ConnectWallet(walletDeps),
+      disconnect: new DisconnectWallet(walletDeps),
+      setInterval: new SetWalletInterval(walletDeps),
+      setMapping: new SetWalletMapping(walletDeps),
+      sync: walletSync,
+      syncDue: new SyncDueWalletUsers(walletDeps, walletSync),
+      view: new ViewWalletSettings(walletDeps),
     },
     banking: {
       openCashAccount: new OpenCashAccount(accounts, openAccount),

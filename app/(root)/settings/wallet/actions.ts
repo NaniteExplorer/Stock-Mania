@@ -1,0 +1,140 @@
+"use server";
+
+/**
+ * Wallet sync server actions (wallet-sync.md, contract agreed with the UI).
+ *
+ * Thin: the owner always comes from the session (never from form input), the
+ * work is in `src/app/wallet-sync.usecases.ts`. The token is accepted once by
+ * `connectWalletAction` and never returned by anything here.
+ *
+ * Server Functions are reachable by direct POST, so every one authenticates via
+ * `currentUserId()` (node_modules/next/dist/docs/01-app/01-getting-started/07-mutating-data.md).
+ */
+import { revalidatePath } from "next/cache";
+import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { fail, ok, type ActionState } from "@/ui/action-state";
+import type { WalletIntervalHours, WalletSettingsView } from "@/ui/wallet/wallet-settings-view";
+import { WALLET_INTERVALS } from "@/app/wallet-sync.usecases";
+
+const PATH = "/settings";
+const field = (form: FormData, name: string): string => {
+  const value = form.get(name);
+  return typeof value === "string" ? value.trim() : "";
+};
+const toNumber = (minor: string | null): number | null => (minor === null ? null : Number(minor));
+
+export async function getWalletSettings(): Promise<WalletSettingsView> {
+  const userId = await currentUserId();
+  const data = await services().wallet.view.execute({ userId });
+  if (!data.connected) return { connected: false };
+  const interval = (WALLET_INTERVALS as readonly number[]).includes(data.intervalHours)
+    ? (data.intervalHours as WalletIntervalHours)
+    : 24;
+  const last = data.lastResult;
+  return {
+    connected: true,
+    needsReconnect: data.needsReconnect,
+    intervalHours: interval,
+    lastSyncAt: data.lastSyncAt ? data.lastSyncAt.toISOString() : null,
+    running: data.running,
+    lastResult: last
+      ? {
+          ok: last.ok,
+          created: last.created,
+          replaced: last.replaced,
+          removed: last.removed,
+          skippedUnmapped: last.skippedUnmapped,
+          skippedNoChange: last.skippedNoChange,
+          heldRemovals: last.heldRemovals ?? 0,
+          message: last.message ?? (last.problems.length > 0 ? last.problems[0] : null),
+        }
+      : null,
+    accounts: data.accounts.map((account) => ({
+      walletAccountId: account.walletAccountId,
+      name: account.name,
+      type: account.type,
+      archived: account.archived,
+      walletBalanceMinor: Number(account.walletBalanceMinor),
+      currency: account.currency,
+      koshAccountId: account.koshAccountId,
+      koshBalanceMinor: toNumber(account.koshBalanceMinor),
+      mismatchMinor: toNumber(account.mismatchMinor),
+    })),
+    koshAccounts: data.koshAccounts,
+  };
+}
+
+export async function connectWalletAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const userId = await currentUserId();
+  const token = field(form, "token");
+  if (!token) return fail("Paste your Wallet API token.", { token: ["Required"] });
+  await ensureSeeded(userId);
+  const result = await services().wallet.connect.execute({ userId, token });
+  if (!result.ok) return fail(result.error.message, { token: [result.error.message] });
+  revalidatePath(PATH);
+  return ok(`Connected. Wallet has ${result.value.accounts} account(s); link the ones to sync.`);
+}
+
+export async function disconnectWalletAction(prev: ActionState, form: FormData): Promise<ActionState> {
+  void prev;
+  void form;
+  const userId = await currentUserId();
+  await services().wallet.disconnect.execute({ userId });
+  revalidatePath(PATH);
+  return ok("Wallet disconnected. Imported transactions were kept.");
+}
+
+export async function setWalletIntervalAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const userId = await currentUserId();
+  const raw = field(form, "intervalHours");
+  const hours = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const result = await services().wallet.setInterval.execute({ userId, hours });
+  if (!result.ok) return fail(result.error.message, { intervalHours: [result.error.message] });
+  revalidatePath(PATH);
+  return ok(hours === 0 ? "Automatic sync is off." : `Wallet will sync every ${hours === 168 ? "7 days" : `${hours} h`}.`);
+}
+
+export async function setWalletMappingAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const userId = await currentUserId();
+  const walletAccountId = field(form, "walletAccountId");
+  if (!walletAccountId) return fail("Choose a Wallet account.");
+  const koshAccountId = field(form, "koshAccountId") || null;
+  const result = await services().wallet.setMapping.execute({ userId, walletAccountId, koshAccountId });
+  if (!result.ok) return fail(result.error.message, { koshAccountId: [result.error.message] });
+  revalidatePath(PATH);
+  return ok(koshAccountId ? "Account linked. It syncs on the next run." : "This Wallet account will not sync.");
+}
+
+/** Owner confirmed: re-sync once with the mass-removal guard bypassed. */
+export async function applyHeldRemovalsAction(prev: ActionState, form: FormData): Promise<ActionState> {
+  void prev;
+  void form;
+  const userId = await currentUserId();
+  await ensureSeeded(userId);
+  const outcome = await services().wallet.sync.execute({ userId, force: true, applyHeldRemovals: true });
+  revalidatePath(PATH);
+  revalidatePath("/accounts");
+  if (outcome.status === "not-connected") return fail("Connect Wallet first.");
+  if (outcome.status === "already-running") return ok("A sync is already running.");
+  if (outcome.status === "rate-limited") return fail(`Wallet asked us to wait. Try again after ${outcome.retryAt}.`);
+  const r = outcome.result;
+  if (!r.ok) return fail(r.message ?? "Wallet sync finished with problems.");
+  return ok(`Applied: ${r.removed} removed from Kosh, matching Wallet.`);
+}
+
+export async function syncWalletNowAction(prev: ActionState, form: FormData): Promise<ActionState> {
+  void prev;
+  void form;
+  const userId = await currentUserId();
+  await ensureSeeded(userId);
+  const outcome = await services().wallet.sync.execute({ userId, force: true });
+  revalidatePath(PATH);
+  revalidatePath("/accounts");
+  if (outcome.status === "not-connected") return fail("Connect Wallet first.");
+  if (outcome.status === "already-running") return ok("A sync is already running.");
+  if (outcome.status === "rate-limited") return fail(`Wallet asked us to wait. Try again after ${outcome.retryAt}.`);
+  const r = outcome.result;
+  if (!r.ok) return fail(r.message ?? "Wallet sync finished with problems.");
+  if (r.skippedNoChange) return ok("Nothing changed in Wallet.");
+  return ok(`Synced: ${r.created} new, ${r.replaced} updated, ${r.removed} removed${r.held ? `, ${r.held} held for review` : ""}.`);
+}

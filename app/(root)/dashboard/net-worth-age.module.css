@@ -71,3 +71,22 @@
   .nested{padding-left:8px}
 }
 @media (prefers-reduced-motion:reduce){.detailsSummary::before,.yearHead::before{transition:none}}
+
+/* ── CRED chart pass (2026-12-12): crosshair readout, fill, quieter notes ── */
+.chartWrap{position:relative}
+.chart{max-height:340px;touch-action:pan-y}
+.line{stroke-width:2}
+.grid{stroke:rgba(255,255,255,.05);stroke-dasharray:2 4}
+.zero{stroke:rgba(255,255,255,.18)}
+.axis{font-size:10px;letter-spacing:.06em;fill:rgba(255,255,255,.4)}
+.breakLabel{fill:rgba(255,255,255,.3)}
+.crosshair{stroke:rgba(255,255,255,.35);stroke-width:1;stroke-dasharray:3 3}
+.marker{fill:var(--accent);stroke:var(--bg-surface,#111);stroke-width:2;transform-box:fill-box;transform-origin:center;transform:rotate(45deg)}
+.stop:focus-visible .hit{stroke:var(--accent);stroke-width:1.5;fill:transparent}
+.readout{position:absolute;top:4px;display:flex;flex-direction:column;gap:2px;padding:8px 12px;background:#0d0d0d;border:1px solid rgba(255,255,255,.12);box-shadow:3px 3px 0 rgba(255,255,255,.06);pointer-events:none;white-space:nowrap;z-index:2}
+.readoutEyebrow{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,.5)}
+.readoutFigure{font-family:var(--font-pop-display),Georgia,serif;font-size:20px;line-height:1.1;color:var(--fg);font-variant-numeric:lining-nums tabular-nums}
+.footnote{margin:0;font-size:12px;color:rgba(255,255,255,.45)}
+.footnote a{color:var(--accent);text-decoration:none;border-bottom:1px solid currentColor}
+.footnotes{display:flex;flex-direction:column;gap:2px;padding-top:12px;border-top:1px solid var(--border-subtle,rgba(255,255,255,.06))}
+.footnotes p{margin:0;font-size:11px;letter-spacing:.02em;color:rgba(255,255,255,.4)}

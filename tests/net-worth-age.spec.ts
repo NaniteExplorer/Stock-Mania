@@ -74,7 +74,8 @@ section("axis: age with a date of birth, calendar years without — never a refu
 check("age axis", noCpi.axis, "age");
 check("no date-of-birth prompt", noCpi.dobPrompt, null);
 checkTrue("summary speaks in ages", noCpi.summary.includes("at age 29") && noCpi.summary.includes("at age 30"));
-checkTrue("age ticks are whole years", noCpi.chart.xTicks.every((t) => /^\d+$/.test(t.label)));
+checkTrue("short history ticks are months, not repeating ages", noCpi.chart.xTicks.length >= 2 && noCpi.chart.xTicks.every((t) => /^[A-Z][a-z]{2} '\d{2}$/.test(t.label)));
+checkTrue("y ticks are spaced at least 16px apart", noCpi.chart.yTicks.every((t, i, all) => i === 0 || Math.abs(all[i - 1]!.y - t.y) >= 16));
 const noDob = ready(buildNetWorthAgeView({ ...base, bornOn: null }));
 check("calendar axis", noDob.axis, "calendar");
 check("kind still drawn", noDob.kind, "ready");
@@ -253,6 +254,32 @@ section("geometry stays inside the drawing");
 for (const view of [noCpi, split, gappy, richer, negative]) {
   const { plot } = view.chart;
   checkTrue(`points within the plot (${view.summary.slice(0, 24)}…)`, view.chart.points.every((p) => p.x >= plot.left && p.x <= plot.right && (p.y === null || (p.y >= plot.top && p.y <= plot.bottom))));
+}
+
+section("axis ticks: long, negative, extreme and tiny ranges");
+{
+  const tickChecks = (name: string, view: ReturnType<typeof ready>) => {
+    const { plot, yTicks } = view.chart;
+    checkTrue(`${name}: 2–7 y ticks`, yTicks.length >= 2 && yTicks.length <= 7);
+    checkTrue(`${name}: y ticks inside the plot`, yTicks.every((t) => t.y >= plot.top - 0.5 && t.y <= plot.bottom + 0.5));
+    checkTrue(`${name}: y ticks ≥16px apart`, yTicks.every((a, i) => yTicks.every((b, j) => i === j || Math.abs(a.y - b.y) >= 16)));
+    checkTrue(`${name}: ₹0 tick present`, yTicks.some((t) => /^₹0(\.00)?$/.test(t.label)));
+    checkTrue(`${name}: x ticks inside the plot`, view.chart.xTicks.every((t) => t.x >= plot.left - 0.5 && t.x <= plot.right + 0.5));
+  };
+  const tenYears = ready(buildNetWorthAgeView({ ...base, history: months("2016-11", Array.from({ length: 120 }, (_, i) => String(100000 + i * 5000))) }));
+  checkTrue("long history with DOB: whole-age ticks", tenYears.chart.xTicks.length >= 2 && tenYears.chart.xTicks.every((t) => /^\d+$/.test(t.label)));
+  tickChecks("long history", tenYears);
+
+  const negative = ready(buildNetWorthAgeView({ ...base, expenses: [], history: months("2026-03", ["-500000", "-450000", "-400000", "-350000"]) }));
+  tickChecks("all negative", negative);
+  checkTrue("all negative: zero line inside the plot", negative.chart.zeroY === null || (negative.chart.zeroY >= negative.chart.plot.top && negative.chart.zeroY <= negative.chart.plot.bottom));
+
+  const crore = ready(buildNetWorthAgeView({ ...base, history: months("2026-03", ["0", "125000000", "250000000", "500000000"]) }));
+  tickChecks("₹0–₹50Cr", crore);
+
+  const tiny = ready(buildNetWorthAgeView({ ...base, expenses: [], history: months("2026-03", ["1000", "1000.50", "1001"]) }));
+  tickChecks("tiny range", tiny);
+  checkTrue("short history: month ticks", tiny.chart.xTicks.every((t) => /^[A-Z][a-z]{2} '\d{2}$/.test(t.label)));
 }
 
 done();

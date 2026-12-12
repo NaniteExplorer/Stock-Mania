@@ -258,6 +258,8 @@ section("QA repair 2026-11-03: retirement funding is measured on total net worth
   checkTrue("…naming the account and saying nothing is converted", reason(foreign.measurements.get("independence-multiple")).includes("US brokerage") && reason(foreign.measurements.get("independence-multiple")).includes("no conversion"));
   const zeroUsd: AccountBalance = { ...usd, balance: Money.zero(Currency.of("USD")) };
   check("a zero foreign balance changes nothing", value((await measure(world({ sheet: [...world().sheet, zeroUsd] }))).measurements.get("independence-multiple")), 1.65);
+  const transit: AccountBalance = { ...row("Paid-off card", "ASSET", "OTHER", 828254), code: "Assets:Transfers in Transit", name: "Transfers in Transit" };
+  check("Transfers in Transit is left out of net worth (user decision 2026-12-12)", value((await measure(world({ sheet: [...world().sheet, transit] }))).measurements.get("independence-multiple")), 1.65);
 }
 
 section("QA repair 2026-11-03: 48 complete months of valid large money are measured exactly");

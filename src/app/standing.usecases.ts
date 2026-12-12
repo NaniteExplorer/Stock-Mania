@@ -30,7 +30,7 @@ import { Currency, Money } from "@/core/money";
 import { compareFractions, exactRatio, moneyRatio } from "@/core/ratio";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Count, Months, Ratio } from "@/core/units";
-import type { AccountRepository } from "@/domain/accounts";
+import { countsTowardNetWorth, type AccountRepository } from "@/domain/accounts";
 import { CardTermsRepository, CreditCard, liquidPositions, totalLiquid } from "@/domain/assets";
 import { committedOutgo, type Commitment, type CommitmentRepository } from "@/domain/commitments";
 import { annualPremiumOutgo, presenceOf, type AbsenceDeclaration, type InsurancePolicy, type InsuranceRepository } from "@/domain/insurance";
@@ -405,13 +405,14 @@ function termCover(policies: readonly InsurancePolicy[], declarations: readonly 
 /**
  * Total net worth ÷ trailing-12-month expenses, via `milestoneStanding` (owner
  * decision 2026-11-03: total net worth, not retirement accounts). Net worth is
- * every asset less every liability on the ledger balance sheet today. An asset
+ * every asset less every liability on the ledger balance sheet today, leaving out
+ * Transfers in Transit (user decision 2026-12-12, `countsTowardNetWorth`). An asset
  * or liability with a balance in another currency makes it **unknown, naming
  * the account** — no conversion is made and nothing is silently left out.
  */
 function independence(history: RecordedHistory, sheet: readonly AccountBalance[], currency: Currency): Dated {
   if (history.refused !== null) return unknown(history.refused);
-  const held = sheet.filter((row) => (row.type === "ASSET" || row.type === "LIABILITY") && !row.balance.isZero);
+  const held = sheet.filter((row) => (row.type === "ASSET" || row.type === "LIABILITY") && !row.balance.isZero && countsTowardNetWorth(row.code));
   const foreign = held.filter((row) => row.balance.currency.code !== currency.code);
   if (foreign.length > 0) {
     return unknown(`Net worth cannot be totalled: ${foreign.map((row) => row.name).join(", ")} ${foreign.length === 1 ? "is" : "are"} not in ${currency.code}, and no conversion is made.`);

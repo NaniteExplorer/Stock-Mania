@@ -432,6 +432,55 @@ async function main() {
     Percentage.ratio(cardOwed ?? rupees("0"), rupees("200000")).toFixed(2),
   );
 
+  /* ── Transfers in Transit stay out of net worth (2026-12-12) ──────── */
+
+  section("net worth excludes Transfers in Transit");
+
+  const transit = (await accountRepo.list(userId)).find(
+    (account) => account.code.toString() === "Assets:Transfers in Transit",
+  );
+  if (!transit) throw new Error("the seeded chart has no Transfers in Transit account");
+  const beforeTransit = await balances.totals(userId, asOf);
+  const seriesBeforeTransit = await new NetWorthSeries(balances).execute({ userId, months: 7, asOf });
+  if (!seriesBeforeTransit.ok) throw new Error(seriesBeforeTransit.error.message);
+  await record.execute({
+    userId,
+    fromAccountId: bankId,
+    toAccountId: transit.id,
+    amount: rupees("2500"),
+    postedOn: on("2026-07-10"),
+    narration: "Transfer to an unlinked wallet",
+  });
+  const afterTransit = await balances.totals(userId, asOf);
+  check(
+    "net worth drops by what left the bank for transit",
+    afterTransit.netWorth.toDecimalString(),
+    beforeTransit.netWorth.minus(rupees("2500")).toDecimalString(),
+  );
+  check("the transit balance is reported apart", afterTransit.unmatchedTransfers?.toDecimalString(), "2500.00");
+  const seriesAfterTransit = await new NetWorthSeries(balances).execute({ userId, months: 7, asOf });
+  if (!seriesAfterTransit.ok) throw new Error(seriesAfterTransit.error.message);
+  check("B03 still holds with transit excluded", seriesAfterTransit.value.continuityHolds, true);
+  check(
+    "the series' latest point matches the totals",
+    seriesAfterTransit.value.series[6].netWorth.toDecimalString(),
+    afterTransit.netWorth.toDecimalString(),
+  );
+  check(
+    "and the month before the transfer is unchanged",
+    seriesAfterTransit.value.series[2].netWorth.toDecimalString(),
+    seriesBeforeTransit.value.series[2].netWorth.toDecimalString(),
+  );
+  const transitStatements = await new BuildStatements(balances).execute({
+    userId,
+    asOf,
+    period: DateRange.of(on("2026-04-01"), asOf),
+  });
+  if (!transitStatements.ok) throw new Error(transitStatements.error.message);
+  check("B02 holds over the full ledger", transitStatements.value.identityHolds, true);
+  check("the balance sheet agrees", transitStatements.value.balanceSheet.netWorth.toDecimalString(), afterTransit.netWorth.toDecimalString());
+  check("and names the unmatched transfers", transitStatements.value.balanceSheet.unmatchedTransfers.toDecimalString(), "2500.00");
+
   /* ── The tax report ───────────────────────────────────────────────── */
 
   section("the tax report, with provenance");

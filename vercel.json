@@ -8,6 +8,9 @@
     },
     "app/api/cron/standing-tier/route.ts": {
       "maxDuration": 60
+    },
+    "app/api/cron/wallet-sync/route.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [
@@ -18,6 +21,10 @@
     {
       "path": "/api/cron/standing-tier",
       "schedule": "35 18 * * *"
+    },
+    {
+      "path": "/api/cron/wallet-sync",
+      "schedule": "15 * * * *"
     }
   ]
 }

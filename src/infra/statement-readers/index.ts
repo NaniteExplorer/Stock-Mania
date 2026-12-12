@@ -6,3 +6,4 @@ export * from "./bank-pdf-table";
 export { hdfcPdfReader, HDFC_PDF_LAYOUT } from "./hdfc-pdf";
 export { axisPdfReader, AXIS_PDF_LAYOUT } from "./axis-pdf";
 export { jioPaymentsPdfReader, JIO_PAYMENTS_PDF_LAYOUT } from "./jio-payments-pdf";
+export { walletSource, WalletSource, type WalletSourceInput, type WalletSourceOutput } from "./wallet-source";

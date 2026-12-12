@@ -292,6 +292,12 @@ function groupYears(
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Jan '23" for compact month ticks. */
+export function shortMonth(month: string): string {
+  const [year, m] = month.split("-");
+  return `${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m) - 1]} '${year!.slice(2)}`;
+}
+
 export function monthLabel(month: string): string {
   const [year, m] = month.split("-");
   return `${MONTHS[Number(m) - 1]} ${year}`;
@@ -434,7 +440,7 @@ export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView 
   const onScale = milestone.rules.filter((r) => r.target.toApproximateNumber() <= Math.max(highest, 1) * ON_SCALE_HEADROOM);
   const offScale = milestone.rules.filter((r) => !onScale.includes(r));
 
-  let top = Math.max(highest, ...onScale.map((r) => r.target.toApproximateNumber()));
+  let top = Math.max(0, highest, ...onScale.map((r) => r.target.toApproximateNumber()));
   if (top <= lowest) top = lowest + 1;
   top += (top - lowest) * 0.05;
 
@@ -483,16 +489,37 @@ export function buildNetWorthAgeView(input: NetWorthAgeInputs): NetWorthAgeView 
 
   /* Ticks. */
   const span = xMax - xMin;
-  const step = span > 60 ? 10 : span > 16 ? 5 : span > 8 ? 2 : 1;
   const xTicks: { x: number; label: string }[] = [];
-  for (let t = Math.ceil(xMin); t <= Math.floor(xMax); t += 1) if (t % step === 0) xTicks.push({ x: x(t), label: String(t) });
+  if (span >= 3) {
+    // Long histories: whole ages (or calendar years), stepped so labels never crowd.
+    const step = span > 60 ? 10 : span > 16 ? 5 : span > 8 ? 2 : 1;
+    for (let t = Math.ceil(xMin); t <= Math.floor(xMax); t += 1) if (t % step === 0) xTicks.push({ x: x(t), label: String(t) });
+  }
   if (xTicks.length < 2) {
+    // Short histories: month ticks ("Jan '23"); ages repeat too often to label the axis.
     xTicks.length = 0;
-    const ends = [history[0]!, history[history.length - 1]!];
-    for (const m of ends) xTicks.push({ x: x(xValue(pointDate(m))), label: ageAt(m) === null ? monthLabel(m.month) : String(ageAt(m)) });
+    const stepM = [1, 2, 3, 6, 12].find((n) => history.length / n <= 7) ?? 12;
+    history.forEach((m, i) => {
+      const monthNo = Number(m.month.slice(5, 7));
+      if ((monthNo - 1) % stepM === 0) xTicks.push({ x: x(xs[i]!), label: shortMonth(m.month) });
+    });
+    if (xTicks.length < 2) for (const i of [0, history.length - 1]) xTicks.push({ x: x(xs[i]!), label: shortMonth(history[i]!.month) });
   }
   const tickMoney = (v: number) => compact(Money.fromRupees(String(Math.round(v))));
-  const yTicks = (lowest < 0 ? [lowest, 0, top] : [0, (top - lowest) / 2 + lowest, top]).map((v) => ({ y: y(v), label: tickMoney(v) }));
+  // Nice round ticks (about four), always including zero; any tick closer than 16px to another is dropped.
+  const rawStep = (top - lowest) / 4;
+  const mag = 10 ** Math.floor(Math.log10(Math.max(rawStep, 1)));
+  const niceStep = ([1, 2, 2.5, 5, 10].map((f) => f * mag).find((v) => v >= rawStep) ?? 10 * mag);
+  const tickValues: number[] = [];
+  for (let v = Math.ceil(lowest / niceStep) * niceStep; v <= top + 1e-6; v += niceStep) tickValues.push(Math.abs(v) < niceStep / 1e6 ? 0 : v);
+  if (!tickValues.includes(0)) tickValues.push(0);
+  const yTicks: { y: number; label: string }[] = [];
+  for (const v of tickValues.sort((a, b) => b - a)) {
+    const ty = y(v);
+    if (yTicks.some((t) => Math.abs(t.y - ty) < 16) && v !== 0) continue;
+    const kept = yTicks.filter((t) => Math.abs(t.y - ty) >= 16);
+    yTicks.length = 0; yTicks.push(...kept, { y: ty, label: tickMoney(v) });
+  }
 
   /* The CPI break mark, in both modes, whenever the history spans it. */
   const linking = input.cpi?.linking ?? null;

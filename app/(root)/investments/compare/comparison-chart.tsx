@@ -43,6 +43,7 @@ import {
   chartStyles,
   useChartAnimation,
   type SeriesMeta,
+  CURSOR,
 } from "@/ui/charts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 
@@ -179,7 +180,7 @@ export default function ComparisonChart({
           />
           {/* The base line. Above it the series has gained since the start date. */}
           <ReferenceLine y={10000} stroke="var(--border-strong)" strokeDasharray="4 4" />
-          <Tooltip content={<IndexTooltip />} cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }} />
+          <Tooltip content={<IndexTooltip />} cursor={CURSOR} />
           {series.map((one, index) => (
             <Line
               key={one.id}

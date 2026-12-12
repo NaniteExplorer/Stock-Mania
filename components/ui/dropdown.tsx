@@ -115,7 +115,12 @@ export function Dropdown({
     onValueChange?.(option.value);
     const el = selectRef.current;
     if (el) {
-      el.value = option.value;
+      // Set through the native setter: a plain `el.value =` is recorded by
+      // React's value tracker, which then swallows the change event and the
+      // caller's onChange (e.g. form auto-submit) never fires.
+      const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      if (setValue) setValue.call(el, option.value);
+      else el.value = option.value;
       el.dispatchEvent(new Event("change", { bubbles: true }));
     }
   };

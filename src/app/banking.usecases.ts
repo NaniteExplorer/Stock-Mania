@@ -37,6 +37,7 @@ import {
   MatchableRow,
   MonthBudget,
   MovementIntent,
+  PullSourceRun,
   ReconciliationReport,
   RowDirection,
   SelfPayeeQuery,
@@ -375,6 +376,13 @@ export interface StageStatementImportInput {
    * to check, need not invent one.
    */
   diagnostics?: ImportDiagnostics;
+  /**
+   * Set by a mutable pull source (Wallet). Its rows carry their own ids onto the
+   * posted transactions, and transactions it posted earlier are left out of the
+   * duplicate matcher (the source diffs those itself by id), so a new ₹50
+   * coffee is never held as "looks like" last week's ₹50 coffee.
+   */
+  mutableSource?: { readonly externalIdPrefix: string };
 }
 
 export interface StageStatementImportOutput {
@@ -676,8 +684,11 @@ export class StageStatementImport
       range: window,
       limit: Count(5000),
     });
+    const prefix = input.mutableSource?.externalIdPrefix;
     const targets = StageStatementImport.targetsFor(
-      await this.ownedBy(input.userId, input.accountId, existing.transactions),
+      (await this.ownedBy(input.userId, input.accountId, existing.transactions)).filter(
+        (txn) => !prefix || !(txn.context.externalId ?? "").startsWith(prefix),
+      ),
       input.accountId,
     );
 
@@ -704,6 +715,19 @@ export class StageStatementImport
     }));
     const outcomes = this.matcher.match(matchable, targets);
 
+    /*
+     * A source that names a row as own money moving but cannot name the other
+     * account (Wallet: a transfer to an unlinked Wallet account) is parked in
+     * transit *here*, at staging. Leaving it for smart review let a keyword or
+     * structural match ("credit card payment") claim it and post a card bill to
+     * a liability whose spending Kosh never saw.
+     */
+    const sourceTransitId = input.statement.rows.some((row) => row.counterpart && row.counterpart.accountId === null)
+      ? ((await this.accounts.list(input.userId)).find(
+          (account) => account.code.toString() === SystemAccountCodes.transfersInTransit,
+        )?.id ?? null)
+      : null;
+
     const staged: StagedRow[] = input.statement.rows.map((row, index) => {
       const categorisation = this.categoriser.categorise(
         { description: row.description, reference: row.reference, direction: row.direction },
@@ -711,6 +735,9 @@ export class StageStatementImport
       );
       const outcome = outcomes[index];
       const fingerprintSeen = alreadyPresent.has(fingerprints[index]);
+      // A source that already knows this is own money moving says so; the
+      // known other account is proposed, an unknown one parks in transit later.
+      const counterpart = row.counterpart ?? null;
 
       return {
         id: newUuid(),
@@ -725,11 +752,12 @@ export class StageStatementImport
         balanceAfter: row.balanceAfter,
         occurrence: row.occurrence,
         raw: row.raw,
-        proposedAccountId: categorisation.accountId,
-        intent: categorisation.intent,
+        proposedAccountId: counterpart ? (counterpart.accountId ?? sourceTransitId) : categorisation.accountId,
+        intent: counterpart ? "TRANSFER" : categorisation.intent,
         because: fingerprintSeen
           ? "This exact row was already imported."
-          : `${categorisation.because}${outcome.matchedTransactionId ? ` ${outcome.because}` : ""}`,
+          : `${counterpart ? "Own-account transfer named by the source." : categorisation.because}${outcome.matchedTransactionId ? ` ${outcome.because}` : ""}`,
+        externalId: input.mutableSource ? row.externalId : null,
         matchedTransactionId: outcome.matchedTransactionId,
         // Zero means "the fingerprint already exists", which is a stronger claim
         // than any of the three sweeps and needs to be distinguishable from them.
@@ -1090,7 +1118,10 @@ export class SmartReviewImport
     for (const row of rows) {
       if (row.proposedAccountId) {
         patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: row.proposedAccountId } });
-        confirmed += 1;
+        // Staging may already have parked a transfer in transit (Wallet: a transfer to an
+        // unlinked account). Report it as parked, not as a plain confirmation.
+        if (row.intent === "TRANSFER" && !row.matchedTransactionId && transitId !== null && row.proposedAccountId.equals(transitId)) parked += 1;
+        else confirmed += 1;
         continue;
       }
 
@@ -1099,7 +1130,14 @@ export class SmartReviewImport
           { description: row.description, reference: row.reference, direction: row.direction },
           context,
         );
-        if (fresh.accountId) {
+        /*
+         * A row already known to be own money moving must not be swallowed by
+         * the Uncategorised *fallback* here: that would count a transfer as
+         * spending. A real rule or structural match still wins; the fallback
+         * is left to the transit branch below (wallet-sync QA D1).
+         */
+        const fallbackForTransfer = row.intent === "TRANSFER" && fresh.source === "FALLBACK";
+        if (fresh.accountId && !fallbackForTransfer) {
           patches.push({ rowId: row.id, patch: { status: "CONFIRMED", proposedAccountId: fresh.accountId } });
           confirmed += 1;
           recategorised += 1;
@@ -1502,6 +1540,7 @@ export class PostImportBatch
         reference: row.reference,
         source: "IMPORT",
         importBatchId: input.batchId,
+        externalId: row.externalId ?? null,
         fingerprint: fingerprintOf({
           accountId: account.id,
           date: row.date,
@@ -2930,4 +2969,112 @@ function buildBalanceAdjustment(input: {
     },
     { amount: input.amount, account: accountRef(input.account) },
   );
+}
+
+/* ═══ PostPullSource ══════════════════════════════════════════════════ */
+
+export interface PostPullSourceOutput {
+  removed: number;
+  /** Transactions the source asked to remove that the ledger refused (e.g. reconciled, L10). */
+  refused: number;
+  posted: number;
+  parked: number;
+  uncategorised: number;
+  /** "Looks familiar" rows held for review, e.g. already present from a statement import. */
+  held: number;
+  problems: string[];
+}
+
+/**
+ * The shared pipeline for a pulled source (Wallet), so it has no posting path
+ * of its own:
+ *
+ *   1. A mutable source's removals go through `softDeleteMany` — the audited
+ *      `TransactionRemoved` path, postings tombstoned with it. A refused removal
+ *      (reconciled leg) keeps the old transaction and drops its re-post, so an
+ *      edit never produces two live copies.
+ *   2. Each account's rows are staged by {@link StageStatementImport} (dedup by
+ *      fingerprint and matcher, keyword categorisation) and posted by
+ *      {@link PostAllRows} (transit parking, Uncategorised fallback), exactly as
+ *      an uploaded statement is.
+ */
+export class PostPullSource {
+  constructor(
+    private readonly journal: TransactionRepository,
+    private readonly stage: StageStatementImport,
+    private readonly postAll: PostAllRows,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(userId: UserId, run: PullSourceRun): Promise<Result<PostPullSourceOutput, AppError>> {
+    const out: PostPullSourceOutput = {
+      removed: 0, refused: 0, posted: 0, parked: 0, uncategorised: 0, held: 0, problems: [],
+    };
+    if (!run.capabilities.mutable && run.remove.length > 0) {
+      return Err(new ValidationError("Only a mutable source may remove what it posted."));
+    }
+    const prefix = run.capabilities.externalIdPrefix;
+    const foreign = run.remove.filter((entry) => !entry.externalId.startsWith(prefix));
+    if (foreign.length > 0) {
+      return Err(new ValidationError("A source may only remove transactions it posted."));
+    }
+
+    const blocked = new Set<string>();
+    let pending = run.remove;
+    for (let attempt = 0; pending.length > 0 && attempt < 3; attempt += 1) {
+      try {
+        const done = await this.journal.softDeleteMany(
+          userId,
+          pending.map((entry) => TransactionId.from(entry.transactionId)),
+          this.clock.now(),
+        );
+        out.removed += done.count;
+        pending = [];
+      } catch (error) {
+        if (!(error instanceof TombstoneRefusedError)) throw error;
+        const refused = new Set(error.transactionIds);
+        for (const entry of pending) {
+          if (refused.has(entry.transactionId)) {
+            blocked.add(entry.externalId);
+            out.refused += 1;
+            out.problems.push(`${error.message} (${entry.externalId})`);
+          }
+        }
+        pending = pending.filter((entry) => !refused.has(entry.transactionId));
+      }
+    }
+
+    for (const batch of run.batches) {
+      const rows = batch.statement.rows.filter((row) => !row.externalId || !blocked.has(row.externalId));
+      if (rows.length === 0) continue;
+      const staged = await this.stage.execute({
+        userId,
+        accountId: batch.accountId,
+        fileName: batch.label,
+        fileHash: `pull:${prefix}:${newUuid()}`,
+        statement: { rows, problems: batch.statement.problems },
+        allowReimport: true,
+        mutableSource: run.capabilities.mutable ? { externalIdPrefix: prefix } : undefined,
+      });
+      if (!staged.ok) {
+        out.problems.push(`${batch.label}: ${staged.error.message}`);
+        continue;
+      }
+      try {
+        const posted = await this.postAll.execute({ userId, batchId: staged.value.batchId, decision: "CONFIRM" });
+        if (!posted.ok) {
+          out.problems.push(`${batch.label}: ${posted.error.message}`);
+          continue;
+        }
+        out.posted += posted.value.posted;
+        out.parked += posted.value.parked;
+        out.uncategorised += posted.value.uncategorised;
+        out.held += posted.value.held;
+        out.problems.push(...posted.value.problems.map((problem) => `${batch.label}: ${problem.reason}`));
+      } catch (error) {
+        out.problems.push(`${batch.label}: ${error instanceof Error ? error.message : "posting failed"}`);
+      }
+    }
+    return Ok(out);
+  }
 }

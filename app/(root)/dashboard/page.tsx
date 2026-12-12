@@ -120,6 +120,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         />
       </KpiStrip>
 
+      {!sheet.unmatchedTransfers.isZero && (
+        <Banner tone="info" title={<>Unmatched transfers: {rupee(sheet.unmatchedTransfers)}</>}>
+          <p>Money sent to accounts you have not linked yet, such as a wallet. It is not counted in net worth, assets or liquid until it is matched to the account that received it.</p>
+        </Banner>
+      )}
+
       <Suspense fallback={<NetWorthAgeLoading />}>
         <NetWorthAgeSection userId={userId} today={today} requested={requestedBasis} />
       </Suspense>

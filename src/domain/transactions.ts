@@ -45,7 +45,7 @@ import { AggregateRoot, DomainError, Entity, UniqueId, UserId, newUuid } from "@
 import { Currency, Money } from "@/core/money";
 import { Quantity } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
-import { Account, AccountId, AccountType, AccountTypeName, LegalityRole, PostingDirection, legalityRoleOf, oppositeOf } from "@/domain/accounts";
+import { Account, AccountId, AccountType, AccountTypeName, LegalityRole, countsTowardNetWorth, PostingDirection, legalityRoleOf, oppositeOf } from "@/domain/accounts";
 import type { TaxCategory, TaxableEvent } from "@/domain/tax";
 
 /* ═══ Identity ════════════════════════════════════════════════════════ */
@@ -2554,7 +2554,7 @@ export class BalanceCalculator {
     const totals = { assets: zero, liabilities: zero };
     for (const account of accounts) {
       const side = NET_WORTH_SIDE[account.netWorthSign];
-      if (!side) continue;
+      if (!side || !countsTowardNetWorth(account.code)) continue;
       totals[side] = totals[side].plus(balances.get(account.id.value) ?? zero);
     }
 
@@ -2959,8 +2959,14 @@ export interface TypeTotals {
   assets: Money;
   liabilities: Money;
   equity: Money;
-  /** assets − liabilities. */
+  /** assets − liabilities. `assets` excludes accounts outside net worth. */
   netWorth: Money;
+  /**
+   * Balance of accounts excluded from net worth (`countsTowardNetWorth`), kept
+   * apart so `assets + unmatchedTransfers` is still the ledger's asset total.
+   * `null` when not measured (a month served from the snapshot cache).
+   */
+  unmatchedTransfers: Money | null;
 }
 
 /** Income and expense for one month — the savings-rate series. */

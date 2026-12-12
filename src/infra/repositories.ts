@@ -16,7 +16,7 @@ import { UnitOfWork, newRequestContext } from "@/infra/unit-of-work";
 import { Currency, Money } from "@/core/money";
 import { Count, Days, DaySpan, Months, Ordinal, SortKey } from "@/core/units";
 import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
-import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, PostingDirection } from "@/domain/accounts";
+import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, NET_WORTH_EXCLUDED_CODES, PostingDirection } from "@/domain/accounts";
 import { BillingCycleRule, CardTerms, CardTermsRepository } from "@/domain/assets";
 import { DepositContributionInput, DepositProduct, DepositStore, DepositTermsInput, EmployeeProvidentFund, FixedDeposit, NationalPensionSystem, PublicProvidentFund, RecurringDeposit } from "@/domain/deposits";
 import { Loan, LoanStore, LoanTermsInput, StoredLoanTerms, loanFor } from "@/domain/loans";
@@ -475,6 +475,30 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         await tx.insert(postings).values(batch.flatMap(TransactionMapper.toPostingRows));
       }
     });
+  }
+
+  /**
+   * Live transactions a pull source posted, by `externalId` prefix — what a
+   * mutable source (Wallet) diffs against. Implements `SourceEntryQuery`.
+   */
+  async findLiveByExternalIdPrefix(
+    userId: UserId,
+    prefix: string,
+  ): Promise<{ transactionId: string; externalId: string; fingerprint: string | null }[]> {
+    const escaped = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const rows = await this.db
+      .select({ id: transactions.id, externalId: transactions.externalId, fingerprint: transactions.fingerprint })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId.value),
+          isNull(transactions.deletedAt),
+          sql`${transactions.externalId} LIKE ${escaped + "%"} ESCAPE '\\'`,
+        ),
+      );
+    return rows.flatMap((row) =>
+      row.externalId ? [{ transactionId: row.id, externalId: row.externalId, fingerprint: row.fingerprint }] : [],
+    );
   }
 
   async findById(userId: UserId, id: TransactionId): Promise<Transaction | null> {
@@ -1058,6 +1082,18 @@ export class DrizzleTransactionRepository implements TransactionRepository {
  * definition — the failure mode to avoid is two reports disagreeing because one
  * of them re-derived the sign.
  */
+/**
+ * The balance-sheet bucket an account's postings total into: its type, except
+ * that an asset outside net worth (`countsTowardNetWorth`, the domain rule) is
+ * `UNMATCHED`. Built from `NET_WORTH_EXCLUDED_CODES` so SQL and domain agree.
+ */
+const NET_WORTH_BUCKET = sql<string>`CASE WHEN ${ledgerAccounts.type} = 'ASSET' AND (${sql.join(
+  NET_WORTH_EXCLUDED_CODES.map(
+    (code) => sql`${ledgerAccounts.code} = ${code} OR ${ledgerAccounts.code} LIKE ${`${code}:%`}`,
+  ),
+  sql` OR `,
+)}) THEN 'UNMATCHED' ELSE ${ledgerAccounts.type} END`;
+
 const SIGNED_AMOUNT = sql<number>`
   CASE
     WHEN ${ledgerAccounts.type} IN ('ASSET', 'EXPENSE')
@@ -1205,7 +1241,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
   async totals(userId: UserId, asOf: CalendarDate): Promise<TypeTotals> {
     const rows = await this.db
       .select({
-        type: ledgerAccounts.type,
+        type: NET_WORTH_BUCKET,
         currency: postings.currency,
         balance: sql<number>`COALESCE(SUM(${SIGNED_AMOUNT}), 0)`,
       })
@@ -1215,7 +1251,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       .where(
         and(eq(transactions.userId, userId.value), isNull(transactions.deletedAt), isNull(postings.deletedAt), sql`${transactions.txnDate} <= ${asOf.toISO()}`),
       )
-      .groupBy(ledgerAccounts.type, postings.currency);
+      .groupBy(NET_WORTH_BUCKET, postings.currency);
 
     const byType = new Map<string, Money>();
     for (const row of rows) {
@@ -1233,8 +1269,10 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       liabilities,
       equity: byType.get("EQUITY") ?? zero,
       // Income and expense are deliberately excluded: they are flows, and adding
-      // them would count every transaction twice.
+      // them would count every transaction twice. Unmatched transfers are held
+      // apart (`countsTowardNetWorth`).
       netWorth: assets.minus(liabilities),
+      unmatchedTransfers: byType.get("UNMATCHED") ?? zero,
     };
   }
 
@@ -1291,6 +1329,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
           liabilities: Money.fromMinor(row.liabilitiesMinor, this.currency),
           equity: Money.zero(this.currency),
           netWorth: Money.fromMinor(row.netWorthMinor, this.currency),
+          unmatchedTransfers: null,
         };
       });
     }
@@ -1299,7 +1338,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
     const rows = await this.db
       .select({
         month: sql<string>`substr(${transactions.txnDate}, 1, 7)`,
-        type: ledgerAccounts.type,
+        type: NET_WORTH_BUCKET,
         amount: sql<number>`COALESCE(SUM(${SIGNED_AMOUNT}), 0)`,
       })
       .from(postings)
@@ -1315,22 +1354,25 @@ export class DrizzleBalanceQuery implements BalanceQuery {
           sql`${ledgerAccounts.type} IN ('ASSET', 'LIABILITY')`,
         ),
       )
-      .groupBy(sql`substr(${transactions.txnDate}, 1, 7)`, ledgerAccounts.type)
+      .groupBy(sql`substr(${transactions.txnDate}, 1, 7)`, NET_WORTH_BUCKET)
       .orderBy(sql`substr(${transactions.txnDate}, 1, 7)`);
 
-    const deltas = new Map<string, { assets: Money; liabilities: Money }>();
+    const deltas = new Map<string, { assets: Money; liabilities: Money; unmatched: Money }>();
     for (const row of rows) {
       const current = deltas.get(row.month) ?? {
         assets: Money.zero(this.currency),
         liabilities: Money.zero(this.currency),
+        unmatched: Money.zero(this.currency),
       };
       if (row.type === "ASSET") current.assets = this.money(row.amount);
       if (row.type === "LIABILITY") current.liabilities = this.money(row.amount);
+      if (row.type === "UNMATCHED") current.unmatched = this.money(row.amount);
       deltas.set(row.month, current);
     }
 
     let assets = opening.assets;
     let liabilities = opening.liabilities;
+    let unmatched = opening.unmatchedTransfers ?? Money.zero(this.currency);
     const result: TypeTotals[] = [];
     for (let index = 0; index < months; index += 1) {
       const on = firstMonth.plusMonths(index).endOfMonth();
@@ -1338,6 +1380,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       if (delta) {
         assets = assets.plus(delta.assets);
         liabilities = liabilities.plus(delta.liabilities);
+        unmatched = unmatched.plus(delta.unmatched);
       }
       result.push({
         asOf: on,
@@ -1345,6 +1388,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
         liabilities,
         equity: Money.zero(this.currency),
         netWorth: assets.minus(liabilities),
+        unmatchedTransfers: unmatched,
       });
     }
     await this.db.transaction(async (tx) => {
@@ -2903,6 +2947,8 @@ interface ParsedRowJson {
   proposedAccountId: string | null;
   intent: MovementIntent;
   because: string;
+  /** Only written by a mutable pull source (Wallet); absent on file imports. */
+  externalId?: string | null;
 }
 
 export const ImportMapper = {
@@ -3016,6 +3062,7 @@ export const ImportMapper = {
       proposedAccountId: row.proposedAccountId?.value ?? null,
       intent: row.intent,
       because: row.because,
+      ...(row.externalId ? { externalId: row.externalId } : {}),
     };
     return JSON.stringify(payload);
   },
@@ -3050,6 +3097,7 @@ export const ImportMapper = {
       matchedTransactionId: row.matchedTransactionId,
       matchPass: row.matchPass === null ? null : Ordinal(row.matchPass),
       rejectedReason: row.rejectedReason,
+      externalId: parsed.externalId ?? null,
     };
   },
 };

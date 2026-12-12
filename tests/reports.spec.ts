@@ -20,7 +20,7 @@ import { Count, Minutes } from "@/core/units";
 import { Percentage, Quantity, Rate, UnitPrice } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
 import { UserId } from "@/core/kernel";
-import { Account, AccountCode, AccountType } from "@/domain/accounts";
+import { Account, AccountCode, AccountType, countsTowardNetWorth } from "@/domain/accounts";
 import {
   EsopGrant,
   GoldLease,
@@ -101,6 +101,33 @@ check("sorted largest first", sheet.assets.rows[0].code, "Assets:Property:Flat")
 // 1,500,000 − 366,869.40 = 1,133,130.60 of retained earnings, less the 5,000,000
 // of opening equity already on the sheet.
 check("unclosed earnings", sheet.unclosedEarnings.toDecimalString(), "-134.47");
+check("no unmatched transfers", sheet.unmatchedTransfers.toDecimalString(), "0.00");
+
+section("net worth excludes Transfers in Transit (decision 2026-12-12)");
+
+const withTransit = [
+  ...balances,
+  row("ASSET", "Assets:Transfers in Transit", "828254.55", "OTHER"),
+  // The balancing side, so the identity can be checked across the full ledger.
+  row("EQUITY", "Equity:Transit Funding", "828254.55"),
+];
+const transitSheet = balanceSheet(withTransit, on("2026-03-31"));
+check("assets leave transit out", transitSheet.assets.total.toDecimalString(), "10023439.67");
+check("net worth leaves transit out", transitSheet.netWorth.toDecimalString(), "4999865.53");
+check("transit is reported apart", transitSheet.unmatchedTransfers.toDecimalString(), "828254.55");
+check("asset rows leave transit out", transitSheet.assets.rows.length, 4);
+check(
+  "unclosed earnings still use the full ledger",
+  transitSheet.unclosedEarnings.toDecimalString(),
+  sheet.unclosedEarnings.toDecimalString(),
+);
+checkTrue("B02 still holds with transit in the ledger", checkAccountingIdentity(withTransit).difference.equals(checkAccountingIdentity(balances).difference));
+checkTrue(
+  "allocation leaves transit out",
+  allocationByClass(withTransit).every((bucket) => bucket.label !== "Other"),
+);
+checkTrue("countsTowardNetWorth: transit and children excluded", !countsTowardNetWorth("Assets:Transfers in Transit") && !countsTowardNetWorth("Assets:Transfers in Transit:Wallet"));
+checkTrue("countsTowardNetWorth: ordinary accounts count", countsTowardNetWorth("Assets:Bank:HDFC") && countsTowardNetWorth("Assets:Transfers in Transit Fund"));
 
 section("income statement");
 
