@@ -1,0 +1,124 @@
+/**
+ * Horizon — when the owner means to use a piece of money — and the two worth
+ * figures built on it.
+ *
+ * Decided by the owner on 2026-12-13 (`_architecture/requirements/investments-redesign.md`,
+ * superseding the 2026-11-03 "one net worth" decision):
+ *
+ *   Net worth   = Short + Mid − liabilities that fall due on that horizon
+ *   Total worth = Net worth + Long − long liabilities
+ *
+ * Every money item — bank account, cash, FD, RD, fund, stock, gold, NPS, PPF, EPF —
+ * carries a horizon the owner chooses. `defaultHorizon` only proposes one; the
+ * owner's choice always wins and is never recomputed behind their back.
+ *
+ * A liability takes a horizon too: a credit card or a bike loan is SHORT/MID and
+ * reduces Net worth; a home loan the owner marks LONG reduces only Total worth.
+ * Unset liabilities count against Net worth — the cautious reading.
+ */
+
+import { Money } from "@/core/money";
+import type { CalendarDate } from "@/core/time";
+
+export type Horizon = "SHORT" | "MID" | "LONG";
+
+export const HORIZONS: readonly Horizon[] = Object.freeze(["SHORT", "MID", "LONG"]);
+
+export function isHorizon(value: unknown): value is Horizon {
+  return value === "SHORT" || value === "MID" || value === "LONG";
+}
+
+/** The kinds of money item a default can be proposed for. */
+export type HorizonSubject =
+  | { readonly kind: "BANK" | "CASH" | "WALLET" }
+  | { readonly kind: "FD" | "RD"; readonly maturesOn: CalendarDate | null; readonly asOf: CalendarDate }
+  /** Any market holding (stock, fund, ETF, metal, bond): kind-level detail belongs to `instruments.ts`. */
+  | { readonly kind: "MARKET" }
+  | { readonly kind: "NPS" | "PPF" | "EPF" }
+  | { readonly kind: "LIABILITY"; readonly longTerm: boolean };
+
+/**
+ * The horizon proposed for a new item. A proposal only: the owner can change it,
+ * and a stored choice is never replaced by this.
+ *
+ * Deposits split on remaining tenure: under a year left is SHORT, otherwise MID.
+ * A deposit with no maturity date is MID.
+ */
+export function defaultHorizon(subject: HorizonSubject): Horizon {
+  switch (subject.kind) {
+    case "BANK":
+    case "CASH":
+    case "WALLET":
+      return "SHORT";
+    case "FD":
+    case "RD": {
+      if (subject.maturesOn === null) return "MID";
+      const oneYearOn = subject.asOf.plusYears(1);
+      return subject.maturesOn.isBefore(oneYearOn) ? "SHORT" : "MID";
+    }
+    case "MARKET":
+      return "MID";
+    case "NPS":
+    case "PPF":
+    case "EPF":
+      return "LONG";
+    case "LIABILITY":
+      return subject.longTerm ? "LONG" : "SHORT";
+  }
+}
+
+/** One item in the worth rollup. `value` is a positive amount for both sides. */
+export interface WorthItem {
+  readonly side: "ASSET" | "LIABILITY";
+  /** Null = not yet chosen. An unset asset is excluded and reported; an unset liability counts against Net. */
+  readonly horizon: Horizon | null;
+  readonly value: Money;
+}
+
+export interface WorthBreakdown {
+  readonly short: Money;
+  readonly mid: Money;
+  readonly long: Money;
+  /** Liabilities set against Net worth (SHORT, MID or unset). */
+  readonly nearLiabilities: Money;
+  /** Liabilities the owner marked LONG — set against Total worth only. */
+  readonly longLiabilities: Money;
+  readonly net: Money;
+  readonly total: Money;
+  /** Assets with no horizon chosen — left out rather than guessed. */
+  readonly unclassified: Money;
+  readonly unclassifiedCount: number;
+}
+
+export function worth(items: readonly WorthItem[], currency?: Money["currency"]): WorthBreakdown {
+  const zero = Money.zero(currency ?? items[0]?.value.currency);
+  let short = zero, mid = zero, long = zero;
+  let nearLiabilities = zero, longLiabilities = zero, unclassified = zero;
+  let unclassifiedCount = 0;
+
+  for (const item of items) {
+    if (item.value.isNegative) {
+      throw new RangeError("WorthItem.value must not be negative; use side: LIABILITY for debt.");
+    }
+    if (item.side === "LIABILITY") {
+      if (item.horizon === "LONG") longLiabilities = longLiabilities.plus(item.value);
+      else nearLiabilities = nearLiabilities.plus(item.value);
+      continue;
+    }
+    switch (item.horizon) {
+      case "SHORT": short = short.plus(item.value); break;
+      case "MID": mid = mid.plus(item.value); break;
+      case "LONG": long = long.plus(item.value); break;
+      case null:
+        unclassified = unclassified.plus(item.value);
+        unclassifiedCount += 1;
+        break;
+    }
+  }
+
+  const net = short.plus(mid).minus(nearLiabilities);
+  const total = net.plus(long).minus(longLiabilities);
+  return Object.freeze({
+    short, mid, long, nearLiabilities, longLiabilities, net, total, unclassified, unclassifiedCount,
+  });
+}

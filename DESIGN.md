@@ -1329,3 +1329,8 @@ Repairs the independent QA FAIL (`tmp/scoring-independent-review.md`,
 - No per-row buttons and no Reverse anywhere. The row opens a native `<dialog>` details sheet (right on desktop, bottom sheet under 768px, no slide under reduced motion) with labels "Category", "Paid by", "Bank", "Reference", "Note", "Bank description", "Added by".
 - Delete exists only for manual rows (sheet and bulk toolbar, existing confirm). Statement rows show the re-import hint instead.
 - Focus: 2px accent outline, 2px offset. Keyboard: ↑/↓ rows, Enter opens, `x` selects, Esc clears selection; focus returns to the row when the sheet closes.
+
+## Investments redesign surfaces (2026-12-13, plan `investments-redesign.md`)
+- `components/ui/filter-links.tsx` — URL-backed filter row (links, not buttons); current option carries `aria-current`; options keyed by label because "All" and a deselecting option can share an href.
+- `components/ui/platform-tile.tsx` — square platform tile: logo, value, invested, signed gain with tone; an unpriced total is shown as unknown, never smaller.
+- Screens: Investments (platform-first), `/worth` (Short/Mid/Long columns + formula), `/investments/schedules`, holding growth chart (invested dashed, value solid, projection dotted + band), Dashboard (simple by default, `?view=full`), Retirement chart (band always drawn with the line).

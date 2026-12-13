@@ -19,8 +19,8 @@ export function FanChart({ fan, label }: { fan: FanGeometry; label: string }) {
   </svg>;
 }
 
-/** `children` (the dropped-value notice, the assumptions form) sit inside the page shell. */
-export function ProjectionScreen({ view, children }: { view: ProjectionView; children?: React.ReactNode }) {
+/** `lead` (the growth chart) sits under the masthead; `children` (the dropped-value notice, the assumptions form) sit inside the page shell. */
+export function ProjectionScreen({ view, lead, children }: { view: ProjectionView; lead?: React.ReactNode; children?: React.ReactNode }) {
   let panel;
   switch (view.kind) {
     case "refused":
@@ -36,7 +36,8 @@ export function ProjectionScreen({ view, children }: { view: ProjectionView; chi
     }
   }
   return <Page>
-    <Masthead title="Projection" />
+    <Masthead title="Retirement" />
+    {lead}
     {view.kind === "refused" && <Banner tone="warning" title="We can't project yet — fix these:">
       <ul className={styles.reasons}>{view.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
     </Banner>}

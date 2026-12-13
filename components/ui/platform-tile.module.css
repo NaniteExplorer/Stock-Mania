@@ -1,0 +1,13 @@
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
+.tile { display:flex; flex-direction:column; gap:10px; padding:16px; border:1px solid var(--border); border-radius:var(--r-4); background:var(--bg-surface); color:inherit; text-decoration:none; transition:border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.tile:hover { border-color:var(--border-hover); background:var(--bg-hover); }
+.tile[aria-current="true"] { border-color:var(--accent); }
+.tile:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.head { display:flex; align-items:center; gap:10px; min-width:0; }
+.name { font-weight:600; color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.meta { font-size:12px; color:var(--fg-muted); }
+.value { font-family:var(--fig-face); font-variant-numeric:tabular-nums; font-size:var(--fs-kpi); line-height:1.15; color:var(--fg); }
+.row { display:flex; justify-content:space-between; gap:8px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--fg-secondary); }
+.gain { color:var(--gain); }
+.loss { color:var(--loss); }
+.warn { font-size:12px; color:var(--warn); }

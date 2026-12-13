@@ -225,6 +225,20 @@
       "when": 1797090000000,
       "tag": "0031_account_min_balance",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797150000000,
+      "tag": "0032_investment_horizons_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797151000000,
+      "tag": "0033_schedule_soft_delete_currency",
+      "breakpoints": true
     }
   ]
 }

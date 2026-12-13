@@ -79,6 +79,21 @@ export async function GET(request: Request): Promise<Response> {
       }
     }
 
+    /*
+     * NAV and gold-rate history, delta only. Funds (MFAPI history) and metals
+     * (IBJA/metal history) are stored as quotes, not bars; `pricing.backfill`
+     * resumes from quote coverage, so after the first fill this asks for a few
+     * days. A failure is a warning and never stops the rest of the sweep.
+     */
+    for (const refs of groups.values()) {
+      for (const ref of refs) {
+        if (ref.assetClass !== "MUTUAL_FUND" && ref.assetClass !== "COMMODITY") continue;
+        const filled = await app.pricing.backfill.execute({ instrument: ref, years: 5 });
+        if (filled.ok) persisted += filled.value.persisted;
+        else warnings.push(filled.error.message);
+      }
+    }
+
     const today = todayInIST();
     const currencies = [...new Set(instruments
       .map((instrument) => instrument.currency.code)

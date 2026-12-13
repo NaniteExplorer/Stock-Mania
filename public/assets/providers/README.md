@@ -67,3 +67,4 @@ Found by searching Wikimedia Commons directly; every file below is marked "Publi
 | airtel-payments.png | File:Airtel Payments Bank logo.svg | airtel symbol only |
 
 Still not covered (no public-domain file on Commons): Kotak, Bank of Baroda and Indian Bank (only CC BY-SA uploads, not used), Bank of India, Central Bank of India, IndusInd, DBS, Paytm. These keep the favicon or letter-tile fallback.
+- `safegold.ico` — SafeGold's own published site icon (safegold.com/favicon.ico, 32px). Both favicon services miss it (Google returns an 822-byte stub, DuckDuckGo 404), 2026-12-13.

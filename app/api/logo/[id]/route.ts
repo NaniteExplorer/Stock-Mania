@@ -157,7 +157,9 @@ export async function GET(
       if (bytes.byteLength > MAX_ICON_BYTES) return noLogo(provider.id);
       const contentType = provider.logo.endsWith(".svg")
         ? "image/svg+xml"
-        : provider.logo.endsWith(".webp")
+        : provider.logo.endsWith(".ico")
+          ? "image/x-icon"
+          : provider.logo.endsWith(".webp")
           ? "image/webp"
           : "image/png";
       return new Response(new Uint8Array(bytes), {

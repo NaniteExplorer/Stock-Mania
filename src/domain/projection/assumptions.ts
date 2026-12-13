@@ -29,7 +29,9 @@ export type AssumptionSource =
   /** A named vendor's figure, flagged wherever it is shown. */
   | { readonly kind: "VENDOR"; readonly vendor: string; readonly asOf: CalendarDate }
   /** Derived from the owner's own ledger, by a stated method. */
-  | { readonly kind: "OWN_HISTORY"; readonly method: string };
+  | { readonly kind: "OWN_HISTORY"; readonly method: string }
+  /** A product default the owner chose to have (e.g. retire at 50), shown as a default and replaced by any edit. */
+  | { readonly kind: "DEFAULT"; readonly policy: string };
 
 export interface AssumptionValues {
   readonly currentAge: Years;
@@ -77,6 +79,18 @@ const NPS_TASK: Citation = Object.freeze({
   kind: "CONVENTION",
   title: "NPS exit: minimum annuity share 20% (non-government) / 40% (government), as stated in TASKS 5.6",
   usedBy: "PFRDA exit and withdrawal regulations; must be verified against the current text",
+});
+
+/**
+ * Retirement age used when the owner has not stated one. Owner decision
+ * 2026-12-13 (`_architecture/requirements/investments-redesign.md`), superseding
+ * PRODUCT-REQUIREMENT §6's "no default" for this single input. It is a policy
+ * default, not a measured value, and is labelled as such wherever shown.
+ */
+export const DEFAULT_RETIREMENT_AGE = 50;
+export const DEFAULT_RETIREMENT_SOURCE: AssumptionSource = Object.freeze({
+  kind: "DEFAULT",
+  policy: "Default retirement age of 50 — change it any time",
 });
 
 const cited = (citation: Citation): AssumptionSource => Object.freeze({ kind: "CITED", citation });

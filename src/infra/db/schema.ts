@@ -40,6 +40,9 @@ import {
  * reusing one instance across tables corrupts the schema.
  */
 
+/** Worth horizons — mirrors `Horizon` in `src/domain/horizon.ts`. */
+export const HORIZON_VALUES = ["SHORT", "MID", "LONG"] as const;
+
 /** Count of minor units. Suffix the field name `Minor` to keep call sites honest. */
 export const moneyMinor = (name: string) => integer(name);
 
@@ -406,6 +409,12 @@ export const ledgerAccounts = sqliteTable(
      * (`src/infra/account-analytics.ts`), so `AccountMapper` never overwrites it.
      */
     minBalanceMinor: moneyMinor("min_balance_minor"),
+    /**
+     * Owner-chosen horizon (SHORT | MID | LONG) for worth: Net = Short + Mid −
+     * liabilities, Total = Net + Long (`src/domain/horizon.ts`, owner 2026-12-13).
+     * Null = not chosen yet; the domain proposes a default but never stores one silently.
+     */
+    horizon: text("horizon", { enum: HORIZON_VALUES }),
     deletedAt: deletedAt(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1587,6 +1596,8 @@ export const depositTerms = sqliteTable(
     npsTier: text("nps_tier", { enum: ["TIER_I", "TIER_II"] }),
     /** PPF only: five-year extension blocks taken after the initial fifteen years. */
     extensionBlocks: integer("extension_blocks"),
+    /** The platform the deposit is held with (bank, India Post, EPFO, CRA). Null until linked. */
+    institutionId: text("institution_id").references(() => institutions.id),
     deletedAt: deletedAt(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -2934,5 +2945,129 @@ export const walletAccountMap = sqliteTable(
     uniqueIndex("wallet_account_map_kosh_uq")
       .on(table.userId, table.koshAccountId)
       .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
+
+/* ═══ Investments redesign — per-holding horizon and contribution schedules ═══
+ * Plan: `_architecture/requirements/investments-redesign.md` step 6 (migration 0032).
+ * Domain contracts: `src/domain/horizon.ts`, `src/domain/contribution-schedule.ts`.
+ */
+
+/**
+ * A horizon chosen for one fund or stock, overriding its account's. Keyed by
+ * instrument because positions are summed per instrument across accounts.
+ */
+export const holdingHorizons = sqliteTable(
+  "holding_horizons",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    instrumentId: text("instrument_id").notNull().references(() => instruments.id, { onDelete: "cascade" }),
+    horizon: text("horizon", { enum: HORIZON_VALUES }).notNull(),
+    /** A03: a cleared choice is tombstoned, so the account's horizon applies again (migration 0033). */
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("holding_horizons_holding_uq")
+      .on(table.userId, table.instrumentId)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
+export const SCHEDULE_TARGETS = ["SIP", "RD", "NPS", "PPF", "EPF"] as const;
+export const SCHEDULE_CADENCES = ["MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUAL"] as const;
+export const SCHEDULE_ACTION_TYPES = ["OVERRIDE", "SKIP", "PAID", "CHANGE_AMOUNT", "PAUSE", "STOP", "RESUME"] as const;
+
+/**
+ * Terms of a SIP / RD / NPS / PPF / EPF schedule. Nothing derived is stored: the
+ * current amount and every instalment's status replay from these terms plus
+ * `contribution_schedule_actions`.
+ */
+export const contributionSchedules = sqliteTable(
+  "contribution_schedules",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    target: text("target", { enum: SCHEDULE_TARGETS }).notNull(),
+    /** The account contributions land in: the deposit account, or the brokerage/AMC account for a SIP. */
+    accountId: text("account_id").notNull().references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    /** SIP only: the fund. */
+    instrumentId: text("instrument_id").references(() => instruments.id, { onDelete: "set null" }),
+    institutionId: text("institution_id").references(() => institutions.id),
+    /** The account the money leaves (bank), when known — what a posted instalment credits. */
+    fundingAccountId: text("funding_account_id").references(() => ledgerAccounts.id, { onDelete: "set null" }),
+    label: text("label").notNull(),
+    startsOn: calendarDate("starts_on").notNull(),
+    cadence: text("cadence", { enum: SCHEDULE_CADENCES }).notNull().default("MONTHLY"),
+    amountMinor: moneyMinor("amount_minor").notNull(),
+    currency: currencyCode(),
+    stepUpKind: text("step_up_kind", { enum: ["PERCENT", "AMOUNT"] }),
+    stepUpPercentScaled: percentScaled("step_up_percent_scaled"),
+    stepUpMinor: moneyMinor("step_up_minor"),
+    endsOn: calendarDate("ends_on"),
+    graceDays: integer("grace_days").notNull().default(3),
+    /** Post a due instalment as paid without asking. Off = it waits for "mark paid". */
+    autoConfirm: integer("auto_confirm", { mode: "boolean" }).notNull().default(false),
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("contribution_schedules_user_idx").on(table.userId, table.target),
+    check("contribution_schedules_amount_positive", sql`${table.amountMinor} > 0`),
+    check("contribution_schedules_grace_not_negative", sql`${table.graceDays} >= 0`),
+    check(
+      "contribution_schedules_step_up_shape",
+      sql`(${table.stepUpKind} IS NULL AND ${table.stepUpPercentScaled} IS NULL AND ${table.stepUpMinor} IS NULL)
+          OR (${table.stepUpKind} = 'PERCENT' AND ${table.stepUpPercentScaled} IS NOT NULL AND ${table.stepUpMinor} IS NULL)
+          OR (${table.stepUpKind} = 'AMOUNT' AND ${table.stepUpMinor} IS NOT NULL AND ${table.stepUpPercentScaled} IS NULL)`,
+    ),
+  ],
+);
+
+/** Append-only owner actions on a schedule. Rows are never edited; a later action supersedes, and a mistaken one is withdrawn by setting `deletedAt`. */
+export const contributionScheduleActions = sqliteTable(
+  "contribution_schedule_actions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    scheduleId: text("schedule_id").notNull().references(() => contributionSchedules.id, { onDelete: "cascade" }),
+    type: text("type", { enum: SCHEDULE_ACTION_TYPES }).notNull(),
+    /** OVERRIDE / SKIP / PAID: the instalment's due date. */
+    dueOn: calendarDate("due_on"),
+    /** PAID: when it was paid. */
+    paidOn: calendarDate("paid_on"),
+    /** CHANGE_AMOUNT / PAUSE start. STOP / RESUME use it as their date. */
+    fromOn: calendarDate("from_on"),
+    /** PAUSE end, inclusive. */
+    untilOn: calendarDate("until_on"),
+    amountMinor: moneyMinor("amount_minor"),
+    /** The currency of `amount_minor` (migration 0033). */
+    currency: currencyCode(),
+    /** A03: an action entered by mistake is tombstoned, never erased; replay ignores it (migration 0033). */
+    deletedAt: deletedAt(),
+    /** PAID posted to the ledger: the transaction it created, for idempotent posting. */
+    postedTransactionId: text("posted_transaction_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("contribution_schedule_actions_schedule_idx").on(table.scheduleId, table.createdAt),
+    uniqueIndex("contribution_schedule_actions_posted_uq")
+      .on(table.postedTransactionId)
+      .where(sql`${table.postedTransactionId} IS NOT NULL`),
+    check(
+      "contribution_schedule_actions_shape",
+      sql`(${table.type} IN ('OVERRIDE','SKIP','PAID') AND ${table.dueOn} IS NOT NULL)
+          OR (${table.type} IN ('CHANGE_AMOUNT','STOP','RESUME') AND ${table.fromOn} IS NOT NULL)
+          OR (${table.type} = 'PAUSE' AND ${table.fromOn} IS NOT NULL AND ${table.untilOn} IS NOT NULL AND ${table.untilOn} >= ${table.fromOn})`,
+    ),
+    check(
+      "contribution_schedule_actions_amount",
+      sql`${table.type} NOT IN ('OVERRIDE','PAID','CHANGE_AMOUNT') OR (${table.amountMinor} IS NOT NULL AND ${table.amountMinor} > 0)`,
+    ),
+    check("contribution_schedule_actions_paid_on", sql`${table.type} <> 'PAID' OR ${table.paidOn} IS NOT NULL`),
   ],
 );

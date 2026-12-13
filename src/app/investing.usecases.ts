@@ -737,6 +737,32 @@ export interface ValuePortfolioOutput {
   readonly unconvertedPositions: readonly string[];
 }
 
+/** Open instruments, plus closed ones sold after the as-of date (they were still held then). */
+export function heldAsOf<I extends { readonly isClosed: boolean; readonly id: { readonly value: string } }>(listed: readonly I[], laterDisposals: readonly Disposal[]): I[] {
+  const soldLater = new Set(laterDisposals.map((d) => d.instrumentId.value));
+  return listed.filter((instrument) => !instrument.isClosed || soldLater.has(instrument.id.value));
+}
+
+/**
+ * The lots as they stood at the end of `asOf`: a lot bought after it did not
+ * exist yet, and units sold after it were still held. For today this returns
+ * the lots unchanged. A sale not traced to a lot (`lotId` null) cannot be put
+ * back and is ignored.
+ */
+export function lotsAsOf(lots: readonly Lot[], laterDisposals: readonly Disposal[], asOf: CalendarDate): Lot[] {
+  return lots
+    .filter((lot) => lot.acquiredOn.isOnOrBefore(asOf))
+    .map((lot) => {
+      const back = laterDisposals
+        .filter((d) => d.lotId !== null && d.lotId.equals(lot.id) && d.disposedOn.isAfter(asOf))
+        .reduce((q, d) => q.plus(d.quantity), Quantity.ZERO);
+      if (back.isZero) return lot;
+      const remaining = lot.remaining.plus(back);
+      const capped = remaining.compareTo(lot.props.originalQuantity) > 0 ? lot.props.originalQuantity : remaining;
+      return Lot.rehydrate({ ...lot.props, remainingQuantity: capped });
+    });
+}
+
 /**
  * Values every position through the price ladder.
  *
@@ -754,10 +780,14 @@ export class ValuePortfolio implements UseCase<ValuePortfolioInput, ValuePortfol
   ) {}
 
   async execute(input: ValuePortfolioInput): Promise<Result<ValuePortfolioOutput, AppError>> {
-    const [held, allDisposals] = await Promise.all([
-      this.instruments.list(input.userId, { includeClosed: false }),
+    const [listed, allDisposals, laterDisposals] = await Promise.all([
+      this.instruments.list(input.userId, { includeClosed: true }),
       this.lots.disposalsWithin(input.userId, CalendarDate.parse("1900-01-01"), input.asOf),
+      this.lots.disposalsWithin(input.userId, input.asOf.plusDays(1), CalendarDate.parse("9999-12-31")),
     ]);
+    // A holding closed today still counts on a past date if it was sold after
+    // that date. For today there are no later sales, so this equals the open list.
+    const held = heldAsOf(listed, laterDisposals);
     const convertToReporting = async (amount: Money | null): Promise<Money | null> => {
       if (amount === null) return null;
       if (amount.currency.code === Currency.reporting.code) return amount;
@@ -769,7 +799,7 @@ export class ValuePortfolio implements UseCase<ValuePortfolioInput, ValuePortfol
     const valued = await Promise.all(
       held.map(async (instrument): Promise<ValuedPosition> => {
         const all = await this.lots.allLots(input.userId, instrument.id);
-        const open = all.filter((lot) => !lot.isExhausted);
+        const open = lotsAsOf(all, laterDisposals, input.asOf).filter((lot) => !lot.isExhausted);
         const position = LotBook.openPosition(open, instrument.currency);
         const valuation = await instrument.valueOn(position.quantity, input.asOf, this.prices);
 

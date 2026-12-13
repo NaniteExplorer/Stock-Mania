@@ -1,144 +1,186 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangle, BarChart3, BriefcaseBusiness, LineChart, PlusCircle } from "lucide-react";
+import { PlusCircle } from "lucide-react";
 import { connection } from "next/server";
 import { todayInIST } from "@/core/time/today";
-import { Currency, Money } from "@/core/money";
-import { groupLabel } from "@/domain/asset-groups";
-import type { InvestmentMetric, InvestmentWorkspaceOutput } from "@/app/investing.usecases";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { formatMoney } from "@/ui/format";
-import { compact, percentage, unknown, type FigureValue } from "@/core/format";
-import { Percentage } from "@/core/numeric";
-import { Page as Shell, Masthead, KpiStrip, Kpi, Panel } from "../../../components/ui/page-shell";
-import { Banner } from "../../../components/ui/banner";
+import type { Money } from "@/core/money";
+import { ASSET_GROUPS, groupLabel } from "@/domain/asset-groups";
+import { count, percentage, rupee, signed, unknown, type FigureValue } from "@/core/format";
+import { Page as Shell, Masthead, KpiStrip, Kpi, Panel } from "@/components/ui/page-shell";
+import { Banner } from "@/components/ui/banner";
+import { FilterLinks } from "@/components/ui/filter-links";
+import { PlatformTile, PlatformTileGrid } from "@/components/ui/platform-tile";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
-import AllocationDashboard, { type AllocationSlice } from "./allocation-dashboard";
+import { parseFilters, portfolioView, UNASSIGNED, type PortfolioFilters, type Totals } from "./portfolio-model";
 
 export const metadata: Metadata = { title: "Investments" };
 
-const metricCards = ["marketValue", "unrealisedPnl", "realisedPnl"] as const;
+const UNPRICED = "Withheld: a holding has no price yet";
 
-export default async function Page() {
+/**
+ * Investments, platform first (approved mockup screen 1, 2026-12-13).
+ *
+ * Where the money is comes first — one tile per platform with invested, current
+ * and gain — then asset classes, then the holdings themselves. Both filters are
+ * URLs (`?platform=` and `?group=`), so a filtered view survives reload and Back.
+ * Worth (Net / Total) is not here: it includes bank, cash and liabilities and
+ * lives on the Worth screen.
+ */
+export default async function Page({ searchParams }: { searchParams: Promise<{ platform?: string | string[]; group?: string | string[] }> }) {
   await connection();
+  const userId = await currentUserId();
+  await ensureSeeded(userId);
 
-  const workspace = await readWorkspace();
+  const { investing, repositories } = services();
+  const [portfolio, platforms] = await Promise.all([
+    investing.valuePortfolio.execute({ userId, asOf: todayInIST() }),
+    repositories.platforms.list(userId, { includeArchived: true }),
+  ]);
+  if (!portfolio.ok) throw new Error(portfolio.error.message);
 
-  if (!workspace) {
+  const positions = portfolio.value.valued;
+  if (positions.length === 0) {
     return (
       <Shell>
-        <Masthead title="Investments" side={<><StatusBadge tone="accent">Workspace</StatusBadge><AddInvestmentLink /></>} />
-        <p className="text-sm text-(--fg-muted)">Track holdings, performance and realised activity from one ledger-backed workspace.</p>
-        <Banner title="No investments recorded yet">
-          <p>Add an investment, then record the actual trade. The overview starts showing valuation, realised gain and allocation once the ledger has a holding.</p>
+        <Masthead title="Investments" side={<AddInvestmentLink />} />
+        <Banner title="Nothing invested yet">
+          <p>Add your first investment through the platform you bought it on — Groww, Zerodha, SafeGold or your bank. Each platform then gets its own tile here.</p>
           <AddInvestmentLink />
         </Banner>
       </Shell>
     );
   }
 
+  const filters = parseFilters(await searchParams, ASSET_GROUPS);
+  const view = portfolioView(
+    positions,
+    platforms.map((p) => ({ id: p.id.value, name: p.name })),
+    filters,
+  );
+  const scope = scopeLabel(filters, view.platforms.find((p) => p.id === filters.platform)?.name);
+
   return (
     <Shell>
       <Masthead
         title="Investments"
-        side={<><StatusBadge tone={workspace.dataQuality.status === "COMPLETE" ? "accent" : "neutral"}>{qualityLabel(workspace)}</StatusBadge><AddInvestmentLink /></>}
+        subtitle={`Portfolio value · ${scope}`}
+        hero={view.totals.value ? rupee(view.totals.value) : unknown(UNPRICED)}
+        side={<AddInvestmentLink />}
       />
-      <p className="text-sm text-(--fg-muted)">Portfolio value, gain and activity from verified ledger and valuation inputs.</p>
 
-      <section aria-label="Investment overview metrics">
-        <KpiStrip>
-          {metricCards.map((key) => (
-            <MetricStat key={key} label={metricLabel(key)} metric={workspace.metrics[key]} />
-          ))}
-        </KpiStrip>
-      </section>
+      <KpiStrip>
+        <Kpi label="Invested" value={money(view.totals.invested)} detail="Cost of what you still hold, after charges" />
+        <Kpi label="Current" value={money(view.totals.value)} detail="At the latest resolved price" />
+        <Kpi label="Gain" value={gainFigure(view.totals)} detail={view.totals.gainPercent ? percentage(view.totals.gainPercent) : "—"} />
+        <Kpi label="Holdings" value={count(view.holdings.length)} detail={`${count(view.platforms.length)} platforms`} />
+      </KpiStrip>
 
-      <Panel title="Valuation status" description={`As of ${workspace.asOf}`}>
-        <div className="grid gap-3 text-sm md:grid-cols-3">
-          <QualityList title="Unpriced" items={workspace.dataQuality.unpricedPositions} />
-          <QualityList title="Stale" items={workspace.dataQuality.stalePositions} />
-          <QualityList title="FX unavailable" items={workspace.dataQuality.unconvertedPositions} />
-        </div>
-        {workspace.dataQuality.status === "PARTIAL" && (
-          <p className="mt-4 flex items-start gap-2 text-sm text-(--warn)">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            The portfolio total is withheld until every holding has a price and required FX conversion.
+      {(view.unpricedCount > 0 || view.staleCount > 0) && (
+        <Banner title="Some prices need attention">
+          <p>
+            {view.unpricedCount > 0 && `${view.unpricedCount} holding${view.unpricedCount === 1 ? " has" : "s have"} no price, so totals that include ${view.unpricedCount === 1 ? "it" : "them"} are left blank rather than understated. `}
+            {view.staleCount > 0 && `${view.staleCount} price${view.staleCount === 1 ? " is" : "s are"} out of date.`}
           </p>
-        )}
+        </Banner>
+      )}
+
+      <PlatformTileGrid label="Platforms">
+        {view.platforms.map((p) => (
+          <PlatformTile
+            key={p.id}
+            href={`/investments/platform/${encodeURIComponent(p.id)}`}
+            current={p.selected}
+            mark={<InstitutionMark institution={p.id === UNASSIGNED ? null : p.name} size={28} />}
+            name={p.name}
+            meta={`${p.holdings} holding${p.holdings === 1 ? "" : "s"}`}
+            value={text(p.value ? rupee(p.value) : unknown(UNPRICED))}
+            invested={text(money(p.invested))}
+            gain={p.gain ? `${text(signed(p.gain, { compact: true }))}${p.gainPercent ? ` · ${text(percentage(p.gainPercent))}` : ""}` : "—"}
+            gainTone={!p.gain || p.gain.isZero ? "neutral" : p.gain.isNegative ? "loss" : "gain"}
+            warning={p.unpriced > 0 ? `${p.unpriced} unpriced` : p.id === UNASSIGNED ? "Set a platform on these holdings" : undefined}
+          />
+        ))}
+      </PlatformTileGrid>
+
+      <FilterLinks
+        label="Asset class"
+        options={[
+          { href: hrefFor({ ...filters, group: null }), label: "All classes", current: filters.group === null },
+          ...view.groups.map((g) => ({ href: hrefFor({ ...filters, group: g.selected ? null : g.group }), label: g.label, count: g.holdings, current: g.selected })),
+        ]}
+      />
+
+      <Panel title={`Holdings · ${scope}`} flush>
+        <Table aria-label={`Holdings, ${scope}, with platform, invested, current value and gain`}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Holding</TableHead>
+              <TableHead>Platform</TableHead>
+              <TableHead className="text-right">Invested</TableHead>
+              <TableHead className="text-right">Current</TableHead>
+              <TableHead className="text-right">Gain</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {view.holdings.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={5} className="text-(--fg-muted)">
+                  No holdings match these filters. <Link href="/investments" className="underline">Clear filters</Link>
+                </TableCell>
+              </TableRow>
+            )}
+            {view.holdings.map((h) => (
+              <TableRow key={`${h.platformId}:${h.instrumentId}`}>
+                <TableCell>
+                  <Link href={`/investments/${h.instrumentId}`} className="font-medium text-(--fg) hover:underline">{h.name}</Link>
+                  <p className="text-xs text-(--fg-muted)">{h.groupLabel}{h.stale ? " · price out of date" : ""}</p>
+                </TableCell>
+                <TableCell>{h.platformName}</TableCell>
+                <TableCell className="text-right tabular-nums">{text(money(h.invested))}</TableCell>
+                <TableCell className="text-right tabular-nums">{h.unpriced ? "No price" : text(money(h.value))}</TableCell>
+                <TableCell className={`text-right tabular-nums ${!h.gain || h.gain.isZero ? "" : h.gain.isNegative ? "text-(--loss)" : "text-(--gain)"}`}>
+                  {h.gain ? `${text(signed(h.gain))}${h.gainPercent ? ` (${text(percentage(h.gainPercent))})` : ""}` : "—"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </Panel>
 
-      <AllocationDashboard slices={allocationSlices(workspace)} reportingCurrency={workspace.reportingCurrency} />
-
-      <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4" aria-label="Investment workspace routes">
-        <RouteCard
-          href="/investments/holdings"
-          icon={BriefcaseBusiness}
-          title="Holdings"
-          body="Search and filter open positions, with stale and unpriced rows called out."
-        />
-        <RouteCard
-          href="/investments/performance"
-          icon={BarChart3}
-          title="Performance"
-          body="Invested amount, market value, realised gain and unavailable return inputs."
-        />
-        <RouteCard
-          href="/investments/activity"
-          icon={LineChart}
-          title="Activity"
-          body="Durable links to holding records and realised-gain history."
-        />
-        <RouteCard
-          href="/investments/new"
-          icon={PlusCircle}
-          title="Add investment"
-          body="Search the catalogue or enter a historical trade manually."
-        />
-      </section>
+      <p className="text-xs text-(--fg-muted)">
+        More views: <Link className="underline" href="/investments/holdings">all holdings</Link> · <Link className="underline" href="/investments/performance">performance</Link> · <Link className="underline" href="/investments/activity">activity</Link> · <Link className="underline" href="/platforms">manage platforms</Link>
+      </p>
     </Shell>
   );
 }
 
-async function readWorkspace(): Promise<InvestmentWorkspaceOutput | null> {
-  const userId = await currentUserId();
-  await ensureSeeded(userId);
-
-  const { investing, repositories } = services();
-  const instruments = await repositories.instruments.list(userId, { includeClosed: true });
-  if (instruments.length === 0) return null;
-
-  const asOf = todayInIST();
-  const workspace = await investing.workspace.execute({ userId, asOf });
-  if (!workspace.ok) throw new Error(workspace.error.message);
-  return workspace.value;
+function hrefFor(filters: PortfolioFilters): string {
+  const q = new URLSearchParams();
+  if (filters.platform) q.set("platform", filters.platform);
+  if (filters.group) q.set("group", filters.group);
+  const s = q.toString();
+  return s ? `/investments?${s}` : "/investments";
 }
 
-function MetricStat({ label, metric }: { label: string; metric: InvestmentMetric }) {
-  const hint = metric.status === "AVAILABLE" ? metricLabelLine(metric) : undefined;
-  return <Kpi label={label} value={formatMetricValue(metric)} detail={hint} />;
+function scopeLabel(filters: PortfolioFilters, platformName: string | undefined): string {
+  const parts = [platformName ?? (filters.platform ? "Selected platform" : "All platforms")];
+  if (filters.group) parts.push(groupLabel(filters.group));
+  return parts.join(" · ");
 }
 
-function RouteCard({
-  href,
-  icon: Icon,
-  title,
-  body,
-}: {
-  href: string;
-  icon: typeof BriefcaseBusiness;
-  title: string;
-  body: string;
-}) {
-  return (
-    <Link href={href} className="focus-brand block">
-      <Panel title={title}>
-        <span className="icon-chip mb-4 h-10 w-10">
-          <Icon className="h-4 w-4" aria-hidden />
-        </span>
-        <span className="block text-sm text-(--fg-muted)">{body}</span>
-      </Panel>
-    </Link>
-  );
+function money(value: Money | null): FigureValue {
+  return value ? rupee(value) : unknown(UNPRICED);
+}
+
+function gainFigure(t: Totals): FigureValue {
+  return t.gain ? signed(t.gain) : unknown(UNPRICED);
+}
+
+/** A figure as plain text, for places that take a string. */
+function text(value: FigureValue): string {
+  return typeof value === "string" ? value : "—";
 }
 
 function AddInvestmentLink() {
@@ -148,73 +190,4 @@ function AddInvestmentLink() {
       Add investment
     </Link>
   );
-}
-
-function QualityList({ title, items }: { title: string; items: readonly string[] }) {
-  return (
-    <div>
-      <h3 className="text-xs font-medium text-(--fg-muted)">{title}</h3>
-      {items.length === 0 ? (
-        <p className="mt-1 text-(--fg-muted)">None</p>
-      ) : (
-        <ul className="mt-1 space-y-1 text-(--fg-secondary)">
-          {items.slice(0, 3).map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-          {items.length > 3 && <li className="text-(--fg-muted)">+{items.length - 3} more</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function allocationSlices(workspace: InvestmentWorkspaceOutput): AllocationSlice[] {
-  const byGroup = new Map<string, { label: string; minor: bigint }>();
-  for (const position of workspace.positions) {
-    if (!position.marketValue) continue;
-    const group = position.assetFamily;
-    const money = Money.fromRupees(position.marketValue.amount, Currency.of(position.marketValue.currency));
-    const existing = byGroup.get(group);
-    byGroup.set(group, {
-      label: groupLabel(group),
-      minor: (existing?.minor ?? 0n) + money.minor,
-    });
-  }
-
-  return [...byGroup.entries()]
-    .map(([id, row]) => {
-      const value = Money.fromMinor(row.minor, Currency.of(workspace.reportingCurrency));
-      return {
-        id,
-        label: row.label,
-        value: value.toMinorNumber(),
-        formatted: formatMoney(value),
-      };
-    })
-    .sort((a, b) => b.value - a.value);
-}
-
-function metricLabel(key: (typeof metricCards)[number]): string {
-  const labels: Record<(typeof metricCards)[number], string> = {
-    marketValue: "Market value",
-    unrealisedPnl: "Unrealised P&L",
-    realisedPnl: "Realised P&L",
-  };
-  return labels[key];
-}
-
-function formatMetricValue(metric: InvestmentMetric): FigureValue {
-  if (metric.status !== "AVAILABLE") return unknown(metric.message);
-  if (metric.unit === "PERCENTAGE") return percentage(Percentage.of(metric.value), 2);
-  return compact(Money.fromRupees(metric.value, Currency.of(metric.currency ?? "INR")));
-}
-
-function metricLabelLine(metric: InvestmentMetric): string {
-  return `${metric.scope.toLowerCase()}, ${metric.period.from.toLowerCase()} through ${metric.period.through}`;
-}
-
-function qualityLabel(workspace: InvestmentWorkspaceOutput): string {
-  if (workspace.dataQuality.status === "COMPLETE") return `Complete valuation - ${workspace.asOf}`;
-  if (workspace.dataQuality.status === "STALE") return `Stale prices - ${workspace.asOf}`;
-  return `Partial valuation - ${workspace.asOf}`;
 }

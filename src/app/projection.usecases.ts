@@ -13,6 +13,8 @@ import { CalendarDate } from "@/core/time";
 import { Count, Ratio, Years } from "@/core/units";
 import {
   AssumptionSet,
+  DEFAULT_RETIREMENT_AGE,
+  DEFAULT_RETIREMENT_SOURCE,
   type AssumptionKey,
   type AssumptionSource,
   type AssumptionValues,
@@ -125,6 +127,16 @@ export function hydrate(
       dropped.push(`${set.get(row.key).label}: ${(error as Error).message}`);
     }
   }
+  // The owner's default retirement age (2026-12-13): only when nothing is stored
+  // for it and it still sits above the current age. Any stored row — even one
+  // dropped above — wins, so a refused value is never silently replaced.
+  if (!rows.some((row) => row.key === "retirementAge") && set.get("retirementAge").value === null) {
+    const now = set.get("currentAge").value;
+    if (now === null || now <= DEFAULT_RETIREMENT_AGE) {
+      try { set = set.with("retirementAge", Years(DEFAULT_RETIREMENT_AGE), DEFAULT_RETIREMENT_SOURCE); }
+      catch { /* an ordering clash with a stored plan-to age: leave it unknown */ }
+    }
+  }
   return Object.freeze({ assumptions: set, dropped: Object.freeze(dropped) });
 }
 
@@ -181,6 +193,10 @@ export class SaveProjectionAssumptions implements UseCase<{ userId: UserId; chan
       // Clear the changed ages first, then set them in increasing order, so raising
       // retirement and plan-to ages together is not refused halfway.
       for (const change of input.changes) if (AGE_KEYS.includes(change.key)) set = set.with(change.key, null);
+      // A defaulted retirement age must never refuse an age the owner types.
+      if (input.changes.some((c) => AGE_KEYS.includes(c.key)) && set.get("retirementAge").source?.kind === "DEFAULT") {
+        set = set.with("retirementAge", null);
+      }
       const ordered = [...input.changes].sort((a, b) => ASSUMPTION_KEYS.indexOf(a.key) - ASSUMPTION_KEYS.indexOf(b.key));
       const stored: StoredAssumption[] = [];
       for (const change of ordered) {
@@ -188,7 +204,9 @@ export class SaveProjectionAssumptions implements UseCase<{ userId: UserId; chan
         const unchanged =
           change.value !== null && current.value !== null && encodeValue(change.key, current.value) === encodeValue(change.key, change.value);
         // Re-stating a cited value keeps its citation; anything else is the owner's.
-        const source: AssumptionSource = unchanged && current.source !== null ? current.source : { kind: "OWNER" };
+        // A default the owner confirms becomes theirs.
+        const source: AssumptionSource =
+          unchanged && current.source !== null && current.source.kind !== "DEFAULT" ? current.source : { kind: "OWNER" };
         const verifiedOn = current.regulatory ? (change.verifiedOn ?? null) : null;
         if (verifiedOn !== null && verifiedOn.isAfter(today)) throw new RangeError("A verification date cannot be in the future.");
         set = set.with(change.key, change.value as never, source, verifiedOn);

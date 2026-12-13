@@ -49,6 +49,8 @@ import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy } from "@/a
 import { DrizzleCommitmentRepository, DrizzleIncomeRepository, DrizzleInsuranceRepository } from "@/infra/manual-finance";
 import { DrizzleCommitmentWriter, DrizzleIncomeWriter, DrizzleInsuranceWriter } from "@/infra/manual-finance-writes";
 import { newRequestContext } from "@/infra/unit-of-work";
+import { DrizzleHorizonReader, DrizzleHorizonWriter, DrizzleScheduleReader, DrizzleScheduleWriter } from "@/infra/investment-plans";
+import { ActOnSchedule, AutoPostDueInstalments, ConfirmInstalment, CreateSchedule, SetHorizon, ViewSchedules, ViewWorth, WorthHistory } from "@/app/investment-plans.usecases";
 import { LoadProjectionAssumptions, SaveProjectionAssumptions, SetDateOfBirth } from "@/app/projection.usecases";
 import { DrizzleOwnerProfileStore, DrizzleProjectionAssumptionStore } from "@/infra/projection-store";
 import { AcquisitionCandidates, AssetAcquisitionFor, LinkAssetAcquisition, RestoreAssetAcquisition, UnlinkAssetAcquisition } from "@/app/asset-acquisition.usecases";
@@ -442,6 +444,32 @@ export const services = cache(() => {
         save: new SaveProjectionAssumptions(store, profiles, clock),
         setDateOfBirth: new SetDateOfBirth(profiles, clock),
       };
+    },
+    /** Worth by horizon and contribution schedules (investments redesign, step 7). */
+    plans: {
+      worth: new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments),
+      worthHistory: new WorthHistory(new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments)),
+      schedules: new ViewSchedules(new DrizzleScheduleReader(db)),
+      /** Daily job (`/api/cron/schedule-instalments`): posts due auto-confirm instalments. */
+      autoPost: new AutoPostDueInstalments(
+        new DrizzleStandingSnapshotOwners(db),
+        new DrizzleScheduleReader(db),
+        (userId) => new DrizzleScheduleWriter(db, newRequestContext(userId.value, clock)),
+        record,
+        clock,
+      ),
+      writes: async () => {
+        const userId = await currentUserId();
+        const context = newRequestContext(userId.value, clock);
+        const schedules = new DrizzleScheduleWriter(db, context);
+        return {
+          userId,
+          setHorizon: new SetHorizon(new DrizzleHorizonWriter(db, context)),
+          createSchedule: new CreateSchedule(schedules),
+          actOnSchedule: new ActOnSchedule(schedules),
+          confirmInstalment: new ConfirmInstalment(new DrizzleScheduleReader(db), schedules, record),
+        };
+      },
     },
     /** Physical assets (1.4): reads, and audited writes bound to the session owner. */
     physicalAssets: {

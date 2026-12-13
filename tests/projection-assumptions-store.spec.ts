@@ -153,7 +153,8 @@ async function main() {
   if (!theirs.ok) throw theirs.error;
   check("the other user sees nothing saved", theirs.value.saved, false);
   check("and no age", theirs.value.assumptions.get("currentAge").value, null);
-  check("and none of the owner's values", theirs.value.assumptions.get("retirementAge").value, null);
+  check("only the default retirement age (owner decision 2026-12-13)", theirs.value.assumptions.get("retirementAge").value, 50);
+  check("labelled as a default", theirs.value.assumptions.get("retirementAge").source?.kind, "DEFAULT");
 
   section("a stored value that no longer fits is dropped, named");
   await setDob.execute({ userId: owner, bornOn: CalendarDate.parse("1925-01-01") });

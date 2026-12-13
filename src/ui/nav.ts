@@ -9,6 +9,7 @@
 
 import {
   LayoutDashboard,
+  Scale,
   Activity,
   ArrowLeftRight,
   CalendarClock,
@@ -56,6 +57,7 @@ export const NAV_GROUPS = [
     label: "Overview",
     items: [
       { href: "/dashboard", label: "Net Worth", icon: LayoutDashboard },
+      { href: "/worth", label: "Worth", icon: Scale },
       { href: "/history", label: "History", icon: CalendarClock },
       { href: "/activity", label: "Activity", icon: Activity },
     ],

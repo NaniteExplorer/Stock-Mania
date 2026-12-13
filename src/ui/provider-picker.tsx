@@ -221,7 +221,7 @@ export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvi
     // eslint-disable-next-line @next/next/no-img-element
     <img
       ref={image}
-      src={`/api/logo/${provider.id}?v=5`}
+      src={`/api/logo/${provider.id}?v=6`}
       alt=""
       aria-hidden
       loading="lazy"

@@ -26,7 +26,7 @@ export const VERBS_BY_CLASS: Readonly<Record<MutationClass, readonly Verb[]>> = 
 });
 
 export const TABLE_NAMES = Object.freeze([
-  "account", "asset_acquisitions", "audit_events", "budgets", "category_rules", "charge_rates", "commitment_price_steps",
+  "account", "asset_acquisitions", "audit_events", "budgets", "category_rules", "charge_rates", "commitment_price_steps", "contribution_schedule_actions", "contribution_schedules", "holding_horizons",
   "corporate_actions", "cost_inflation_index", "counterparties", "cover_absence_declarations", "cpi_series",
   "card_minimum_dues", "credit_card_terms", "deposit_contributions", "deposit_terms", "documents", "fx_rates", "gold_leases",
   "import_batches", "import_rows", "income_price_steps", "income_receipts", "income_streams", "institutions",
@@ -77,6 +77,9 @@ export const MUTATION_CLASSES: Readonly<Record<TableName, Classification>> = Obj
   projection_assumptions: classed("B", "Owner-stated projection inputs; replaced rows are tombstoned, never posted."),
   loan_prepayments: classed("B", "An effective-dated borrower decision that changes the schedule and posts nothing itself."),
   cpi_series: classed("B", "Owner-entered CPI Urban reference figures; corrected in place, tombstoned, never posted."),
+  holding_horizons: classed("B", "Owner-chosen worth horizon for one holding; replaced in place, tombstoned, never posted."),
+  contribution_schedules: classed("B", "Owner-stated SIP/RD/autopay terms; derived state replays from actions; tombstoned, never posted."),
+  contribution_schedule_actions: classed("B", "Append-only owner actions on a schedule; a PAID instalment posts through transactions (A), linked by posted_transaction_id."),
   target_allocations: classed("B", "Owner-stated target allocation; replaced as a whole, removed sleeves tombstoned, never posted."),
   rebalancing_bands: classed("B", "Owner-stated rebalancing band; one live row per user, replaced in place, tombstoned, never posted."),
   card_minimum_dues: classed("B", "Owner-typed minimum due from a card statement; corrected in place, tombstoned, never posted."),

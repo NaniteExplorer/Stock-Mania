@@ -58,7 +58,7 @@ check(
   checkTrue("fixture provider exists", zerodha !== undefined);
   if (zerodha) {
     const html = render(h(ProviderMark, { provider: zerodha }));
-    checkTrue("server markup still requests /api/logo/<id>", html.includes('src="/api/logo/zerodha?v=5"'));
+    checkTrue("server markup still requests /api/logo/<id>", html.includes('src="/api/logo/zerodha?v=6"'));
     checkTrue("server markup is still decorative", html.includes('alt=""') && html.includes('aria-hidden="true"'));
   }
 }

@@ -46,7 +46,8 @@ const BEFORE = [
   "/settings",
 ];
 // Added after the regroup, each with its reason: /settings/cpi is the owner CPI Urban entry screen.
-const ADDED = ["/settings/cpi", "/settings/allocation"]; // allocation: owner request 2026-11-05 (target + band entry)
+const ADDED = ["/settings/cpi", "/settings/allocation", "/worth"]; // worth: owner request 2026-12-13 (Net = Short + Mid − liabilities, Total = Net + Long; moved off Investments)
+// allocation: owner request 2026-11-05 (target + band entry)
 const now = NAV_ITEMS.map((item) => item.href);
 check("every earlier destination is still in the nav", BEFORE.filter((href) => !now.includes(href)).join(", "), "");
 check("no destination is new or unexplained", now.filter((href) => !BEFORE.includes(href) && !ADDED.includes(href)).join(", "), "");

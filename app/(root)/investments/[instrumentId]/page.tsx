@@ -6,7 +6,7 @@ import { Money } from "@/core/money";
 import { Count } from "@/core/units";
 import { Percentage, Quantity, UnitPrice } from "@/core/numeric";
 import { todayInIST } from "@/core/time/today";
-import { DateRange } from "@/core/time";
+import { CalendarDate, DateRange } from "@/core/time";
 import { Bond, InstrumentId, SovereignGoldBond } from "@/domain/instruments";
 import { kindLabel } from "@/domain/asset-groups";
 import type { StoredCorporateAction } from "@/domain/corporate";
@@ -24,7 +24,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { ActionCell, BadgeCell, FigureCell, FigureText, TextCell } from "../../../../components/ui/data-cell";
 import { Banner } from "../../../../components/ui/banner";
 import { rupee, signed, unknown, type FigureValue } from "@/core/format";
-import { formatPercent } from "@/ui/format";
+import { formatMoney, formatPercent } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, services } from "@/infra/container";
 import TradeForms from "./trade-forms";
@@ -45,6 +45,9 @@ import InvestmentActivity from "./investment-activity";
 import HoldingNav, { normalizeHoldingView, type HoldingViewSearchParams } from "./holding-nav";
 import PriceHistoryChart, { type PriceHistoryGap, type PriceHistoryPoint } from "./price-history-chart";
 import ReturnsPanel, { type HoldingReturns } from "./returns-panel";
+import HoldingGrowthChart from "./holding-growth-chart";
+import { growthPriceSeries, type GrowthTrade } from "./holding-growth-model";
+import { XirrValue } from "./gold-xirr";
 import NonDigitalHoldingProfile, { type NonDigitalHoldingFamily } from "./non-digital-holding-profile";
 
 export const metadata: Metadata = { title: "Holding" };
@@ -334,6 +337,8 @@ export default async function Page({
    * is the layering the rest of this route already follows.
    */
   const showMarketPanels = !isDigitalMetal && activeView === "performance";
+  /* The growth chart also runs for digital metals: their rates live in `price_quotes`. */
+  const showGrowth = activeView === "performance";
 
   const barCoverage = showMarketPanels ? await repositories.bars.coverage(instrumentId, "DAY") : null;
   const historyRange = barCoverage
@@ -453,6 +458,34 @@ export default async function Page({
       }
     : null;
   const returnsError = returnsResult && !returnsResult.ok ? returnsResult.error.message : null;
+
+  /* Growth chart inputs: units in current shares so they match adjusted closes. */
+  const growthTrades: GrowthTrade[] = showGrowth
+    ? trades.map((trade) => ({
+        on: trade.tradedOn.toISO(),
+        side: trade.side === "BUY" ? "BUY" : "SELL",
+        units: Number(
+          normaliseTrade(
+            { quantity: trade.quantity, price: UnitPrice.fromMoney(trade.pricePerUnit), tradeDate: trade.tradedOn },
+            splits,
+          ).quantity.toDecimalString(),
+        ),
+        investedMinor: trade.quantity.valueAt(trade.pricePerUnit, "HALF_EVEN").plus(trade.charges).toMinorNumber(),
+      }))
+    : [];
+
+  /*
+   * Price series for the growth chart. Stocks and ETFs have daily bars; mutual
+   * funds (AMFI/MFAPI NAV) and digital metals (IBJA/platform rates) are stored
+   * as quotes instead, so fall back to those when there are no bars. NAV first
+   * for a fund, then CLOSE.
+   */
+  const growthFrom = trades.reduce<CalendarDate | null>((min, t) => (min === null || t.tradedOn.isBefore(min) ? t.tradedOn : min), null);
+  const growthPrices = !showGrowth
+    ? []
+    : await growthPriceSeries(historyPoints, instrument.kind === "MUTUAL_FUND", async (type) =>
+        (await repositories.quotes.findRange(instrumentId, type, DateRange.of((growthFrom ?? today).plusYears(-1), today)))
+          .map((q) => ({ on: q.asOf.toISO(), closeMinor: q.price.toMoney().toMinorNumber() })));
 
   const latestQuote = currentQuotes[0] ?? null;
   const lastSyncedAt = latestQuote?.ingestedAt ?? null;
@@ -850,6 +883,35 @@ export default async function Page({
             </Panel>
           )}
         </>
+      )}
+
+      {showGrowth && (
+        <Panel title="Growth" description="Invested after charges, market value, and an assumed-rate projection from today.">
+          <HoldingGrowthChart
+            symbol={instrument.symbol}
+            today={today.toISO()}
+            prices={growthPrices}
+            trades={growthTrades}
+            live={livePoint}
+          >
+            <dl className="tnum grid grid-cols-2 gap-px border border-(--border) bg-(--border) sm:grid-cols-4">
+              {[
+                ["Units", open.quantity.toDecimalString()],
+                ["Average cost", averageBuyRate ? formatMoney(averageBuyRate) : "—"],
+                ["Charges paid", formatMoney(open.charges)],
+              ].map(([label, value]) => (
+                <div key={label} className="bg-(--bg-surface) p-4">
+                  <dt className="text-[10px] font-extrabold uppercase tracking-[2px] text-(--fg-muted)">{label}</dt>
+                  <dd className="mt-2 text-xl font-bold text-(--fg)">{value}</dd>
+                </div>
+              ))}
+              <div className="bg-(--bg-surface) p-4">
+                <dt className="text-[10px] font-extrabold uppercase tracking-[2px] text-(--fg-muted)">XIRR</dt>
+                <dd className="mt-2">{holdingReturns ? <XirrValue value={holdingReturns.xirr} /> : <span className="text-xs text-(--fg-secondary)">Not available</span>}</dd>
+              </div>
+            </dl>
+          </HoldingGrowthChart>
+        </Panel>
       )}
 
       {showMarketPanels && (

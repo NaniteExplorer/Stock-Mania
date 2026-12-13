@@ -64,6 +64,10 @@ export const FINANCIAL_PROVIDERS: FinancialProvider[] = [
   { id: "paytm-payments", name: "Paytm Payments Bank", shortName: "PAYTM", aliases: ["paytm"], kind: "WALLET", country: "IN", colors: ["#00BAF2", "#002E6E"], domain: "paytmbank.com" },
   // Brokers / investment platforms
   { id: "zerodha", name: "Zerodha", shortName: "ZERODHA", aliases: ["kite"], kind: "BROKER", country: "IN", colors: ["#387ED1", "#1B4F8A"], domain: "zerodha.com" },
+  { id: "kuvera", name: "Kuvera", shortName: "KUVERA", aliases: ["kuvera.in"], kind: "BROKER", country: "IN", colors: ["#2D6CDF", "#173B7A"], domain: "kuvera.in" },
+  { id: "cred", name: "CRED", shortName: "CRED", aliases: ["cred club", "dreamplug", "cred mint"], kind: "WALLET", country: "IN", colors: ["#1A1A1A", "#000000"], domain: "cred.club" },
+  { id: "phonepe", name: "PhonePe", shortName: "PHONEPE", aliases: ["phone pe"], kind: "WALLET", country: "IN", colors: ["#5F259F", "#3A1663"], domain: "phonepe.com" },
+  { id: "google-pay", name: "Google Pay", shortName: "GPAY", aliases: ["gpay", "google pay", "tez"], kind: "WALLET", country: "IN", colors: ["#4285F4", "#34A853"], domain: "pay.google.com" },
   { id: "groww", name: "Groww", shortName: "GROWW", aliases: [], kind: "BROKER", country: "IN", colors: ["#00D09C", "#00B386"], domain: "groww.in" },
   { id: "indmoney", name: "INDmoney", shortName: "IND", aliases: ["ind money"], kind: "BROKER", country: "IN", colors: ["#5235E8", "#2E1C9E"], domain: "indmoney.com" },
   { id: "upstox", name: "Upstox", shortName: "UPSTOX", aliases: [], kind: "BROKER", country: "IN", colors: ["#5C2D91", "#3B1C5E"], domain: "upstox.com" },
@@ -77,10 +81,10 @@ export const FINANCIAL_PROVIDERS: FinancialProvider[] = [
   { id: "alpaca", name: "Alpaca", shortName: "ALPACA", aliases: [], kind: "BROKER", country: "US", colors: ["#FCD34D", "#F59E0B"], domain: "alpaca.markets" },
   // Bullion vaults — digital gold, silver and platinum, held in grams
   { id: "tanishq", name: "Tanishq Digital Gold", shortName: "TANISHQ", aliases: ["tanishq", "titan"], kind: "BULLION", country: "IN", colors: ["#8B1A3A", "#C9A227"], domain: "tanishq.co.in" },
-  { id: "safegold", name: "SafeGold", shortName: "SAFEGOLD", aliases: ["safe gold", "digital gold india"], kind: "BULLION", country: "IN", colors: ["#C9A227", "#7A5C00"], domain: "safegold.com" },
+  { id: "safegold", name: "SafeGold", shortName: "SAFEGOLD", aliases: ["safe gold", "digital gold india"], kind: "BULLION", country: "IN", colors: ["#C9A227", "#7A5C00"], domain: "safegold.com", logo: "/assets/providers/safegold.ico" },
   { id: "augmont", name: "Augmont", shortName: "AUGMONT", aliases: ["augmont gold"], kind: "BULLION", country: "IN", colors: ["#D4AF37", "#8A6D1F"], domain: "augmont.com" },
   { id: "mmtc-pamp", name: "MMTC-PAMP", shortName: "MMTC", aliases: ["mmtc", "pamp"], kind: "BULLION", country: "IN", colors: ["#B8860B", "#5C4405"], domain: "mmtcpamp.com" },
-  { id: "phonepe-gold", name: "PhonePe Gold", shortName: "PHONEPE", aliases: ["phonepe"], kind: "BULLION", country: "IN", colors: ["#5F259F", "#3A1663"], domain: "phonepe.com" },
+  { id: "phonepe-gold", name: "PhonePe Gold", shortName: "PHONEPE", aliases: ["phonepe gold"], kind: "BULLION", country: "IN", colors: ["#5F259F", "#3A1663"], domain: "phonepe.com" },
   { id: "paytm-gold", name: "Paytm Gold", shortName: "PAYTMGOLD", aliases: ["paytm gold"], kind: "BULLION", country: "IN", colors: ["#00BAF2", "#002E6E"], domain: "paytm.com" },
   { id: "jar", name: "Jar", shortName: "JAR", aliases: ["jar app"], kind: "BULLION", country: "IN", colors: ["#FFC93C", "#8A6A00"], domain: "myjar.app" },
   { id: "gullak", name: "Gullak", shortName: "GULLAK", aliases: [], kind: "BULLION", country: "IN", colors: ["#F4B400", "#7A5A00"], domain: "gullak.money" },

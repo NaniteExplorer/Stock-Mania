@@ -89,11 +89,11 @@ const positions: readonly InvestmentWorkspacePosition[] = [
 
 section("overview source stays narrow and truthful");
 
-check("root consumes the workspace read model", rootPage.includes("investing.workspace.execute"), true);
-check("root defines one bounded metric list", rootPage.includes("const metricCards"), true);
-check("root metric list has three entries", [...rootPage.matchAll(/\"(marketValue|unrealisedPnl|realisedPnl)\"/g)].length, 3);
-check("root has one allocation chart component", (rootPage.match(/<AllocationDashboard/g) ?? []).length, 1);
-check("allocation uses concrete instrument classification", rootPage.includes("position.assetFamily"), true);
+// Superseded 2026-12-13 by the approved platform-first landing (investments-redesign.md).
+check("root consumes the valuation read model", rootPage.includes("investing.valuePortfolio.execute"), true);
+check("root groups by platform through the pure model", rootPage.includes("portfolioView("), true);
+check("filters are URL-backed", rootPage.includes("?platform=") || rootPage.includes('q.set("platform"'), true);
+check("worth is not on the investments page", /net worth|total worth/i.test(rootPage.replace(/\/\*[\s\S]*?\*\//g, "")), false);
 for (const forbidden of ["AddInstrumentForm", "OpenLeaseForm", "LeaseRowActions", "InstrumentAdmin", "RecordBuy", "RecordSell"]) {
   check(`${forbidden} is absent from overview`, rootPage.includes(forbidden), false);
 }

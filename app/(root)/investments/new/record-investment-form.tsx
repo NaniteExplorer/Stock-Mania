@@ -12,6 +12,7 @@ import { addableReference } from "../entry-identity";
 import InstrumentSearch, { type ConfirmedInstrument } from "./instrument-search";
 import type { EntryLane } from "./entry-lane-nav";
 import { estimateInvestmentCharges, formatChargeMinor } from "./investment-charge-estimate";
+import { autocalc, touch, type EntryField } from "./entry-autocalc";
 import { Input } from "../../../../components/ui/input";
 import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "../[instrumentId]/form-field";
@@ -84,6 +85,8 @@ export default function RecordInvestmentForm({
   const [exchangeFees, setExchangeFees] = React.useState("");
   const [statutoryCharges, setStatutoryCharges] = React.useState("");
   const [taxWithheld, setTaxWithheld] = React.useState("");
+  const [total, setTotal] = React.useState("");
+  const [editOrder, setEditOrder] = React.useState<EntryField[]>([]);
   const [segment, setSegment] = React.useState<"EQ_DELIVERY" | "EQ_INTRADAY">("EQ_DELIVERY");
   const [platformName, setPlatformName] = React.useState("");
   const [manualExchange, setManualExchange] = React.useState("");
@@ -102,6 +105,32 @@ export default function RecordInvestmentForm({
   const addable = selection !== null && (reference === null || reference.ok);
   const currency = selected?.listing.currency === "USD" ? "USD" : selected?.listing.currency === "INR" ? "INR" : manualCurrency;
   const exchange = selected?.listing.exchange ?? manualExchange;
+  /*
+   * Four linked fields: buy total = units × price + charges; sell proceeds = units × price − charges. The field
+   * not among the three most recently edited is derived and marked
+   * "Calculated"; typing over it makes it the owner's. Arithmetic is
+   * `deriveEntry`'s — this component only shows the result.
+   */
+  const calc = autocalc({ total, units: quantity, price: unitPrice, brokerage, exchangeFees, statutoryCharges, taxWithheld, currency, side }, editOrder);
+  const filled = calc?.value ?? null;
+  const isCalculated = (field: EntryField) => calc !== null && calc.derived === field && filled !== null;
+  const shown = (field: EntryField, typed: string) => (isCalculated(field) ? (filled ?? "") : typed);
+  const setters: Record<EntryField, (value: string) => void> = {
+    total: setTotal,
+    units: setQuantity,
+    price: setUnitPrice,
+    charges: setBrokerage,
+  };
+  /** Commits the current calculated value as typed, then records the edit. */
+  const edit = (field: EntryField, value: string) => {
+    if (calc && filled !== null && calc.derived !== field) setters[calc.derived](filled);
+    setters[field](value);
+    setEditOrder((order) => touch(order, field));
+  };
+  const effQuantity = shown("units", quantity);
+  const effUnitPrice = shown("price", unitPrice);
+  const effBrokerage = shown("charges", brokerage);
+  const calculatedHint = "Calculated from the other three. Type over it to make it yours.";
   const estimate = currency === "INR" ? estimateInvestmentCharges({
     kind: selectedKind,
     side,
@@ -109,10 +138,10 @@ export default function RecordInvestmentForm({
     exchange,
     platformName,
     tradedOn,
-    quantity,
-    unitPrice,
+    quantity: effQuantity,
+    unitPrice: effUnitPrice,
   }) : null;
-  const preview = cashPreviewFromStrings({ side, quantity, unitPrice, brokerage, exchangeFees, statutoryCharges, taxWithheld, currency });
+  const preview = cashPreviewFromStrings({ side, quantity: effQuantity, unitPrice: effUnitPrice, brokerage: effBrokerage, exchangeFees, statutoryCharges, taxWithheld, currency });
 
   return (
     <form action={action} className="space-y-6">
@@ -217,12 +246,20 @@ export default function RecordInvestmentForm({
         <Field name="tradedOn" label="Trade date" required error={errors.tradedOn?.[0]}>
           {(props) => <DatePicker {...props} name="tradedOn" value={tradedOn} onChange={(event) => setTradedOn(event.target.value)} required />}
         </Field>
-        <Field name="quantity" label="Quantity" required error={errors.quantity?.[0]}>
-          {(props) => <Input {...props} name="quantity" className="tnum" inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} required />}
+        {(
+          <Field name="totalInvested" label={`${side === "BUY" ? "Total invested" : "Total received"} (${currency})${isCalculated("total") ? " · Calculated" : ""}`} hint={isCalculated("total") ? calculatedHint : "Fill any three of total, quantity, price and charges — the fourth is calculated."} required>
+            {(props) => <Input {...props} className="tnum" inputMode="decimal" value={shown("total", total)} onChange={(event) => edit("total", event.target.value)} data-calculated={isCalculated("total") || undefined} />}
+          </Field>
+        )}
+        <Field name="quantity" label={isCalculated("units") ? "Quantity · Calculated" : "Quantity"} hint={isCalculated("units") ? calculatedHint : undefined} required error={errors.quantity?.[0]}>
+          {(props) => <Input {...props} name="quantity" className="tnum" inputMode="decimal" value={effQuantity} onChange={(event) => edit("units", event.target.value)} data-calculated={isCalculated("units") || undefined} required />}
         </Field>
-        <Field name="unitPrice" label={`Execution price per unit (${currency})`} hint="Enter the price from the trade or contract note. Market quotes are never copied into this field." required error={errors.unitPrice?.[0]}>
-          {(props) => <Input {...props} name="unitPrice" className="tnum" inputMode="decimal" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} required />}
+        <Field name="unitPrice" label={isCalculated("price") ? `Execution price per unit (${currency}) · Calculated` : `Execution price per unit (${currency})`} hint={isCalculated("price") ? calculatedHint : "Enter the price from the trade or contract note. Market quotes are never copied into this field."} required error={errors.unitPrice?.[0]}>
+          {(props) => <Input {...props} name="unitPrice" className="tnum" inputMode="decimal" value={effUnitPrice} onChange={(event) => edit("price", event.target.value)} data-calculated={isCalculated("price") || undefined} required />}
         </Field>
+        {calc?.warning && (
+          <p className="md:col-span-4 text-xs text-(--warn)" role="alert">{calc.warning}</p>
+        )}
 
         <Field name="settlementAccountId" label={side === "BUY" ? "Paid from" : "Proceeds to"} required error={errors.settlementAccountId?.[0]}>
           {(props) => (
@@ -244,17 +281,17 @@ export default function RecordInvestmentForm({
           </Field>
         )}
 
-        <Field name="brokerage" label="Brokerage" error={errors.brokerage?.[0]}>
-          {(props) => <Input {...props} name="brokerage" className="tnum" inputMode="decimal" placeholder="0.00" value={brokerage} onChange={(event) => setBrokerage(event.target.value)} />}
+        <Field name="brokerage" label={isCalculated("charges") ? "Brokerage · Calculated" : "Brokerage"} hint={isCalculated("charges") ? "Calculated as the charges the total leaves after units × price and the other charges. Type over it to make it yours." : undefined} error={errors.brokerage?.[0]}>
+          {(props) => <Input {...props} name="brokerage" className="tnum" inputMode="decimal" placeholder="0.00" value={effBrokerage} onChange={(event) => edit("charges", event.target.value)} data-calculated={isCalculated("charges") || undefined} />}
         </Field>
         <Field name="exchangeFees" label="Exchange fees" error={errors.exchangeFees?.[0]}>
-          {(props) => <Input {...props} name="exchangeFees" className="tnum" inputMode="decimal" placeholder="0.00" value={exchangeFees} onChange={(event) => setExchangeFees(event.target.value)} />}
+          {(props) => <Input {...props} name="exchangeFees" className="tnum" inputMode="decimal" placeholder="0.00" value={exchangeFees} onChange={(event) => { edit("charges", effBrokerage); setExchangeFees(event.target.value); }} />}
         </Field>
         <Field name="statutoryCharges" label="STT, GST and stamp" error={errors.statutoryCharges?.[0]}>
-          {(props) => <Input {...props} name="statutoryCharges" className="tnum" inputMode="decimal" placeholder="0.00" value={statutoryCharges} onChange={(event) => setStatutoryCharges(event.target.value)} />}
+          {(props) => <Input {...props} name="statutoryCharges" className="tnum" inputMode="decimal" placeholder="0.00" value={statutoryCharges} onChange={(event) => { edit("charges", effBrokerage); setStatutoryCharges(event.target.value); }} />}
         </Field>
         <Field name="taxWithheld" label="Tax withheld" error={errors.taxWithheld?.[0]}>
-          {(props) => <Input {...props} name="taxWithheld" className="tnum" inputMode="decimal" placeholder="0.00" value={taxWithheld} onChange={(event) => setTaxWithheld(event.target.value)} />}
+          {(props) => <Input {...props} name="taxWithheld" className="tnum" inputMode="decimal" placeholder="0.00" value={taxWithheld} onChange={(event) => { edit("charges", effBrokerage); setTaxWithheld(event.target.value); }} />}
         </Field>
 
         {estimate && (
@@ -269,7 +306,7 @@ export default function RecordInvestmentForm({
                   type="button"
                   variant="outline" size="sm"
                   onClick={() => {
-                    setBrokerage(formatChargeMinor(estimate.brokerageMinor));
+                    edit("charges", formatChargeMinor(estimate.brokerageMinor));
                     setExchangeFees(formatChargeMinor(estimate.exchangeFeesMinor));
                     setStatutoryCharges(formatChargeMinor(estimate.statutoryMinor));
                   }}
