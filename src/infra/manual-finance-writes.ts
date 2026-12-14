@@ -9,7 +9,7 @@ import { IncomeStream, type IncomeWriter } from "@/domain/income";
 import { InsurancePolicy, type InsurancePremiumLinkWriter, type InsuranceWriter } from "@/domain/insurance";
 import type { Database } from "./db/client";
 import { WALLET_LINK_PREFIX, walletInsuranceAccounts } from "./manual-finance";
-import { incomeStreams, insurancePolicies, ledgerAccounts, recurringCommitments } from "./db/schema";
+import { incomeStreams, insurancePolicies, insurancePriceSteps, ledgerAccounts, recurringCommitments } from "./db/schema";
 import { UnitOfWork, type RequestContext, type TransactionExecutor } from "./unit-of-work";
 
 const MAX_MINOR = 9223372036854775807n;
@@ -111,7 +111,60 @@ async function premiumLinkColumns(db: Database, tx: TransactionExecutor, userId:
   return { paymentAccountId: link.accountId, walletAccountId: null, paymentKeyword: keyword };
 }
 
+/** Rebuilds a policy from its own fields so nothing but the domain-checked values reach the row. */
+function policyColumns(input: InsurancePolicy) {
+  const currency = Currency.of(input.currency.code);
+  if (input.sumInsured !== null && input.sumInsured.currency.code !== currency.code) throw new RangeError("Sum insured currency differs from policy currency.");
+  exactMinor(input.sumInsured);
+  const policy = new InsurancePolicy({ ...input, currency,
+    sumInsured: input.sumInsured === null ? null : Money.fromMinor(input.sumInsured.minor, currency),
+    endsOn: input.endsOn === null ? null : CalendarDate.parse(input.endsOn.toISO()),
+    premiumSchedule: schedule(input.premiumSchedule), premium: history(input.premium, currency) });
+  const fields = { kind: policy.kind, insurer: policy.insurer, insured: policy.insured, currency: currency.code,
+    ...scheduleRow(policy.premiumSchedule), endsOn: policy.endsOn?.toISO() ?? null,
+    insurerId: policy.insurerId, category: policy.category,
+    detailsJson: Object.keys(policy.details).length > 0 ? JSON.stringify(policy.details) : null };
+  return { policy, currency, fields, snapshot: { ...fields, sumInsured: policy.sumInsured?.toJSON() ?? null, premium: historySnapshot(policy.premium) } };
+}
+
 export class DrizzleInsuranceWriter extends CreationWriter implements InsuranceWriter {
+  async update(userId: UserId, input: InsurancePolicy): Promise<void> {
+    this.owner(userId, input.id);
+    const { policy, currency, fields, snapshot } = policyColumns(input);
+    await new UnitOfWork(this.db, this.context).mutateAtomic({
+      action: "UPDATE", entityType: "insurance_policy", entityId: policy.id, before: null, touchedAccountIds: [],
+      event: { type: "insurance_policy.updated", aggregateType: "insurance_policy", aggregateId: policy.id, payload: snapshot, effectiveOn: null },
+      apply: async (tx) => {
+        const owned = and(eq(insurancePolicies.id, policy.id), eq(insurancePolicies.userId, userId.value), isNull(insurancePolicies.deletedAt));
+        const [before] = await tx.select().from(insurancePolicies).where(owned);
+        if (!before) throw new RangeError("That policy was not found.");
+        const now = this.context.clock.now();
+        await tx.update(insurancePolicies).set({ ...fields, sumInsuredMinor: exactMinor(policy.sumInsured), updatedAt: now }).where(owned);
+        // The premium history is replaced by what the form now says.
+        await tx.update(insurancePriceSteps).set({ deletedAt: now }).where(and(eq(insurancePriceSteps.policyId, policy.id), eq(insurancePriceSteps.userId, userId.value), isNull(insurancePriceSteps.deletedAt)));
+        await insertSteps(tx, "insurance_price_steps", "policy_id", policy.id, userId.value, policy.premium, currency, now.getTime());
+        return { result: undefined, before: { ...before, sumInsuredMinor: before.sumInsuredMinor === null ? null : String(before.sumInsuredMinor) }, after: snapshot };
+      },
+    });
+  }
+
+  async remove(userId: UserId, policyId: string): Promise<void> {
+    this.owner(userId, policyId);
+    await new UnitOfWork(this.db, this.context).mutateAtomic({
+      action: "SOFT_DELETE", entityType: "insurance_policy", entityId: policyId, before: null, touchedAccountIds: [],
+      event: { type: "insurance_policy.deleted", aggregateType: "insurance_policy", aggregateId: policyId, payload: { id: policyId }, effectiveOn: null },
+      apply: async (tx) => {
+        const owned = and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.userId, userId.value), isNull(insurancePolicies.deletedAt));
+        const [before] = await tx.select({ id: insurancePolicies.id, insurer: insurancePolicies.insurer, insured: insurancePolicies.insured }).from(insurancePolicies).where(owned);
+        if (!before) throw new RangeError("That policy was not found.");
+        const now = this.context.clock.now();
+        await tx.update(insurancePolicies).set({ deletedAt: now, updatedAt: now }).where(owned);
+        await tx.update(insurancePriceSteps).set({ deletedAt: now }).where(and(eq(insurancePriceSteps.policyId, policyId), eq(insurancePriceSteps.userId, userId.value), isNull(insurancePriceSteps.deletedAt)));
+        return { result: undefined, before, after: null };
+      },
+    });
+  }
+
   async create(userId: UserId, input: InsurancePolicy): Promise<void> {
     this.owner(userId, input.id);
     const currency = Currency.of(input.currency.code);

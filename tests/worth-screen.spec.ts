@@ -17,7 +17,8 @@ checkTrue("total formula", page.includes("Net + Long = Total"));
 for (const title of ["Short · under 1 year", "Mid · 1–5 years", "Long · retirement"]) checkTrue(`column ${title}`, page.includes(title));
 
 section("Liabilities, banner, empty state");
-checkTrue("credit card muted row", page.includes("Credit cards · linked later — same formula"));
+checkTrue("cards listed with liabilities, placeholder gone", page.includes("line.side === \"LIABILITY\" || isCard(line)") && !page.includes("linked later"));
+checkTrue("paid-off and overpaid cards labelled", page.includes(" · paid off") && page.includes(" · overpaid, counted in Short"));
 checkTrue("banner on unclassified or at cost", page.includes("b.unclassifiedCount > 0 || atCostCount > 0") && page.includes("<Banner"));
 checkTrue("empty state", page.includes("lines.length === 0") && page.includes("Nothing to count yet"));
 

@@ -103,6 +103,8 @@ export function accountDefault(subtype: string | null, side: "ASSET" | "LIABILIT
   switch (subtype) {
     case "BANK": case "SAVINGS": return defaultHorizon({ kind: "BANK" });
     case "CASH": return defaultHorizon({ kind: "CASH" });
+    // An overpaid card is money the issuer owes back on the next bill: as near as cash.
+    case "CREDIT_CARD": return "SHORT";
     case "WALLET": return defaultHorizon({ kind: "WALLET" });
     // Cash parked at a broker can be withdrawn in a day or two.
     case "BROKERAGE": return "SHORT";
@@ -144,7 +146,9 @@ export class ViewWorth implements UseCase<WorthInput, WorthOutput> {
     const lines: WorthLine[] = [];
     for (const row of rows) {
       if (row.type !== "ASSET" && row.type !== "LIABILITY") continue;
-      if (SKIP.has(row.subtype ?? "") || row.balance.isZero || !countsTowardNetWorth(row.code)) continue;
+      // A paid-off card stays listed at zero so every card shows in one place.
+      if (SKIP.has(row.subtype ?? "") || !countsTowardNetWorth(row.code)) continue;
+      if (row.balance.isZero && row.subtype !== "CREDIT_CARD") continue;
       const brokerCash = row.subtype === "BROKERAGE";
       if (brokerCash && holdingAccounts.has(row.accountId.value)) continue;
       // A negative asset (overdrawn) is owed; a negative liability is money back.

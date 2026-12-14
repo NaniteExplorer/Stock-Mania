@@ -67,6 +67,35 @@ export class CreateCommitment implements UseCase<CreateCommitmentInput, { id: st
   }
 }
 
+export interface UpdateInsurancePolicyInput {
+  readonly userId: UserId;
+  readonly policyId: string;
+  readonly fields: Omit<InsurancePolicyFields, "id">;
+}
+
+/** Edits a policy's details; validated by the same domain rules as a new one. */
+export class UpdateInsurancePolicy implements UseCase<UpdateInsurancePolicyInput, { id: string }> {
+  constructor(private readonly writer: InsuranceWriter) {}
+
+  execute(input: UpdateInsurancePolicyInput): Promise<Result<{ id: string }>> {
+    return createRecord(
+      () => new InsurancePolicy({ ...input.fields, premiumLink: null, id: input.policyId }),
+      (policy) => this.writer.update(input.userId, policy),
+    );
+  }
+}
+
+export interface DeleteInsurancePolicyInput { readonly userId: UserId; readonly policyId: string }
+
+/** Removes a policy (soft delete, audited). Its Wallet payments stay in Wallet untouched. */
+export class DeleteInsurancePolicy implements UseCase<DeleteInsurancePolicyInput, { id: string }> {
+  constructor(private readonly writer: InsuranceWriter) {}
+
+  execute(input: DeleteInsurancePolicyInput): Promise<Result<{ id: string }>> {
+    return createRecord(() => ({ id: input.policyId }), () => this.writer.remove(input.userId, input.policyId));
+  }
+}
+
 export interface LinkInsurancePremiumsInput {
   readonly userId: UserId;
   readonly policyId: string;

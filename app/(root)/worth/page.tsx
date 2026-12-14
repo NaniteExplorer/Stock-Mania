@@ -52,8 +52,10 @@ export default async function WorthPage({ searchParams }: { searchParams: Promis
   const keep = { range: params.range, worth: params.worth };
   const { breakdown: b, lines, atCostCount } = result.value;
 
-  const assets = lines.filter((line) => line.side === "ASSET");
-  const liabilities = lines.filter((line) => line.side === "LIABILITY");
+  // Every card sits with the liabilities, even when paid off or overpaid.
+  const isCard = (line: WorthLine) => line.group === "CREDIT_CARD";
+  const assets = lines.filter((line) => line.side === "ASSET" && !isCard(line));
+  const liabilities = lines.filter((line) => line.side === "LIABILITY" || isCard(line));
   const unclassified = assets.filter((line) => line.horizon === null);
 
   return (
@@ -140,14 +142,7 @@ export default async function WorthPage({ searchParams }: { searchParams: Promis
           )}
 
           <Panel title="Liabilities · taken off Net" description="Mark a loan Long to set it against Total worth only." actions={<FigureText value={b.nearLiabilities.plus(b.longLiabilities)} />}>
-            <LineList lines={liabilities} empty="No loans recorded." />
-            <div className="flex items-baseline justify-between gap-3 border-t border-(--border) py-3 text-sm">
-              <div>
-                <p className="text-(--fg-muted)">Credit cards · linked later — same formula</p>
-                <p className="text-xs text-(--fg-muted)">Card dues will be taken off Net once cards are linked.</p>
-              </div>
-              <span className="text-(--fg-muted)">—</span>
-            </div>
+            <LineList lines={liabilities} empty="No loans or cards recorded." />
           </Panel>
 
           <p className="text-xs text-(--fg-muted)">
@@ -191,6 +186,8 @@ function LineList({ lines, empty }: { lines: readonly WorthLine[]; empty: string
               </p>
               <p className="text-xs text-(--fg-muted)">
                 {line.group === "RECEIVABLE" ? "TAX REFUND DUE · reclaimed when you file your return" : line.group}
+                {line.group === "CREDIT_CARD" && line.value.isZero && " · paid off"}
+                {line.group === "CREDIT_CARD" && line.side === "ASSET" && " · overpaid, counted in Short"}
                 {line.atCost && " · at cost"}
               </p>
             </div>

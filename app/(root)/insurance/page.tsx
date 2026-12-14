@@ -6,8 +6,13 @@ import { currentUserId, services } from "@/infra/container";
 import { Button } from "@/components/ui/button";
 import { InsuranceReadError, InsuranceScreen } from "./insurance-screen";
 import { buildInsuranceView } from "./insurance-view";
-import AddPolicyForm from "./add-policy-form";
-import { createInsurancePolicyAction } from "./actions";
+import AddPolicyForm, { type PolicyInitial } from "./add-policy-form";
+import DeletePolicyForm from "./delete-policy-form";
+import { createInsurancePolicyAction, deleteInsurancePolicyAction, updateInsurancePolicyAction } from "./actions";
+import { OTHER_INSURER } from "./policy-form";
+import { CATEGORIES } from "@/domain/insurance-catalog";
+import type { InsurancePolicy } from "@/domain/insurance";
+import type { Money } from "@/core/money";
 
 export const metadata: Metadata = { title: "Insurance" };
 
@@ -50,7 +55,38 @@ export default async function Page() {
     paid: links.length === 0 ? new Map() : legs === null ? undefined : premiumsPaid(links, legs),
     accountNames: new Map(expenseAccounts.map((account) => [account.id, account.name])),
   });
-  return <InsuranceScreen view={view} addForm={
+  const manage = new Map(policies.value.map((policy) => [policy.id, <>
+    <AddPolicyForm action={updateInsurancePolicyAction} initial={initialOf(policy)} />
+    <DeletePolicyForm action={deleteInsurancePolicyAction} policyId={policy.id} name={policy.insurer} />
+  </>]));
+  return <InsuranceScreen view={view} manage={manage} addForm={
     <AddPolicyForm action={createInsurancePolicyAction} expenseAccounts={categories} accountsFailed={accounts.status === "rejected"} />
   } />;
+}
+
+/** A saved policy as form text. Older policies without a category open as their kind's first category. */
+function initialOf(policy: InsurancePolicy): PolicyInitial {
+  const amount = (m: Money | null) => m === null ? "" : m.toDecimalString();
+  const steps = policy.premium.entries();
+  const details: Record<string, string | readonly string[]> = {};
+  for (const [key, value] of Object.entries(policy.details)) details[key] = Array.isArray(value) ? value.map(String) : String(value);
+  return {
+    id: policy.id,
+    category: policy.category ?? categoryFor(policy.kind),
+    insurerId: policy.insurerId ?? OTHER_INSURER,
+    insurer: policy.insurer,
+    insured: policy.insured,
+    sumInsured: amount(policy.sumInsured),
+    premium: amount(steps[steps.length - 1]?.amount ?? null),
+    cadence: policy.premiumSchedule.cadence,
+    currency: policy.currency.code,
+    startsOn: policy.premiumSchedule.anchor.toISO(),
+    endsOn: policy.endsOn?.toISO() ?? "",
+    cancelNoticeDays: policy.premiumSchedule.cancelNotice === null ? "" : String(policy.premiumSchedule.cancelNotice),
+    details,
+  };
+}
+
+function categoryFor(kind: InsurancePolicy["kind"]): PolicyInitial["category"] {
+  return CATEGORIES.find((c) => c.kind === kind)?.id ?? "OTHER";
 }

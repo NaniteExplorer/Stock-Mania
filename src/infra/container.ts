@@ -46,7 +46,7 @@ import {
   DrizzleTransactionRepository,
 } from "@/infra/repositories";
 import { OpenAccount, RecordTransaction, ReverseTransaction, SeedChartOfAccounts } from "@/app/ledger.usecases";
-import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy, LinkInsurancePremiums } from "@/app/manual-finance.usecases";
+import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy, DeleteInsurancePolicy, LinkInsurancePremiums, UpdateInsurancePolicy } from "@/app/manual-finance.usecases";
 import { DrizzleCommitmentRepository, DrizzleIncomeRepository, DrizzleInsuranceRepository } from "@/infra/manual-finance";
 import { DrizzleWalletTrackedRecords } from "@/infra/wallet/tracked-records";
 import { DrizzleCommitmentWriter, DrizzleIncomeWriter, DrizzleInsurancePremiumLinkWriter, DrizzleInsuranceWriter } from "@/infra/manual-finance-writes";
@@ -574,6 +574,8 @@ export const services = cache(() => {
         userId,
         createIncomeStream: new CreateIncomeStream(new DrizzleIncomeWriter(db, context)),
         createInsurancePolicy: new CreateInsurancePolicy(new DrizzleInsuranceWriter(db, context)),
+        updateInsurancePolicy: new UpdateInsurancePolicy(new DrizzleInsuranceWriter(db, context)),
+        deleteInsurancePolicy: new DeleteInsurancePolicy(new DrizzleInsuranceWriter(db, context)),
         linkInsurancePremiums: new LinkInsurancePremiums(new DrizzleInsurancePremiumLinkWriter(db, context)),
         createCommitment: new CreateCommitment(new DrizzleCommitmentWriter(db, context)),
       };

@@ -41,9 +41,10 @@ function CountFigure({ label, count }: { label: string; count: number }) {
   return <div className={shell.mastFigure}><span className={shell.kpiLabel}>{label}</span><span className={shell.mastFigureValue}>{count}</span></div>;
 }
 
-/** Renders the Wallet-link form for one policy; supplied by the page so this file stays server-only. */
+/** Edit and delete controls for one policy, keyed by policy id; supplied by the page. */
+export type PolicyManage = ReadonlyMap<string, ReactNode>;
 
-export function InsuranceScreen({ view, addForm }: { view: InsuranceView; addForm: ReactNode }) {
+export function InsuranceScreen({ view, addForm, manage = new Map() }: { view: InsuranceView; addForm: ReactNode; manage?: PolicyManage }) {
   return <Page>
     <Masthead title="Insurance" hero={view.outgo} side={<>
       <MastFigure label={view.nextRenewal.label} value={view.nextRenewal.value} />
@@ -59,7 +60,7 @@ export function InsuranceScreen({ view, addForm }: { view: InsuranceView; addFor
     </Banner> : <>
       <Section heading="Policies" />
       <Panel title="Policies" description="In force first, then ended. Sum insured is recorded, never scored.">
-        <ul className={styles.policies} aria-label="Insurance policies">{view.policies.map((row) => <PolicyItem key={row.id} row={row} />)}</ul>
+        <ul className={styles.policies} aria-label="Insurance policies">{view.policies.map((row) => <PolicyItem key={row.id} row={row} manage={manage.get(row.id)} />)}</ul>
       </Panel>
 
       {view.spend !== null && <Panel title="Spent on premiums" description="From the Wallet expenses you linked, net of refunds, up to today. Spending only — never part of net worth.">
@@ -103,7 +104,7 @@ function InsurerMark({ row }: { row: PolicyRow }) {
 }
 
 /** One policy: flat row, mark, identity on the left, money on the right, details on demand. */
-function PolicyItem({ row }: { row: PolicyRow }) {
+function PolicyItem({ row, manage }: { row: PolicyRow; manage?: ReactNode }) {
   return <li className={styles.policy} data-ended={row.ended || undefined}>
     <div className={styles.policyMain}>
       <InsurerMark row={row} />
@@ -138,6 +139,10 @@ function PolicyItem({ row }: { row: PolicyRow }) {
     {row.details.length > 0 && <details className={styles.more}>
       <summary>Plan details</summary>
       <dl className={styles.detailGrid}>{row.details.map((d) => <div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl>
+    </details>}
+    {manage && <details className={styles.more}>
+      <summary>Edit or delete</summary>
+      <div className={styles.manage}>{manage}</div>
     </details>}
   </li>;
 }

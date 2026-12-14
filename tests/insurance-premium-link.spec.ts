@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { FixedClock, UserId, newUuid } from "@/core/kernel";
-import { Currency } from "@/core/money";
+import { Currency, Money } from "@/core/money";
 import { PriceSteps, Recurrence } from "@/core/recurrence";
 import { CalendarDate } from "@/core/time";
 import { InsurancePolicy } from "@/domain/insurance";
@@ -95,6 +95,27 @@ async function main() {
   check("no postings were made", await count("postings"), postings);
   const audits = await client.execute("SELECT count(*) AS n FROM audit_events WHERE entity_type='insurance_policy' AND action='UPDATE'");
   check("each change is audited", Number(audits.rows[0].n), 4);
+
+  section("edit and delete a policy");
+  const policies = new DrizzleInsuranceWriter(db, context);
+  const edited = new InsurancePolicy({ ...policy, insurer: "Star Health & Allied", insured: "Self + spouse",
+    premiumSchedule: new Recurrence({ cadence: "ANNUAL", anchor: on("2025-02-01"), endsOn: null, cancelNotice: null }),
+    premium: new PriceSteps([{ from: on("2025-02-01"), amount: Money.fromRupees("18500", INR) }]) });
+  await policies.update(owner, edited);
+  const saved = (await repo.find(owner, "p1"))!;
+  check("insurer edited", saved.insurer, "Star Health & Allied");
+  check("whom it covers edited", saved.insured, "Self + spouse");
+  check("premium replaced by the new one", saved.premium.entries().map((e) => `${e.from.toISO()}=${e.amount?.toDecimalString()}`).join(","), "2025-02-01=18500.00");
+  check("Wallet link kept through an edit", saved.premiumLink?.accountId, "wallet:w-max");
+  await throwsAsync("editing an unknown policy refused", () => policies.update(owner, new InsurancePolicy({ ...edited, id: "nope" })), "not found");
+  await throwsAsync("editing as another user refused", () => policies.update(other, edited), "owner");
+  await throwsAsync("deleting as another user refused", () => policies.remove(other, "p1"), "owner");
+  await policies.remove(owner, "p1");
+  check("deleted policy is gone from the list", (await repo.list(owner)).length, 0);
+  await throwsAsync("deleting twice refused", () => policies.remove(owner, "p1"), "not found");
+  check("edit and delete post nothing", await count("postings"), postings);
+  const removed = await client.execute("SELECT count(*) AS n FROM audit_events WHERE entity_type='insurance_policy' AND action='SOFT_DELETE'");
+  check("delete is audited", Number(removed.rows[0].n), 1);
 }
 
 main().then(done).catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => {

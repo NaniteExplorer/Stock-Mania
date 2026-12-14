@@ -31,6 +31,10 @@ export interface InsuranceRepository {
 /** Creates the policy and its complete premium history in one audited atomic operation. */
 export interface InsuranceWriter {
   create(userId: UserId, policy: InsurancePolicy): Promise<void>;
+  /** Replaces the owner's details for a live policy. The Wallet premium link is left as it is. */
+  update(userId: UserId, policy: InsurancePolicy): Promise<void>;
+  /** Soft-deletes a live policy and its premium history. Posts nothing; net worth is untouched. */
+  remove(userId: UserId, policyId: string): Promise<void>;
 }
 
 /**

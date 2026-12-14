@@ -27,6 +27,16 @@ class MemoryIncomeWriter implements IncomeWriter {
 class MemoryInsuranceWriter implements InsuranceWriter {
   readonly rows: { userId: UserId; policy: InsurancePolicy }[] = [];
   async create(userId: UserId, policy: InsurancePolicy): Promise<void> { this.rows.push({ userId, policy }); }
+  async update(userId: UserId, policy: InsurancePolicy): Promise<void> {
+    const at = this.rows.findIndex((r) => r.policy.id === policy.id && r.userId.value === userId.value);
+    if (at < 0) throw new RangeError("That policy was not found.");
+    this.rows[at] = { userId, policy };
+  }
+  async remove(userId: UserId, policyId: string): Promise<void> {
+    const at = this.rows.findIndex((r) => r.policy.id === policyId && r.userId.value === userId.value);
+    if (at < 0) throw new RangeError("That policy was not found.");
+    this.rows.splice(at, 1);
+  }
 }
 class MemoryCommitmentWriter implements CommitmentWriter {
   readonly rows: { userId: UserId; commitment: Commitment }[] = [];
