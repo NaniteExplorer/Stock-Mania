@@ -12,6 +12,7 @@ import { currentUserId, services } from "@/infra/container";
 import { debtHeaderFigures, type DebtHeaderFigures } from "@/ui/debt-header";
 import { Fraunces } from "next/font/google";
 import styles from "@/ui/shell/shell.module.css";
+import { AccountType } from "@/domain/accounts";
 
 /** NeoPOP display serif — shell wordmark and page heroes (e.g. Accounts) read --font-pop-display. */
 const display = Fraunces({ subsets: ["latin"], variable: "--font-pop-display", display: "swap" });
@@ -21,10 +22,20 @@ async function loadDebtHeader(): Promise<DebtHeaderFigures | null> {
   try {
     const userId = await currentUserId();
     const asOf = todayInIST();
-    const [cards, loans] = await Promise.all([
+    const [cards, loans, accounts] = await Promise.all([
       services().cards.list.execute({ userId, asOf }),
       services().lending.listLoans.execute({ userId, asOf }),
+      services().repositories.accounts.list(userId, { includeClosed: false }),
     ]);
+    const represented = new Set([
+      ...(cards.ok ? cards.value.cards.map((summary) => summary.card.account.id.value) : []),
+      ...(loans.ok ? loans.value.loans.map((summary) => summary.loan.account.id.value) : []),
+    ]);
+    // General debt groups have no physical-card/loan terms. Count their ledger
+    // balance once, including after a Wallet disconnect, without inventing terms.
+    const additionalLiabilities = await Promise.all(accounts
+      .filter((account) => account.acceptsPostings && account.type === AccountType.LIABILITY && !represented.has(account.id.value))
+      .map((account) => services().repositories.balances.balanceOf(userId, account.id, asOf)));
     return debtHeaderFigures(
       cards.ok ? cards.value.cards.map((summary) => summary.owed) : null,
       loans.ok ? loans.value.loans.map((summary) => summary.bookedOutstanding) : null,
@@ -35,6 +46,7 @@ async function loadDebtHeader(): Promise<DebtHeaderFigures | null> {
             instalment: summary.instalment,
           }))
         : null,
+      additionalLiabilities,
     );
   } catch {
     return null;

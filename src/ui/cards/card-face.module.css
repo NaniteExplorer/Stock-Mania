@@ -1,0 +1,184 @@
+/*
+ * Rendered card face (card-benefits.md, "Card faces"). Original artwork: issuer art,
+ * issuer colours and network logos are trademarks and are never copied. The face is
+ * always dark, like a premium card, in either theme. Square corners. The surface
+ * texture (brushed lines, guilloche rings, fine diagonals) is low-alpha pattern, not a
+ * colour gradient. Only the hero face on a card's own page is raised (3px plunk edge).
+ */
+.face {
+  --face: #1b1b1d;
+  --accent: rgba(255, 255, 255, 0.55);
+  --texture: none;
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1.586;
+  width: 100%;
+  max-width: 360px;
+  background: var(--face);
+  color: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 20px 22px 18px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow: hidden;
+}
+
+/* Texture layer, under the content. */
+.face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--texture);
+  pointer-events: none;
+}
+
+/* A thin foil rule along the top edge, in the colourway's accent. */
+.face::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.raised {
+  box-shadow: 3px 3px 0 0 #3d3d3d;
+}
+
+.small {
+  max-width: 280px;
+  padding: 15px 17px 13px;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.issuer {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.tier {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid currentColor;
+  padding: 2px 6px;
+}
+
+.middle {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.chip {
+  width: 40px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background-color: rgba(255, 255, 255, 0.08);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3)),
+    linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3)),
+    linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3));
+  background-size: 1px 100%, 100% 1px, 100% 1px;
+  background-position: 50% 0, 0 35%, 0 65%;
+  background-repeat: no-repeat;
+}
+
+.metal .chip {
+  border-color: var(--accent);
+  background-color: rgba(200, 173, 127, 0.18);
+}
+
+.contactless {
+  width: 20px;
+  height: 20px;
+  stroke: rgba(255, 255, 255, 0.6);
+}
+
+.small .chip {
+  width: 32px;
+  height: 24px;
+}
+
+.small .contactless {
+  width: 16px;
+  height: 16px;
+}
+
+.bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.name {
+  font-family: var(--font-pop-display), Georgia, serif;
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: 0.2px;
+}
+
+.small .name {
+  font-size: 15px;
+}
+
+.network {
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+}
+
+/* Colourways: original, deliberately not any issuer's brand colour. */
+.navy { --face: #121c30; --accent: #8fa8d6; }
+.oxblood { --face: #2c1216; --accent: #d49a8f; }
+.forest { --face: #10241b; --accent: #8fc4a3; }
+.plum { --face: #24132a; --accent: #c3a0cf; }
+.teal { --face: #0f2427; --accent: #86c6c4; }
+.graphite { --face: #1c1c1f; --accent: #b5b5bb; }
+.cobalt { --face: #13214a; --accent: #9fb4f0; }
+.umber { --face: #2a1d10; --accent: #d6b48a; }
+
+/* Materials. Declared after the colourways so metal can override the face. */
+.matte {
+  --texture: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 9px);
+}
+
+.ink {
+  --texture:
+    repeating-radial-gradient(circle at 110% -10%, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 7px),
+    repeating-radial-gradient(circle at -10% 120%, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 9px);
+}
+
+/* Metal ignores the colourway's face: every super-premium card is brushed near-black
+   with champagne foil, the way metal cards read. */
+.metal {
+  --face: #151515;
+  --accent: #c8ad7f;
+  --texture: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 3px);
+}
+
+.metal .name {
+  color: #e4d3b2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raised { transition: box-shadow 0.12s ease-in-out; }
+}

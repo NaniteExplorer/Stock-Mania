@@ -12,6 +12,7 @@ import AddCardForm from "./add-card-form";
 import { resolveMinimumDue } from "@/app/card-minimum-due.usecases";
 import { cardTotals } from "./card-totals";
 import UtilisationGauge from "./utilisation-gauge";
+import CardFace, { shortCardName } from "@/ui/cards/card-face";
 
 export const metadata: Metadata = { title: "Cards" };
 
@@ -39,6 +40,13 @@ export default async function Page() {
   if (!entered.ok) throw new Error(entered.error.message);
   const minimumOf = (summary: (typeof cards)[number]) => resolveMinimumDue(summary.statement, summary.card.id.value, entered.value);
   const totals = cardTotals(cards);
+  const links = await services().cards.benefits.links(userId, cards.map((summary) => summary.card.id.value));
+  const productOf = (summary: (typeof cards)[number]) => {
+    const id = links.get(summary.card.id.value);
+    // A confirmed match first; otherwise a name-based guess, used for the face only.
+    return (id ? services().cards.benefits.catalog.find(id) : null)
+      ?? services().cards.benefits.catalog.suggest(summary.card.displayName, summary.card.account.institution ?? null);
+  };
 
   return (
     <PageShell>
@@ -80,6 +88,20 @@ export default async function Page() {
                 </Button>
               }
             >
+              {(() => {
+                const product = productOf(summary);
+                return (
+                  <div className="mb-4">
+                    <CardFace
+                      issuer={product?.issuerName ?? summary.card.account.institution ?? null}
+                      name={product ? shortCardName(product.name, product.issuerName) : summary.card.displayName}
+                      network={product?.network ?? null}
+                      tier={product?.tier ?? null}
+                      seed={summary.card.id.value}
+                    />
+                  </div>
+                );
+              })()}
               {summary.card.account.institution ? (
                 <p className="mb-3 inline-flex items-center gap-2 text-sm text-(--fg-secondary)">
                   <InstitutionMark institution={summary.card.account.institution} />

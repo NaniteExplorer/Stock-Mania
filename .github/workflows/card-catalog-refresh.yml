@@ -1,0 +1,69 @@
+name: Card catalog refresh
+
+# Weekly: rebuild src/infra/card-catalog/catalog.json from the open credit_cards_india
+# dataset (MIT) and open a pull request if anything changed. Nothing reaches users until
+# a person reviews the diff and merges it (PRODUCT-REQUIREMENT.md §10: terms are never
+# updated silently; card-benefits.md "Catalog refresh").
+#
+# Needs: Settings → Actions → General → "Allow GitHub Actions to create and approve pull
+# requests". Pull requests opened with GITHUB_TOKEN do not start other workflows, so
+# CI runs when a reviewer pushes to the branch or closes and reopens the PR.
+
+on:
+  schedule:
+    - cron: "30 3 * * 1" # Mondays 03:30 UTC (09:00 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: card-catalog-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch the dataset
+        run: git clone --depth 1 https://github.com/DrftingWood/credit_cards_india "$RUNNER_TEMP/dataset"
+
+      - name: Rebuild the catalog
+        run: |
+          cp src/infra/card-catalog/catalog.json "$RUNNER_TEMP/catalog.before.json"
+          npx --yes -p js-yaml@4.1.0 node scripts/import-card-catalog.mjs "$RUNNER_TEMP/dataset"
+          echo "upstream=$(git -C "$RUNNER_TEMP/dataset" rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$(git status --porcelain -- src/infra/card-catalog)" ]; then
+            echo "Catalog unchanged."
+            exit 0
+          fi
+          branch="chore/card-catalog-refresh"
+          {
+            echo "Automated weekly rebuild from DrftingWood/credit_cards_india @ \`${upstream}\`."
+            echo
+            node scripts/catalog-diff.mjs "$RUNNER_TEMP/catalog.before.json" src/infra/card-catalog/catalog.json
+            echo
+            echo "**Before merging:** spot-check changed lounge, fee and milestone terms against each card's issuer page (the \`source.url\` on each card). The dataset is community-maintained, not official."
+          } > "$RUNNER_TEMP/body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add src/infra/card-catalog
+          git commit -m "chore(cards): refresh card catalog from credit_cards_india @ ${upstream}"
+          git push --force origin "$branch"
+          if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$branch" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$branch" --base main --title "Card catalog refresh (${upstream})" --body-file "$RUNNER_TEMP/body.md"
+          fi

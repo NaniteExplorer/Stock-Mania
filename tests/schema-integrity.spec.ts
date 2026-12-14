@@ -239,6 +239,9 @@ async function main() {
     "charge_rates",
     "market_holidays",
   ]);
+  // A sealed secret is erased when the owner clears it; keeping a tombstoned copy of a
+  // credential would defeat the point of clearing it.
+  const SECRETS = new Set(["statement_passwords"]);
 
   const missingTombstone = tables
     .filter(
@@ -246,7 +249,8 @@ async function main() {
         !AUTH_TABLES.has(t) &&
         !APPEND_ONLY.has(t) &&
         !REFERENCE_DATA.has(t) &&
-        !REBUILDABLE.has(t),
+        !REBUILDABLE.has(t) &&
+        !SECRETS.has(t),
     )
     .filter((t) => !columns.some((c) => c.table === t && c.name === "deleted_at"));
   checkDeep("every user-facing table has deleted_at", missingTombstone, []);

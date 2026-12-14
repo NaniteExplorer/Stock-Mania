@@ -17,6 +17,11 @@ import CycleTimeline from "./cycle-timeline";
 import PayCardForm from "./pay-card-form";
 import MinimumDueForm from "./minimum-due-form";
 import { resolveMinimumDue } from "@/app/card-minimum-due.usecases";
+import CardFace, { shortCardName } from "@/ui/cards/card-face";
+import BenefitsPanel from "./benefits-panel";
+import { Banner } from "@/components/ui/banner";
+import { safeError } from "@/infra/safe-log";
+import type { CardBenefitsView } from "@/app/card-benefits.usecases";
 
 export const metadata: Metadata = { title: "Card" };
 
@@ -61,6 +66,24 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
   const ruleText = `${detail.card.terms.minimumDuePercent.toFixed(2)}% of the balance, at least ${rupee(detail.card.terms.minimumDueFloor)}`;
   const daysToDue = latest ? today.daysUntil(latest.cycle.dueOn) : 0;
 
+  // Catalog match and benefit status (card-benefits.md). The face falls back to the
+  // account's own name and institution when no catalog card is matched.
+  // A failure here hides only the benefits panel (QA R3); the card's own figures still show.
+  let benefits: CardBenefitsView | null = null;
+  let linkedId: string | null = null;
+  try {
+    const view = await cards.benefits.view.execute({ userId, accountId: AccountId.from(accountId), asOf: today });
+    if (view.ok) benefits = view.value;
+    else console.error("card benefits view refused", view.error.message);
+    linkedId = (await cards.benefits.links(userId, [detail.card.id.value])).get(detail.card.id.value) ?? null;
+  } catch (error) {
+    console.error("card benefits view failed", safeError(error));
+    benefits = null;
+  }
+  const suggested = cards.benefits.catalog.suggest(detail.card.displayName, detail.card.account.institution ?? null);
+  // The face may use a name-based guess; benefits only ever use a confirmed match.
+  const product = benefits?.product ?? suggested;
+
   return (
     <PageShell>
       <Masthead
@@ -82,6 +105,15 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
         )}
       </p>
 
+      <CardFace
+        size="large"
+        raised
+        issuer={product?.issuerName ?? detail.card.account.institution ?? null}
+        name={product ? shortCardName(product.name, product.issuerName) : detail.card.displayName}
+        network={product?.network ?? null}
+        tier={product?.tier ?? null}
+        seed={detail.card.id.value}
+      />
       {/* The issuer, with its mark: the same row the account detail page draws. */}
       {detail.card.account.institution && (
         <div className="flex items-center gap-3">
@@ -219,6 +251,21 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
           </p>
         </Panel>
       </Columns>
+
+      {benefits === null ? (
+        <Banner title="Card benefits are unavailable right now">
+          <p>The rest of this card is up to date. Reload the page to try again.</p>
+        </Banner>
+      ) : (
+      <BenefitsPanel
+        cardAccountId={detail.card.id.value}
+        view={benefits}
+        linkedId={linkedId}
+        suggestedId={suggested?.id ?? null}
+        choices={cards.benefits.catalog.choices()}
+        today={today.toString()}
+      />
+      )}
     </PageShell>
   );
 }

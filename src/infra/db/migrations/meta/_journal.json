@@ -239,6 +239,20 @@
       "when": 1797151000000,
       "tag": "0033_schedule_soft_delete_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797264000000,
+      "tag": "0034_wallet_group_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797350000000,
+      "tag": "0035_card_benefits",
+      "breakpoints": true
     }
   ]
 }

@@ -55,12 +55,14 @@ export async function getWalletSettings(): Promise<WalletSettingsView> {
       type: account.type,
       archived: account.archived,
       walletBalanceMinor: Number(account.walletBalanceMinor),
+      walletBalanceExactMinor: account.walletBalanceMinor,
       currency: account.currency,
       koshAccountId: account.koshAccountId,
       koshBalanceMinor: toNumber(account.koshBalanceMinor),
       mismatchMinor: toNumber(account.mismatchMinor),
     })),
     koshAccounts: data.koshAccounts,
+    groups: data.groups,
   };
 }
 
@@ -137,4 +139,23 @@ export async function syncWalletNowAction(prev: ActionState, form: FormData): Pr
   if (!r.ok) return fail(r.message ?? "Wallet sync finished with problems.");
   if (r.skippedNoChange) return ok("Nothing changed in Wallet.");
   return ok(`Synced: ${r.created} new, ${r.replaced} updated, ${r.removed} removed${r.held ? `, ${r.held} held for review` : ""}.`);
+}
+
+/** One authenticated atomic save for the complete modal draft. */
+export async function setWalletMappingsAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const userId = await currentUserId();
+  let mappings: { walletAccountId: string; koshAccountId: string | null }[];
+  try {
+    const raw: unknown = JSON.parse(field(form, "mappings"));
+    if (!Array.isArray(raw) || raw.length > 1000 || raw.some((item: unknown) => !item || typeof item !== "object" || !("walletAccountId" in item) || typeof item.walletAccountId !== "string" || !("koshAccountId" in item) || (item.koshAccountId !== null && typeof item.koshAccountId !== "string"))) {
+      return fail("The connections draft is invalid. Reopen Manage connections and try again.");
+    }
+    mappings = raw;
+  } catch {
+    return fail("The connections draft is invalid. Reopen Manage connections and try again.");
+  }
+  const result = await services().wallet.setMappings.execute({ userId, mappings });
+  if (!result.ok) return fail(result.error.message);
+  revalidatePath(PATH);
+  return ok("Connections saved. Sync now to bring them up to date.");
 }

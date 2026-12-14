@@ -396,6 +396,24 @@ async function main() {
   });
   check("a bank account cannot take card terms", !notACard.ok, true);
 
+  section("income credited to a card is a refund, not a deposit");
+
+  const income = (await accountRepo.findByCode(userId, AccountCode.parse("Income:Uncategorized")))!;
+  const cashback = await record.execute({
+    userId,
+    fromAccountId: income.id,
+    toAccountId: cardId,
+    amount: rupees("250.00"),
+    postedOn: on("2026-11-30"),
+    narration: "Cashback credited",
+  });
+  check("cashback onto a card records", cashback.ok, true);
+  const cashbackPage = await txnRepo.find(userId, {
+    accountIds: [cardId],
+    range: DateRange.of(on("2026-11-30"), on("2026-11-30")),
+  });
+  check("it is a REFUND", cashbackPage.transactions[0]?.kind, "REFUND");
+
   section("the ledger is still internally consistent");
 
   const finalPage = await txnRepo.find(userId, { limit: Count(20_000) });

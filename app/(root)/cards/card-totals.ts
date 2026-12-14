@@ -13,7 +13,7 @@ export interface CardTotals {
   readonly owed: FigureValue;
   /** Billed on each card's last closed statement, summed. */
   readonly billed: FigureValue;
-  /** "Overdue", "Today" or "N days" — never a negative count. */
+  /** "N days overdue", "0 days" or "N days": always carries digits, because it is shown as a figure. */
   readonly dueSoonest: string;
   readonly overdue: number;
 }
@@ -32,7 +32,7 @@ export function cardTotals(cards: readonly CardTotalsInput[]): CardTotals {
   return {
     owed: mixed ? gap : rupee(Money.total(cards.map((card) => card.owed))),
     billed: mixed ? gap : rupee(Money.total(cards.map((card) => card.statement.totalDue))),
-    dueSoonest: soonest < 0 ? "Overdue" : soonest === 0 ? "Today" : `${soonest} ${soonest === 1 ? "day" : "days"}`,
+    dueSoonest: soonest < 0 ? `${-soonest} ${soonest === -1 ? "day" : "days"} overdue` : `${soonest} ${soonest === 1 ? "day" : "days"}`,
     overdue: cards.filter((card) => card.daysToDue < 0).length,
   };
 }

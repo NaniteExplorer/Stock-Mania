@@ -61,6 +61,7 @@ export type WalletCounter =
   | { readonly via: "opening" };
 
 export interface PlannedEntry {
+  readonly walletAccountId?: string;
   readonly externalId: string;
   readonly koshAccountId: string;
   /** Signed decimal: positive = money into `koshAccountId`. Never zero. */
@@ -143,6 +144,7 @@ function counterFor(
   if (!transfer) return { via: "category", categoryName: record.categoryName };
   const mirrorKosh = transfer.mirrorAccountId ? mapping.get(transfer.mirrorAccountId) : undefined;
   if (!mirrorKosh) return { via: "transit" };
+  if (mirrorKosh === mapping.get(record.accountId)) return null;
   // Both legs mapped: one Kosh transfer, keyed by the outgoing leg.
   return isNegative(record.amount) ? { via: "account", koshAccountId: mirrorKosh } : null;
 }
@@ -175,12 +177,15 @@ export function planSync(
       continue;
     }
     const base = {
+      walletAccountId: record.accountId,
       externalId: walletRecordExternalId(record.id),
       koshAccountId,
       amount: record.amount,
       currencyCode: record.currencyCode,
       date: walletLocalDate(record.recordDate),
-      narration: narrationOf(record),
+      narration: counter.via === "account"
+        ? `${narrationOf(record)} ? Transfer to ${remote.accounts.find((a) => a.id === record.transfer?.mirrorAccountId)?.name ?? "linked account"}`
+        : narrationOf(record),
       counter,
       updatedAt: record.updatedAt,
     };
@@ -203,12 +208,13 @@ export function planSync(
     if (localByExternal.has(externalId)) continue;
     const first = earliest.get(koshAccountId);
     const base = {
+      walletAccountId: account.id,
       externalId,
       koshAccountId,
       amount: account.initial,
       currencyCode: account.currencyCode,
       date: first ? dayBefore(first) : "2000-01-01",
-      narration: `Opening balance from Wallet (${account.name})`,
+      narration: `Opening balance from Wallet (${account.name}; ${account.id})`,
       counter: { via: "opening" } as const,
       occurrence: Ordinal(0),
       updatedAt: null,

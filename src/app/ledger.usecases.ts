@@ -505,7 +505,12 @@ export class RecordTransaction
     movement: { amount: Money; categoryId: string | null },
     deductibility: RecordTransactionInput["chargeDeductibility"],
   ): Result<Transaction, AppError> {
-    if (from.type === AccountType.INCOME) return Ok(Income.record(context, movement));
+    // Income landing on a debt (cashback or a reward credited to a card, a
+    // subsidy credited to a loan) lowers what is owed. The matrix has no DEPOSIT
+    // into a liability, but it does have REFUND from INCOME, which is what this is.
+    if (from.type === AccountType.INCOME) {
+      return Ok(to.type === AccountType.LIABILITY ? Refund.record(context, movement) : Income.record(context, movement));
+    }
 
     // An expense account as the *source* is a refund — the one case the legality
     // matrix permits it (§3.6), and the reason L07 is a matrix rule rather than a

@@ -149,4 +149,20 @@ section("mass-removal guard (R1)");
   check("no held count when applied", applied.heldRemovalCount, 0);
 }
 
+section("grouped liability sources");
+{
+  const group = new Map([["wa", KA], ["wb", KA]]);
+  const out = rec({ id: "group-out", accountId: "wa", amount: "-10.00", transfer: { transferId: "g", mirrorRecordId: "group-in", mirrorAccountId: "wb" } });
+  const incoming = rec({ id: "group-in", accountId: "wb", amount: "10.00", transfer: { transferId: "g", mirrorRecordId: "group-out", mirrorAccountId: "wa" } });
+  check("internal paired transfer creates no self posting", planSync({ accounts, records: [out, incoming] }, [], group).create.length, 0);
+  const twins = [account("wa", "-10.00"), { ...account("wb", "-10.00"), name: account("wa").name }];
+  const openings = planSync({ accounts: twins, records: [] }, [], group, { signature: walletFingerprint }).create;
+  check("one opening per member", openings.length, 2);
+  checkTrue("same-name openings have distinct fingerprints", openings[0].signature !== openings[1].signature);
+  const before = planSync({ accounts, records: [out, incoming] }, [], new Map([["wa", KA]]), { signature: walletFingerprint });
+  const local = before.create.map((e) => ({ transactionId: "old", externalId: e.externalId, fingerprint: e.signature }));
+  const linked = walletSource.read({ accounts, records: [out, incoming], local, mapping, openingAccountId: OPEN });
+  check("linking mirror replaces formerly parked outgoing", linked.replaced, 1);
+}
+
 done();

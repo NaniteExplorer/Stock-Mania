@@ -213,3 +213,6 @@ combination. Never infer it from the wording, even when one option looks obvious
 10.2 **Research does not silently become implementation.**
 10.3 **No implementation is complete** until an independent QA agent records approval, or
 the owner explicitly accepts the known failures.
+
+## Owner-approved Wallet feed extension (2026-12-14)
+The owner's approval following Wallet feasibility research permits the existing authenticated Wallet pull feed for explicitly selected credit-card/loan accounts and many-to-one same-currency liability groups. This narrow exception supersedes manual-only wording in 4.6 for that feed; file parsing remains bank-only and market-data restrictions are unchanged. Ledger auditability, exact money, tenant isolation and no staging remain binding. See _architecture/requirements/wallet-sync.md.

@@ -60,9 +60,10 @@ export function debtHeaderFigures(
   cardOwed: readonly Money[] | null,
   loanOutstanding: readonly Money[] | null,
   loans: readonly DebtHeaderLoan[] | null = null,
+  additionalLiabilities: readonly Money[] = [],
 ): DebtHeaderFigures | null {
   if (cardOwed === null || loanOutstanding === null) return null;
-  const all = [...cardOwed, ...loanOutstanding];
+  const all = [...cardOwed, ...loanOutstanding, ...additionalLiabilities];
   if (all.length === 0) return null;
   let totalOutstanding: string;
   try {
@@ -87,6 +88,6 @@ export function debtHeaderFigures(
     totalOutstanding,
     blendedRate: rate === null ? null : formatPercent(rate),
     monthlyOutgo,
-    outgoLoansOnly: cardOwed.some((owed) => owed.isPositive),
+    outgoLoansOnly: [...cardOwed, ...additionalLiabilities].some((owed) => owed.isPositive),
   };
 }

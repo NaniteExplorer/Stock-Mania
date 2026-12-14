@@ -103,7 +103,14 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
       { signature: walletFingerprint },
     );
     // An opening with nowhere to post (no equity account) is not staged.
-    const create = plan.create.filter((entry) => entry.counter.via !== "opening" || input.openingAccountId);
+    let create = plan.create.filter((entry) => entry.counter.via !== "opening" || input.openingAccountId);
+    const remoteMapped = input.records.filter((record) => mapping.has(record.accountId)).length;
+    const removalsHeld = input.applyHeldRemovals ? null : holdRemovals(plan, local, Count(remoteMapped));
+    const heldIds = new Set(removalsHeld ? plan.remove.map((e) => e.externalId) : []);
+    create = create.filter((entry) => {
+      const record = input.records.find((r) => `wallet:${r.id}` === entry.externalId);
+      return !record?.transfer?.mirrorRecordId || !heldIds.has(`wallet:${record.transfer.mirrorRecordId}`);
+    });
     const toPost = [...create, ...plan.replace.map((pair) => pair.next)];
 
     const byAccount = new Map<string, PlannedEntry[]>();
@@ -111,7 +118,8 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
       byAccount.set(entry.koshAccountId, [...(byAccount.get(entry.koshAccountId) ?? []), entry]);
     }
     const names = new Map(input.accounts.map((account) => [account.id, account.name]));
-    const walletIdByKosh = new Map([...mapping].map(([walletId, koshId]) => [koshId, walletId]));
+    const walletNamesByKosh = new Map<string, string[]>();
+    for (const [walletId, koshId] of mapping) walletNamesByKosh.set(koshId, [...(walletNamesByKosh.get(koshId) ?? []), names.get(walletId) ?? "account"]);
 
     const batches: PullSourceBatch[] = [...byAccount].map(([koshAccountId, entries]) => {
       const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -125,10 +133,10 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
         direction: directionOf(entry),
         balanceAfter: null,
         occurrence: entry.occurrence,
-        raw: JSON.stringify({ source: "wallet", externalId: entry.externalId }),
+        raw: JSON.stringify({ source: "wallet", externalId: entry.externalId, walletAccountId: entry.walletAccountId, walletAccountName: entry.walletAccountId ? names.get(entry.walletAccountId) : null }),
         counterpart: counterpartOf(entry, input.openingAccountId),
       }));
-      const walletName = names.get(walletIdByKosh.get(koshAccountId) ?? "") ?? "account";
+      const walletName = (walletNamesByKosh.get(koshAccountId) ?? ["account"]).join(" + ");
       return {
         accountId: AccountId.from(koshAccountId),
         label: `Wallet sync — ${walletName}`,
@@ -136,8 +144,6 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
       };
     });
 
-    const remoteMapped = input.records.filter((record) => mapping.has(record.accountId)).length;
-    const removalsHeld = input.applyHeldRemovals ? null : holdRemovals(plan, local, Count(remoteMapped));
     const removals = removalsHeld ? [] : plan.remove;
     const remove = [...plan.replace.map((pair) => pair.old), ...removals].map((entry) => ({
       transactionId: entry.transactionId,

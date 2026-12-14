@@ -1994,9 +1994,14 @@ export class ListCards implements UseCase<{ userId: UserId; asOf: CalendarDate }
         ),
       ),
     );
+    // The term-less seeded group account may hold a Wallet debt group's balance;
+    // it is not a card (default terms would invent a minimum due). The Debt
+    // header counts it once as an additional liability instead.
     const cardAccounts = cardSubtype.filter(
       (account) =>
-        termsById.has(account.id.value) || !(balancesById.get(account.id.value)?.isZero ?? true),
+        termsById.has(account.id.value) ||
+        (account.code.toString() !== "Liabilities:Credit Cards" &&
+          !(balancesById.get(account.id.value)?.isZero ?? true)),
     );
 
     const summaries = await Promise.all(
@@ -3044,6 +3049,13 @@ export class PostPullSource {
       }
     }
 
+    // A transfer can change its external ID when its previously unmapped mirror is linked.
+    // Refusing any old removal must suppress the entire replacement run, including new keys.
+    if (out.refused > 0 || pending.length > 0) {
+      out.problems.push("New source entries were held because an earlier entry could not be removed. Resolve it before syncing again.");
+      out.held += run.batches.reduce((sum, batch) => sum + batch.statement.rows.length, 0);
+      return Ok(out);
+    }
     for (const batch of run.batches) {
       const rows = batch.statement.rows.filter((row) => !row.externalId || !blocked.has(row.externalId));
       if (rows.length === 0) continue;

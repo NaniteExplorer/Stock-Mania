@@ -48,6 +48,9 @@ export interface WalletLinkStore {
   wipe(userId: UserId, now: Date): Promise<void>;
   setInterval(userId: UserId, hours: number, now: Date): Promise<void>;
   mappings(userId: UserId): Promise<WalletMapping[]>;
+  release(userId: UserId): Promise<void>;
+  mappingHistory(userId: UserId): Promise<WalletMapping[]>;
+  replaceMappings(userId: UserId, mappings: readonly WalletMapping[], now: Date): Promise<void>;
   /** `koshAccountId` null = "Don't sync". Throws on a unique clash (Kosh account already linked). */
   setMapping(userId: UserId, walletAccountId: string, walletAccountName: string, koshAccountId: string | null, now: Date): Promise<void>;
   /** Atomic: true only for the caller that set `running_since` (single-flight). */
@@ -121,7 +124,8 @@ export interface WalletLedgerPort {
   /** Seeds the chart if needed and returns `Equity:Opening Balances`. */
   openingAccountId(userId: UserId): Promise<string | null>;
   /** Open balance-sheet accounts the user may map to. */
-  mappableAccounts(userId: UserId): Promise<{ id: string; name: string; kind: string; currency: string; liability: boolean }[]>;
+  /** `hasTerms`: stored card or loan terms describe ONE physical card/loan, so such an account cannot hold a group. */
+  mappableAccounts(userId: UserId): Promise<{ id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms?: boolean }[]>;
   /** Signed in the account's own normal balance, minor units. */
   balanceMinor(userId: UserId, accountId: string): Promise<bigint>;
 }
@@ -132,7 +136,8 @@ export interface WalletSyncDeps {
   personalToken: PersonalTokenConnector;
   api: (tokens: WalletTokenSource) => WalletApiPort;
   source: WalletSourcePort;
-  entries: SourceEntryQuery;
+  /** `hasLiveImportsOn` scopes the history guard to the account a source leaves; without it every Wallet import blocks a move. */
+  entries: SourceEntryQuery & { hasLiveImportsOn?(userId: UserId, prefix: string, accountId: string): Promise<boolean> };
   pipeline: PullPipelinePort;
   ledger: WalletLedgerPort;
   clock: Clock;
@@ -266,23 +271,96 @@ export class SetWalletInterval {
   }
 }
 
+export class SetWalletMappings {
+  constructor(private readonly deps: WalletSyncDeps) {}
+  async execute(input: { userId: UserId; mappings: readonly { walletAccountId: string; koshAccountId: string | null }[] }): Promise<Result<void, AppError>> {
+    const link = await this.deps.store.get(input.userId);
+    if (!link || link.status === "revoked") return Err(new ValidationError("Connect Wallet first."));
+    if (link.runningSince && this.deps.clock.now().getTime() - link.runningSince.getTime() < STALE_RUN_MS) return Err(new ValidationError("Wait for the current sync to finish before changing connections."));
+    const now = this.deps.clock.now();
+    if (!(await this.deps.store.claim(input.userId, now, new Date(now.getTime() - STALE_RUN_MS)))) return Err(new ValidationError("Wait for the current sync or connection save to finish."));
+    try { return await this.save(input); }
+    finally { await this.deps.store.release(input.userId); }
+  }
+  /** Live Wallet imports still posted to `accountId` (fallback: any Wallet import, conservatively). */
+  private async importsOn(userId: UserId, accountId: string): Promise<boolean> {
+    if (this.deps.entries.hasLiveImportsOn) return this.deps.entries.hasLiveImportsOn(userId, "wallet", accountId);
+    return (await this.deps.entries.findLiveByExternalIdPrefix(userId, "wallet")).length > 0;
+  }
+  private async save(input: { userId: UserId; mappings: readonly { walletAccountId: string; koshAccountId: string | null }[] }): Promise<Result<void, AppError>> {
+    const link = await this.deps.store.get(input.userId);
+    if (!link || link.status === "revoked") return Err(new ValidationError("Connect Wallet first."));
+    const wallet = new Map(previousAccounts(link).map((a) => [a.walletAccountId, a]));
+    const targets = new Map((await this.deps.ledger.mappableAccounts(input.userId)).map((a) => [a.id, a]));
+    const history = await this.deps.store.mappingHistory(input.userId);
+    const existing = await this.deps.store.mappings(input.userId);
+    if (wallet.size !== input.mappings.length || input.mappings.some((m) => !wallet.has(m.walletAccountId))) return Err(new ValidationError("The complete account list changed. Reopen connections and try again; existing links were kept."));
+    const seen = new Set<string>();
+    const next: WalletMapping[] = [];
+    for (const mapping of input.mappings) {
+      if (seen.has(mapping.walletAccountId)) return Err(new ValidationError("Each Wallet account can be selected only once."));
+      seen.add(mapping.walletAccountId);
+      const source = wallet.get(mapping.walletAccountId);
+      if (!source) return Err(new ValidationError("A Wallet account is unknown. Refresh the account list and try again."));
+      if (!mapping.koshAccountId) {
+        const leaving = existing.find((m) => m.walletAccountId === mapping.walletAccountId);
+        if (leaving && (await this.importsOn(input.userId, leaving.koshAccountId))) return Err(new ValidationError(`${source.name} has imported history. Unlinking could change historical transfers; an audited migration is needed. Existing links were kept.`));
+        continue;
+      }
+      const target = targets.get(mapping.koshAccountId);
+      if (!target) return Err(new ValidationError("Choose one of your open accounts."));
+      if (source.currency !== target.currency) return Err(new ValidationError(`${source.name} and ${target.name} use different currencies.`));
+      if (source.archived && !history.some((h) => h.walletAccountId === source.walletAccountId && h.koshAccountId === target.id)) return Err(new ValidationError("Archived Wallet accounts cannot be newly connected."));
+      const earlier = history.filter((h) => h.walletAccountId === source.walletAccountId && h.koshAccountId !== target.id);
+      if (earlier.length > 0) {
+        let imported = false;
+        for (const h of earlier) if (await this.importsOn(input.userId, h.koshAccountId)) { imported = true; break; }
+        if (imported) return Err(new ValidationError(`${source.name} was previously connected elsewhere. Moving imported history needs an audited migration; its connection was not changed.`));
+      }
+      next.push({ walletAccountId: source.walletAccountId, walletAccountName: source.name, koshAccountId: target.id });
+    }
+    // A provider snapshot may omit a removed source. Keep its link/history rather than silently unlink it.
+    next.push(...(await this.deps.store.mappings(input.userId)).filter((m) => !wallet.has(m.walletAccountId)));
+    const groups = new Map<string, WalletMapping[]>();
+    for (const mapping of next) groups.set(mapping.koshAccountId, [...(groups.get(mapping.koshAccountId) ?? []), mapping]);
+    for (const [id, members] of groups) {
+      if (members.length < 2) continue;
+      const target = targets.get(id);
+      if (!members.some((m) => wallet.has(m.walletAccountId))) continue;
+      if (!target || !target.liability || target.hasTerms) return Err(new ValidationError("Combine debt accounts into a liability account without its own card or loan terms, rather than a bank or a single card or loan."));
+      if (members.some((m) => wallet.has(m.walletAccountId) && !/credit.?card|loan|liability|overdraft/i.test(wallet.get(m.walletAccountId)!.type))) return Err(new ValidationError("Only Wallet credit-card or loan accounts can share a debt destination."));
+    }
+    try {
+      await this.deps.store.replaceMappings(input.userId, next, this.deps.clock.now());
+    } catch (error) {
+      // A running sync was already refused by claim(); this is a storage failure.
+      // Classified, never echoed: driver text can quote ids or values.
+      return Err(new ValidationError(saveFailureMessage(error)));
+    }
+    return Ok(undefined);
+  }
+}
+
+/** User-facing reason for a failed connection save. Exported for tests. */
+export function saveFailureMessage(error: unknown): string {
+  const text = `${(error as { code?: unknown })?.code ?? ""} ${error instanceof Error ? error.message : ""} ${(error as { cause?: { message?: unknown } })?.cause?.message ?? ""}`;
+  if (/UNIQUE constraint|SQLITE_CONSTRAINT_UNIQUE/i.test(text)) {
+    return "Kosh's database needs an update before several Wallet accounts can share one Kosh account. Nothing was changed.";
+  }
+  return "Connections could not be saved because of a server error. Nothing was changed; try again shortly.";
+}
+
 export class SetWalletMapping {
   constructor(private readonly deps: WalletSyncDeps) {}
   async execute(input: { userId: UserId; walletAccountId: string; koshAccountId: string | null }): Promise<Result<void, AppError>> {
+    const current = new Map((await this.deps.store.mappings(input.userId)).map((m) => [m.walletAccountId, m.koshAccountId]));
     const link = await this.deps.store.get(input.userId);
-    if (!link || link.status === "revoked") return Err(new ValidationError("Connect Wallet first."));
-    const wallet = previousAccounts(link).find((account) => account.walletAccountId === input.walletAccountId);
-    if (!wallet) return Err(new ValidationError("That Wallet account is unknown. Sync once to refresh the list."));
-    if (input.koshAccountId) {
-      const kosh = (await this.deps.ledger.mappableAccounts(input.userId)).find((account) => account.id === input.koshAccountId);
-      if (!kosh) return Err(new ValidationError("Choose one of your open bank, cash or card accounts."));
-      const taken = (await this.deps.store.mappings(input.userId)).find(
-        (mapping) => mapping.koshAccountId === input.koshAccountId && mapping.walletAccountId !== input.walletAccountId,
-      );
-      if (taken) return Err(new ValidationError(`${kosh.name} is already linked to Wallet account ${taken.walletAccountName}.`));
-    }
-    await this.deps.store.setMapping(input.userId, input.walletAccountId, wallet.name, input.koshAccountId, this.deps.clock.now());
-    return Ok(undefined);
+    const accounts = previousAccounts(link);
+    if (!accounts.some((a) => a.walletAccountId === input.walletAccountId)) return Err(new ValidationError("That Wallet account is unknown. Refresh the list."));
+    return new SetWalletMappings(this.deps).execute({ userId: input.userId, mappings: accounts.map((a) => ({
+      walletAccountId: a.walletAccountId,
+      koshAccountId: a.walletAccountId === input.walletAccountId ? input.koshAccountId : current.get(a.walletAccountId) ?? null,
+    })) });
   }
 }
 
@@ -297,13 +375,14 @@ export class SyncWallet {
 
   async execute(input: { userId: UserId; force: boolean; applyHeldRemovals?: boolean }): Promise<SyncWalletOutcome> {
     const { store, clock } = this.deps;
-    const link = await store.get(input.userId);
+    let link = await store.get(input.userId);
     if (!link || link.status === "revoked") return { status: "not-connected" };
     const now = clock.now();
     // 429 back-off holds even for "Sync now": no retry storm.
     if (link.retryAfter && link.retryAfter > now) return { status: "rate-limited", retryAt: link.retryAfter.toISOString() };
     if (!(await store.claim(input.userId, now, new Date(now.getTime() - STALE_RUN_MS)))) return { status: "already-running" };
 
+    link = (await store.get(input.userId)) ?? link;
     const carried = previousAccounts(link);
     const provider = this.deps.credentials(link.authKind);
     // Remembered only so any foreign error text can be redacted.
@@ -422,6 +501,11 @@ export class SyncDueWalletUsers {
 
 /* ═══ Settings view ═══════════════════════════════════════════════════ */
 
+export interface WalletGroupData {
+  koshAccountId: string; name: string; currency: string; liability: boolean; complete: boolean;
+  walletBalanceMinor: string; koshBalanceMinor: string; mismatchMinor: string; memberIds: string[];
+}
+
 export interface WalletSettingsData {
   connected: boolean;
   needsReconnect: boolean;
@@ -434,7 +518,8 @@ export interface WalletSettingsData {
     walletBalanceMinor: string; currency: string;
     koshAccountId: string | null; koshBalanceMinor: string | null; mismatchMinor: string | null;
   }[];
-  koshAccounts: { id: string; name: string; kind: string }[];
+  groups: WalletGroupData[];
+  koshAccounts: { id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms: boolean }[];
 }
 
 /** Reads the card's data. Never opens the token. Balances are compared, never fixed. */
@@ -444,7 +529,7 @@ export class ViewWalletSettings {
   async execute(input: { userId: UserId }): Promise<WalletSettingsData> {
     const link = await this.deps.store.get(input.userId);
     if (!link || link.status === "revoked") {
-      return { connected: false, needsReconnect: false, intervalHours: 24, lastSyncAt: null, running: false, lastResult: null, accounts: [], koshAccounts: [] };
+      return { connected: false, needsReconnect: false, intervalHours: 24, lastSyncAt: null, running: false, lastResult: null, accounts: [], groups: [], koshAccounts: [] };
     }
     const now = this.deps.clock.now();
     const [mappings, kosh] = await Promise.all([
@@ -453,6 +538,16 @@ export class ViewWalletSettings {
     ]);
     const koshById = new Map(kosh.map((account) => [account.id, account]));
     const mapped = new Map(mappings.map((mapping) => [mapping.walletAccountId, mapping.koshAccountId]));
+    const groups: WalletGroupData[] = [];
+    for (const target of kosh) {
+      const members = previousAccounts(link).filter((a) => mapped.get(a.walletAccountId) === target.id);
+      if (members.length === 0) continue;
+      const own = await this.deps.ledger.balanceMinor(input.userId, target.id);
+      const signed = target.liability ? -own : own;
+      const total = members.reduce((sum, a) => sum + BigInt(a.balanceMinor), 0n);
+      groups.push({ koshAccountId: target.id, name: target.name, currency: target.currency, liability: target.liability, complete: mappings.filter((m) => m.koshAccountId === target.id).length === members.length && members.every((m) => m.currency === target.currency),
+        walletBalanceMinor: total.toString(), koshBalanceMinor: signed.toString(), mismatchMinor: (total - signed).toString(), memberIds: members.map((a) => a.walletAccountId) });
+    }
     const accounts = [];
     for (const wallet of previousAccounts(link)) {
       const koshAccountId = mapped.get(wallet.walletAccountId) ?? null;
@@ -460,11 +555,12 @@ export class ViewWalletSettings {
       let koshBalanceMinor: string | null = null;
       let mismatchMinor: string | null = null;
       if (koshAccountId && target) {
-        const own = await this.deps.ledger.balanceMinor(input.userId, koshAccountId);
+        const group = groups.find((g) => g.koshAccountId === koshAccountId)!;
+        const own = target.liability ? -BigInt(group.koshBalanceMinor) : BigInt(group.koshBalanceMinor);
         // Wallet reports debt as negative; Kosh holds a liability as a positive normal balance.
         const signed = target.liability ? -own : own;
         koshBalanceMinor = signed.toString();
-        mismatchMinor = (BigInt(wallet.balanceMinor) - signed).toString();
+        mismatchMinor = group.mismatchMinor;
       }
       accounts.push({ ...wallet, walletBalanceMinor: wallet.balanceMinor, koshAccountId, koshBalanceMinor, mismatchMinor });
     }
@@ -477,7 +573,8 @@ export class ViewWalletSettings {
       running: !!link.runningSince && now.getTime() - link.runningSince.getTime() < STALE_RUN_MS,
       lastResult: lastResult && typeof lastResult === "object" && "at" in lastResult ? lastResult : null,
       accounts,
-      koshAccounts: kosh.map(({ id, name, kind }) => ({ id, name, kind })),
+      groups,
+      koshAccounts: kosh.map(({ id, name, kind, currency, liability, hasTerms }) => ({ id, name, kind, currency, liability, hasTerms: hasTerms ?? false })),
     };
   }
 }

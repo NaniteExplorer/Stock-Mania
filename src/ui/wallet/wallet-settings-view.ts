@@ -23,6 +23,7 @@ export interface WalletAccountView {
   type: string;
   archived: boolean;
   walletBalanceMinor: number;
+  walletBalanceExactMinor: string;
   currency: string;
   koshAccountId: string | null;
   koshBalanceMinor: number | null;
@@ -40,5 +41,6 @@ export type WalletSettingsView =
       running: boolean;
       lastResult: WalletLastResultView | null;
       accounts: WalletAccountView[];
-      koshAccounts: { id: string; name: string; kind: string }[];
+      groups: import("@/app/wallet-sync.usecases").WalletGroupData[];
+      koshAccounts: { id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms: boolean }[];
     };

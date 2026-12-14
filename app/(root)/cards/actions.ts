@@ -11,6 +11,7 @@ import { Days, Ordinal } from "@/core/units";
 import { AccountId } from "@/domain/accounts";
 import { BillingCycleRule, type CardTerms } from "@/domain/assets";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { CardBenefitRefusedError } from "@/infra/card-benefit-store";
 
 export interface CardActionState {
   ok: boolean;
@@ -237,4 +238,74 @@ export async function removeMinimumDueAction(_previous: CardActionState | null, 
   revalidatePath("/cards");
   revalidatePath(`/cards/${accountId}`);
   return { ok: true, message: "Typed minimum cleared; the card's rule applies." };
+}
+
+/* ═══ Card catalog and benefits (card-benefits.md) ═══ */
+
+/** Matches the card to a catalog card; an empty product id clears the match. */
+export async function linkCardProductAction(_previous: CardActionState | null, formData: FormData): Promise<CardActionState> {
+  const accountId = String(formData.get("accountId") ?? "").trim();
+  const productId = String(formData.get("productId") ?? "").trim();
+  if (!accountId || productId.length > 120) return { ok: false, message: "That card could not be identified." };
+  try {
+    const { userId, link } = await services().cards.benefits.writes();
+    const result = await link.execute({ userId, accountId: AccountId.from(accountId), productId });
+    if (!result.ok) return { ok: false, message: result.error.message, fieldErrors: { productId: [result.error.message] } };
+  } catch (error) {
+    if (error instanceof CardBenefitRefusedError) return { ok: false, message: error.message };
+    console.error("linkCardProductAction failed", safeError(error));
+    return { ok: false, message: "Not saved — nothing was changed; try again." };
+  }
+  revalidatePath("/cards");
+  revalidatePath(`/cards/${accountId}`);
+  return { ok: true, message: productId ? "Card matched. Its benefits are shown below." : "Match cleared." };
+}
+
+const visitSchema = z.object({
+  accountId: z.string().trim().min(1),
+  benefitKey: z.enum(["lounge:domestic", "lounge:international"]),
+  usedOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date like 2026-12-14"),
+  quantity: z.string().trim().regex(/^\d{1,2}$/, "Enter a whole number"),
+  note: z.string().trim().max(200, "Keep the note under 200 characters.").optional().or(z.literal("")),
+});
+
+/** Logs a lounge visit against the card's quota. */
+export async function logLoungeVisitAction(_previous: CardActionState | null, formData: FormData): Promise<CardActionState> {
+  const parsed = visitSchema.safeParse({
+    accountId: formData.get("accountId") ?? "",
+    benefitKey: formData.get("benefitKey") ?? "",
+    usedOn: formData.get("usedOn") ?? "",
+    quantity: formData.get("quantity") ?? "1",
+    note: formData.get("note") ?? "",
+  });
+  if (!parsed.success) return { ok: false, message: "Check the visit.", fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
+  const { accountId, benefitKey, usedOn, quantity, note } = parsed.data;
+  try {
+    const { userId, log } = await services().cards.benefits.writes();
+    const result = await log.execute({ userId, accountId: AccountId.from(accountId), benefitKey, usedOn, quantity: Number(quantity), note: note || null, asOf: todayInIST() });
+    if (!result.ok) return { ok: false, message: result.error.message };
+  } catch (error) {
+    if (error instanceof CardBenefitRefusedError) return { ok: false, message: error.message };
+    console.error("logLoungeVisitAction failed", safeError(error));
+    return { ok: false, message: "Not saved — the visit could not be stored. Nothing was changed; try again." };
+  }
+  revalidatePath(`/cards/${accountId}`);
+  return { ok: true, message: "Visit logged." };
+}
+
+/** Removes a logged visit (tombstoned, kept in the audit trail). */
+export async function removeLoungeVisitAction(_previous: CardActionState | null, formData: FormData): Promise<CardActionState> {
+  const accountId = String(formData.get("accountId") ?? "").trim();
+  const useId = String(formData.get("useId") ?? "").trim();
+  if (!accountId || !useId) return { ok: false, message: "That visit could not be identified." };
+  try {
+    const { removeUse } = await services().cards.benefits.writes();
+    await removeUse(useId);
+  } catch (error) {
+    if (error instanceof CardBenefitRefusedError) return { ok: false, message: error.message };
+    console.error("removeLoungeVisitAction failed", safeError(error));
+    return { ok: false, message: "Not removed — nothing was changed; try again." };
+  }
+  revalidatePath(`/cards/${accountId}`);
+  return { ok: true, message: "Visit removed." };
 }

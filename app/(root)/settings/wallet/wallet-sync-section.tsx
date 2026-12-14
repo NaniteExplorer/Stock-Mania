@@ -6,15 +6,15 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dropdown } from "@/components/ui/dropdown";
-import { StatusBadge } from "@/components/ui/status-badge";
+import { WalletConnections } from "@/components/ui/wallet-connections";
 import type { ActionState } from "@/ui/action-state";
 import type { WalletSettingsView } from "@/ui/wallet/wallet-settings-view";
 import styles from "@/ui/wallet/wallet-sync.module.css";
 import {
   connectWalletAction, disconnectWalletAction, setWalletIntervalAction,
-  setWalletMappingAction, syncWalletNowAction, applyHeldRemovalsAction,
+  setWalletMappingsAction, syncWalletNowAction, applyHeldRemovalsAction,
 } from "./actions";
-import { WALLET_INTERVALS, istTime, mismatchLabel, money, relativeTime, resultSummary } from "./labels";
+import { WALLET_INTERVALS, istTime, relativeTime, resultSummary } from "./labels";
 
 type Act = (prev: ActionState, form: FormData) => Promise<ActionState>;
 const IDLE: ActionState = { ok: true, message: "" };
@@ -128,7 +128,7 @@ function Connected({ view }: { view: ConnectedView }) {
 
       <div className={styles.controls}>
         <form action={syncAction} className={styles.row}>
-          <Button type="submit" loading={syncing} disabled={running}>{running ? "Syncing…" : "Sync now"}</Button>
+          <Button type="submit" variant="outline" loading={syncing} disabled={running}>{running ? "Syncing…" : "Sync now"}</Button>
           <Note state={syncState} />
         </form>
 
@@ -154,66 +154,8 @@ function Connected({ view }: { view: ConnectedView }) {
         </form>
       </div>
 
-      <MappingTable view={view} />
+      <WalletConnections view={view} saveAction={setWalletMappingsAction} disabled={running || !!view.needsReconnect} />
     </div>
   );
 }
 
-function MappingTable({ view }: { view: ConnectedView }) {
-  if (view.accounts.length === 0) {
-    return <p className={styles.body}>No accounts came back from Wallet yet. Run a sync to fetch them.</p>;
-  }
-  return (
-    <div className={styles.tableWrap}>
-      <p className={styles.eyebrow}>Account mapping</p>
-      <table className={styles.table}>
-        <caption className="sr-only">Map each Wallet account to a Kosh account</caption>
-        <thead>
-          <tr>
-            <th scope="col">Wallet account</th>
-            <th scope="col" className={styles.num}>Wallet balance</th>
-            <th scope="col">Kosh account</th>
-            <th scope="col" className={styles.num}>Kosh balance</th>
-            <th scope="col">Check</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.accounts.map((a) => <MappingRow key={a.walletAccountId} account={a} koshAccounts={view.koshAccounts} />)}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function MappingRow({ account: a, koshAccounts }: {
-  account: ConnectedView["accounts"][number]; koshAccounts: ConnectedView["koshAccounts"];
-}) {
-  const [state, action, pending] = useAct(setWalletMappingAction);
-  const mismatch = mismatchLabel(a.mismatchMinor, a.currency);
-  const selectId = `wallet-map-${a.walletAccountId}`;
-  return (
-    <tr className={a.archived ? styles.archived : undefined}>
-      <td data-label="Wallet account">
-        <span className={styles.name}>{a.name}</span>
-        <span className={styles.meta}>{a.type}{a.archived ? " · archived" : ""}</span>
-      </td>
-      <td data-label="Wallet balance" className={styles.num}>{money(a.walletBalanceMinor, a.currency)}</td>
-      <td data-label="Kosh account">
-        <form action={action}>
-          <input type="hidden" name="walletAccountId" value={a.walletAccountId} />
-          <label htmlFor={selectId} className="sr-only">Kosh account for {a.name}</label>
-          <Dropdown id={selectId} name="koshAccountId" defaultValue={a.koshAccountId ?? ""} disabled={pending}
-            onChange={(e) => e.currentTarget.form?.requestSubmit()} searchable
-            options={[{ value: "", label: "Don't sync" }, ...koshAccounts.map((k) => ({ value: k.id, label: k.name }))]} />
-          {state && !state.ok && <p role="alert" className={styles.err}>{state.message}</p>}
-        </form>
-      </td>
-      <td data-label="Kosh balance" className={styles.num}>
-        {a.koshBalanceMinor === null ? "—" : money(a.koshBalanceMinor, a.currency)}
-      </td>
-      <td data-label="Check">
-        {mismatch && <StatusBadge tone={a.mismatchMinor === 0 ? "gain" : "warning"}>{mismatch}</StatusBadge>}
-      </td>
-    </tr>
-  );
-}

@@ -5,7 +5,7 @@
 import { check, checkTrue, done, section } from "./harness";
 import { Ok, UserId } from "../src/core/kernel";
 import {
-  ConnectWallet, DisconnectWallet, SetWalletInterval, SetWalletMapping, SyncWallet, ViewWalletSettings, dueWalletUsers,
+  ConnectWallet, DisconnectWallet, SetWalletInterval, SetWalletMapping, SetWalletMappings, SyncWallet, ViewWalletSettings, dueWalletUsers, saveFailureMessage,
   type WalletLink, type WalletLinkStore, type WalletMapping, type WalletSyncDeps,
 } from "../src/app/wallet-sync.usecases";
 import { walletSource } from "../src/infra/statement-readers/wallet-source";
@@ -28,7 +28,11 @@ class FakeStore implements WalletLinkStore {
   async setStatus(_u: UserId, status: WalletLink["status"]) { this.link!.status = status; }
   async wipe() { Object.assign(this.link!, { sealedToken: null, status: "revoked" }); }
   async setInterval(_u: UserId, hours: number) { this.link!.intervalHours = hours; }
+  history: WalletMapping[] = [];
   async mappings() { return this.maps; }
+  async mappingHistory() { return [...this.history, ...this.maps]; }
+  async release() { this.link!.runningSince = null; }
+  async replaceMappings(_u: UserId, maps: readonly WalletMapping[]) { this.history.push(...this.maps); this.maps = [...maps]; this.link!.lastRev = null; }
   async setMapping(_u: UserId, walletAccountId: string, walletAccountName: string, koshAccountId: string | null) {
     this.maps = this.maps.filter((m) => m.walletAccountId !== walletAccountId);
     if (koshAccountId) this.maps.push({ walletAccountId, walletAccountName, koshAccountId });
@@ -204,6 +208,68 @@ section("due-user sweep");
   check("not yet", dueWalletUsers([{ userId: "u", link: base }], new Date("2026-12-12T23:00:00Z")).length, 0);
   check("backing off", dueWalletUsers([{ userId: "u", link: { ...base, retryAfter: new Date("2026-12-14T00:00:00Z") } }], at).length, 0);
   check("running", dueWalletUsers([{ userId: "u", link: { ...base, runningSince: at } }], at).length, 0);
+}
+
+section("atomic grouped connection validation and exact balances");
+{
+  const grouped = new FakeStore();
+  await grouped.saveToken(USER, "group-link", "sealed");
+  grouped.link!.lastResult = { accounts: [
+    { walletAccountId: "bank", name: "Bank", type: "General", balanceMinor: "10000", currency: "INR", archived: false },
+    { walletAccountId: "c1", name: "Card one", type: "CreditCard", balanceMinor: "-9007199254740993", currency: "INR", archived: false },
+    { walletAccountId: "c2", name: "Card two", type: "CreditCard", balanceMinor: "93", currency: "INR", archived: false },
+  ] };
+  grouped.maps = [{ walletAccountId: "bank", walletAccountName: "Bank", koshAccountId: KA }];
+  const gd: WalletSyncDeps = { ...deps, store: grouped, ledger: { ...deps.ledger,
+    mappableAccounts: async () => [
+      { id: KA, name: "Bank", kind: "BANK", currency: "INR", liability: false },
+      { id: "debt", name: "Combined debt", kind: "OTHER", currency: "INR", liability: true },
+      { id: "usd", name: "USD", kind: "OTHER", currency: "USD", liability: true },
+      { id: "card", name: "Physical card", kind: "CREDIT_CARD", currency: "INR", liability: true, hasTerms: true },
+      { id: "cards-group", name: "Credit Cards", kind: "CREDIT_CARD", currency: "INR", liability: true },
+    ], balanceMinor: async (_u, id) => id === "debt" ? 9007199254740900n : 10000n,
+  } };
+  const save = new SetWalletMappings(gd);
+  const draft = [{ walletAccountId: "bank", koshAccountId: KA }, { walletAccountId: "c1", koshAccountId: "debt" }, { walletAccountId: "c2", koshAccountId: "debt" }];
+  check("incomplete draft rejected", (await save.execute({ userId: USER, mappings: draft.slice(1) })).ok, false);
+  check("bank survives incomplete draft", grouped.maps[0].koshAccountId, KA);
+  check("grouped cards accepted", (await save.execute({ userId: USER, mappings: draft })).ok, true);
+  check("all links saved together", grouped.maps.length, 3);
+  const view = await new ViewWalletSettings(gd).execute({ userId: USER });
+  check("aggregate uses exact signed bigint sum", view.groups.find((g) => g.koshAccountId === "debt")!.walletBalanceMinor, "-9007199254740900");
+  check("group matches once", view.groups.find((g) => g.koshAccountId === "debt")!.mismatchMinor, "0");
+  const before = JSON.stringify(grouped.maps);
+  check("mixed currency refused", (await save.execute({ userId: USER, mappings: draft.map((m) => m.walletAccountId === "c2" ? { ...m, koshAccountId: "usd" } : m) })).ok, false);
+  check("physical card cannot be synthetic group", (await save.execute({ userId: USER, mappings: draft.map((m) => m.koshAccountId === "debt" ? { ...m, koshAccountId: "card" } : m) })).ok, false);
+  check("failed draft keeps every link", JSON.stringify(grouped.maps), before);
+  check("term-less card-kind account accepts a group", (await save.execute({ userId: USER, mappings: draft.map((m) => m.koshAccountId === "debt" ? { ...m, koshAccountId: "cards-group" } : m) })).ok, true);
+  check("group restored to debt", (await save.execute({ userId: USER, mappings: draft })).ok, true);
+  const imported = { ...gd, entries: { findLiveByExternalIdPrefix: async () => [{ transactionId: "t", externalId: "wallet:x", fingerprint: "f" }] } };
+  check("historical source move refused", (await new SetWalletMappings(imported).execute({ userId: USER, mappings: draft.map((m) => m.walletAccountId === "c1" ? { ...m, koshAccountId: "card" } : m) })).ok, false);
+  check("historical unlink refused", (await new SetWalletMappings(imported).execute({ userId: USER, mappings: draft.map((m) => m.walletAccountId === "c1" ? { ...m, koshAccountId: null } : m) })).ok, false);
+  // Scoped guard: imports posted to a DIFFERENT account (e.g. a bank) do not block moving a card.
+  const scoped = (busy: string) => ({ ...gd, entries: { findLiveByExternalIdPrefix: async () => [{ transactionId: "t", externalId: "wallet:x", fingerprint: "f" }], hasLiveImportsOn: async (_u: UserId, _p: string, id: string) => id === busy } });
+  const moveC1 = draft.map((m) => m.walletAccountId === "c1" ? { ...m, koshAccountId: "card" } : m);
+  check("move allowed when only other accounts hold imports", (await new SetWalletMappings(scoped(KA)).execute({ userId: USER, mappings: moveC1 })).ok, true);
+  check("restore after scoped move", (await save.execute({ userId: USER, mappings: draft })).ok, true);
+  check("move refused when the leaving account holds imports", (await new SetWalletMappings(scoped("debt")).execute({ userId: USER, mappings: moveC1 })).ok, false);
+  check("unlink refused when the leaving account holds imports", (await new SetWalletMappings(scoped("debt")).execute({ userId: USER, mappings: draft.map((m) => m.walletAccountId === "c1" ? { ...m, koshAccountId: null } : m) })).ok, false);
+  grouped.link!.runningSince = now;
+  check("saving during sync refused", (await save.execute({ userId: USER, mappings: draft })).ok, false);
+  grouped.link!.runningSince = null;
+  const snapshots = (grouped.link!.lastResult as { accounts: unknown[] }).accounts;
+  snapshots.splice(2, 1);
+  const incomplete = await new ViewWalletSettings(gd).execute({ userId: USER });
+  check("missing provider member marked incomplete", incomplete.groups.find((g) => g.koshAccountId === "debt")!.complete, false);
+}
+
+{
+  const unique = saveFailureMessage(Object.assign(new Error("SQLITE_CONSTRAINT: UNIQUE constraint failed: wallet_account_map.user_id"), { code: "SQLITE_CONSTRAINT_UNIQUE" }));
+  check("unique failure names database update", /database needs an update/.test(unique) && !/sync/i.test(unique), true);
+  check("unique failure never echoes driver text", unique.includes("wallet_account_map"), false);
+  const other = saveFailureMessage(new Error("disk I/O error"));
+  check("other failure is a server error, not sync", /server error/.test(other) && !/sync/i.test(other), true);
+  check("wrapped cause classified", /database needs an update/.test(saveFailureMessage(new Error("Failed query", { cause: new Error("UNIQUE constraint failed") }))), true);
 }
 
 done();

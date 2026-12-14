@@ -2840,6 +2840,64 @@ export const cardMinimumDues = sqliteTable(
   ],
 );
 
+/**
+ * Which catalog card a card account is (class B; card-benefits.md). One live link per
+ * account. `product_id` names a card in src/infra/card-catalog/catalog.json; the catalog
+ * itself is reference data shipped with the code, not stored per user.
+ */
+export const cardProductLinks = sqliteTable(
+  "card_product_links",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull(),
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("card_product_links_account_unique").on(t.accountId),
+    index("card_product_links_user_idx").on(t.userId),
+    check("card_product_links_fields_check", sql`length(product_id) BETWEEN 1 AND 120`),
+  ],
+);
+
+/**
+ * Benefit uses the owner logged on a card, e.g. a lounge visit (class B; card-benefits.md).
+ * Counted against the catalog quota for the period; Kosh never infers a use.
+ */
+export const cardBenefitUses = sqliteTable(
+  "card_benefit_uses",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    benefitKey: text("benefit_key").notNull(),
+    usedOn: calendarDate("used_on").notNull(),
+    quantity: integer("quantity").notNull(),
+    note: text("note"),
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("card_benefit_uses_account_idx").on(t.userId, t.accountId, t.usedOn),
+    check(
+      "card_benefit_uses_fields_check",
+      sql`benefit_key IN ('lounge:domestic','lounge:international') AND typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 20 AND length(used_on) = 10 AND (note IS NULL OR length(note) <= 200)`,
+    ),
+  ],
+);
+
 /* Owner-valued physical assets. Identity belongs to the ledger account; the currency is
  * recorded beside every amount (and trigger-pinned to the account's) per the money rule. */
 const physicalBasis = "model_basis IS NOT NULL AND length(trim(model_basis,char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) > 0";
@@ -2922,7 +2980,7 @@ export const walletLinks = sqliteTable("wallet_links", {
   deletedAt: deletedAt(),
 });
 
-/** Wallet account → Kosh account. One-to-one per user in both directions. */
+/** Wallet account → Kosh account. Each source has one destination; liability destinations may group sources. */
 export const walletAccountMap = sqliteTable(
   "wallet_account_map",
   {
@@ -2942,7 +3000,7 @@ export const walletAccountMap = sqliteTable(
     uniqueIndex("wallet_account_map_wallet_uq")
       .on(table.userId, table.walletAccountId)
       .where(sql`${table.deletedAt} IS NULL`),
-    uniqueIndex("wallet_account_map_kosh_uq")
+    index("wallet_account_map_kosh_idx")
       .on(table.userId, table.koshAccountId)
       .where(sql`${table.deletedAt} IS NULL`),
   ],

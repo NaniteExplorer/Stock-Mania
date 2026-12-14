@@ -1,28 +1,59 @@
 .stack { display: flex; flex-direction: column; gap: 24px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; }
-.body { font-size: 14px; line-height: 1.5; color: rgb(255 255 255 / 0.7); max-width: 60ch; }
+.body { font-size: 14px; line-height: 1.5; color: var(--pop-t7); max-width: 64ch; }
 .note { font-size: 13px; }
 .ok { font-size: 13px; color: var(--gain); }
+.ok:empty, .note:empty { display: none; }
 .err { font-size: 13px; color: var(--loss); }
-.meta { display: block; font-size: 12px; color: rgb(255 255 255 / 0.5); }
+.meta { display: block; font-size: 12px; line-height: 1.5; color: var(--pop-t5); }
 .headline .meta { display: inline; }
-.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: rgb(255 255 255 / 0.5); margin-bottom: 8px; }
-.label { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: rgb(255 255 255 / 0.6); }
-.headline { font-size: 18px; font-weight: 700; color: rgb(255 255 255 / 0.9); }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5); margin-bottom: 8px; }
+.label { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t7); }
+.headline { font-size: 18px; font-weight: 700; color: var(--pop-t9); }
 .statusBlock { display: flex; flex-direction: column; gap: 4px; }
-.tableWrap { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.table th { text-align: left; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: rgb(255 255 255 / 0.5); padding: 8px 12px; border-bottom: 1px solid var(--pop-line, #3d3d3d); }
-.table td { padding: 12px; border-bottom: 1px solid var(--pop-line, #3d3d3d); vertical-align: middle; }
-.name { color: rgb(255 255 255 / 0.9); }
-.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.table th.num { text-align: right; }
-.archived { opacity: 0.55; }
-
+.name { color: var(--pop-t9); font-size: 14px; font-weight: 600; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 13px; color: var(--pop-t7); }
+.connectionHeading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 24px; }
+.groupList { border-top: 1px solid var(--pop-line); }
+.group { border-bottom: 1px solid var(--pop-line); }
+.groupSummary { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px 0; cursor: pointer; }
+.groupSummary:focus-visible { outline: 2px solid var(--pop-accent); outline-offset: 2px; }
+.groupSummary::after { content: "+"; color: var(--pop-t5); }
+.group[open] > .groupSummary::after { content: "-"; }
+.groupAmount { margin-left: auto; text-align: right; font-size: 20px; color: var(--pop-t9); font-variant-numeric: tabular-nums; }
+.memberList { padding: 0 0 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+.memberRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--pop-hairline); color: var(--pop-t7); font-size: 14px; }
+.connectionDialog { width: min(800px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 0; }
+.connectionDialog :global([data-slot="dialog-header"]) { padding: 24px 48px 20px 24px; }
+.connectionDialog :global([data-slot="dialog-title"]) { font-family: var(--pop-serif); font-size: 28px; line-height: 1.25; font-weight: 500; margin-bottom: 8px; }
+.connectionDialog :global([data-slot="dialog-description"]) { font-size: 13px; line-height: 1.5; }
+.dialogForm { display: flex; flex-direction: column; min-height: 0; }
+.dialogBody { padding: 24px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 24px; }
+.destination { display: flex; flex-direction: column; gap: 8px; }
+.preview { padding: 20px; background: var(--pop-surface-2); border: 1px solid var(--pop-hairline); display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 24px; }
+.heroValue { font-family: var(--pop-serif); font-size: clamp(28px, 5vw, 40px); line-height: 1.2; color: var(--pop-t9); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.filterRow { display: grid; grid-template-columns: 1fr 180px; gap: 12px; }
+.accountChoices { border-top: 1px solid var(--pop-line); }
+.accountChoice { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 8px; border-bottom: 1px solid var(--pop-hairline); }
+.accountChoice[data-selected] { background: var(--pop-surface-2); }
+.accountChoice > :first-child { flex: 1; min-width: 0; }
+.dialogActions { flex-shrink: 0; padding: 16px 24px; background: var(--pop-surface-1); }
 @media (max-width: 640px) {
-  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .table tr { display: block; border-bottom: 1px solid var(--pop-line, #3d3d3d); padding: 8px 0; }
-  .table td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 6px 0; text-align: right; }
-  .table td::before { content: attr(data-label); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: rgb(255 255 255 / 0.5); text-align: left; }
+  .controls { align-items: stretch; gap: 20px; }
+  .controls > form { flex: 1 1 100%; }
+  .connectionHeading { align-items: stretch; }
+  .connectionHeading > :global(button) { width: 100%; }
+  .groupSummary { gap: 12px; }
+  .groupAmount { font-size: 16px; }
+  .connectionDialog { top: 0; left: 0; transform: none; width: 100%; height: 100dvh; max-height: 100dvh; }
+  .connectionDialog :global([data-slot="dialog-header"]) { padding: 24px 48px 16px 16px; }
+  .dialogForm { flex: 1; }
+  .dialogBody { padding: 16px; flex: 1; }
+  .preview { grid-template-columns: 1fr; gap: 16px; padding: 16px; }
+  .filterRow { grid-template-columns: 1fr; }
+  .accountChoice { padding: 16px 0; align-items: flex-start; gap: 8px; }
+  .accountChoice .num { font-size: 12px; padding-top: 3px; }
+  .dialogActions { padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
+.accountLink { text-decoration: underline; color: var(--pop-t9); }

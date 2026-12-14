@@ -255,9 +255,22 @@ categorisation (categories come from owner-maintained keywords); broker connecti
 credit-card APR, reward-rate or interest-projection features (cards are a record-keeping
 surface, entered manually); and `/liabilities` as a route, which is retired.
 
+**Owner-approved card benefits (2026-12-14).** A card may carry benefit terms: lounge quotas
+and spend gates, milestones, fee waiver, reward-earn caps, forex markup and fuel waiver. They
+come from a citation-bearing catalog (the MIT-licensed `credit_cards_india` dataset, imported
+and reviewed as a git diff) plus owner edits, and every term shows its source and checked-on
+date. Kosh may compute approximate ledger spend toward a term's threshold and record benefit
+usage the owner logs by hand. It never asserts eligibility when any condition is unknown, never
+scrapes or calls a paid service for terms, never copies issuer card art or network logos, and
+never recommends or compares cards. APR, interest projection and reward-value (₹) estimation
+remain out of scope. Plan: `_architecture/requirements/card-benefits.md`.
+
 **Note on regulation:** SEBI's Investment Adviser regulations do not apply to a
 single-owner tool — registration triggers on acting or holding out as an adviser, and the
 definition requires consideration, business and clients. The restraints above are
 justified by evidence, not by law. **If a second user is ever onboarded, free or paid, the
 line is crossed**, and the binding rule from that moment is: never state or imply an
 expected return.
+
+## Owner-approved Wallet debt connections (2026-12-14)
+The owner approved extending the existing Wallet pull integration to selected credit-card and loan accounts exposed by Wallet accounts/records, including several Wallet debt accounts linked to one same-currency Kosh liability. This intentionally supersedes the manual-only transaction-entry wording above for this opt-in Wallet feed. File parsing remains bank-only. Grouped outstanding is not billed due and does not invent shared statement cycles, rates, minimums or loan schedules. Plan: _architecture/requirements/wallet-sync.md.

@@ -1,6 +1,6 @@
 /** fill() must render user-supplied values as plain text in emails. */
 import assert from "node:assert/strict";
-import { fill, escapeHtml } from "@/lib/nodemailer/fill";
+import { fill, escapeHtml } from "../lib/nodemailer/fill";
 
 assert.equal(escapeHtml(`<b>"Tom" & 'Jerry'</b>`), "&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jerry&#39;&lt;/b&gt;");
 assert.equal(fill("Hi {{name}}", { name: "<img src=x onerror=alert(1)>" }), "Hi &lt;img src=x onerror=alert(1)&gt;");

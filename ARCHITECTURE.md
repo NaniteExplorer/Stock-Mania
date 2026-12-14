@@ -501,3 +501,6 @@ This file is the mechanism contract. Four companions carry what does not belong 
 
 Reasoning and evidence live in `_architecture/requirements/`. Published mockups are
 indexed in [`artifacts.md`](artifacts.md).
+
+## Wallet grouped connections amendment (2026-12-14)
+The owner approved many Wallet debt sources to one Kosh liability destination through the existing pulled-source/shared statement-import pipeline. Remote source assignment remains unique; destination reuse is permitted only after whole-draft validation for eligible same-currency debt groups. Internal group transfers net to zero; cross-account transfers retain ledger semantics. Balances are derived, summed exactly and compared once per group. Historic moves that cannot preserve audited openings/history must be refused explicitly. No synthetic billing/loan contract is inferred. This supersedes prior one-to-one Wallet destination assumptions; see _architecture/requirements/wallet-sync.md.

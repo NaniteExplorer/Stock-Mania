@@ -134,37 +134,27 @@ export class DrizzleWalletLinkStore implements WalletLinkStore {
     }));
   }
 
-  async setMapping(
-    userId: UserId,
-    walletAccountId: string,
-    walletAccountName: string,
-    koshAccountId: string | null,
-    now: Date,
-  ): Promise<void> {
+  async mappingHistory(userId: UserId): Promise<WalletMapping[]> {
+    return this.db.select({ walletAccountId: walletAccountMap.walletAccountId, walletAccountName: walletAccountMap.walletAccountName, koshAccountId: walletAccountMap.koshAccountId })
+      .from(walletAccountMap).where(eq(walletAccountMap.userId, userId.value));
+  }
+
+  async replaceMappings(userId: UserId, mappings: readonly WalletMapping[], now: Date): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // Tombstone the live mapping (A03), then insert the new one.
-      await tx
-        .update(walletAccountMap)
-        .set({ deletedAt: now })
-        .where(
-          and(
-            eq(walletAccountMap.userId, userId.value),
-            eq(walletAccountMap.walletAccountId, walletAccountId),
-            isNull(walletAccountMap.deletedAt),
-          ),
-        );
-      if (koshAccountId) {
-        await tx.insert(walletAccountMap).values({
-          userId: userId.value,
-          walletAccountId,
-          walletAccountName,
-          koshAccountId,
-          createdAt: now,
-        });
-      }
-      // A new mapping can change what the next sync posts: do not skip it on an unchanged rev.
+      await tx.update(walletAccountMap).set({ deletedAt: now }).where(and(eq(walletAccountMap.userId, userId.value), isNull(walletAccountMap.deletedAt)));
+      if (mappings.length) await tx.insert(walletAccountMap).values(mappings.map((m) => ({ ...m, userId: userId.value, createdAt: now })));
       await tx.update(walletLinks).set({ lastRev: null, updatedAt: now }).where(eq(walletLinks.userId, userId.value));
     });
+  }
+
+  async setMapping(userId: UserId, walletAccountId: string, walletAccountName: string, koshAccountId: string | null, now: Date): Promise<void> {
+    const current = (await this.mappings(userId)).filter((m) => m.walletAccountId !== walletAccountId);
+    if (koshAccountId) current.push({ walletAccountId, walletAccountName, koshAccountId });
+    await this.replaceMappings(userId, current, now);
+  }
+
+  async release(userId: UserId): Promise<void> {
+    await this.db.update(walletLinks).set({ runningSince: null }).where(eq(walletLinks.userId, userId.value));
   }
 
   async claim(userId: UserId, now: Date, staleBefore: Date): Promise<boolean> {

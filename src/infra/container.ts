@@ -8,6 +8,7 @@ import {
   DisconnectWallet,
   SetWalletInterval,
   SetWalletMapping,
+  SetWalletMappings,
   SyncDueWalletUsers,
   SyncWallet,
   ViewWalletSettings,
@@ -66,6 +67,9 @@ import { LoadCpiSeries, RecordCpiPoint, RemoveCpiPoint } from "@/app/cpi-series.
 import { LoadRebalancingBand, LoadTargetAllocation, RecordRebalancingBand, RecordTargetAllocation, RemoveRebalancingBand, RemoveTargetAllocation } from "@/app/target-allocation.usecases";
 import { LoadCardMinimumDues, RecordCardMinimumDue, RemoveCardMinimumDue } from "@/app/card-minimum-due.usecases";
 import { DrizzleCardMinimumDueReader, DrizzleCardMinimumDueWriter } from "@/infra/card-minimum-due-store";
+import { LinkCardProduct, LogBenefitUse, ViewCardBenefits } from "@/app/card-benefits.usecases";
+import { DrizzleCardBenefitReader, DrizzleCardBenefitWriter } from "@/infra/card-benefit-store";
+import { catalogChoices, findCatalogCard, suggestCatalogCardFor } from "@/infra/card-catalog";
 import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
 import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
@@ -411,17 +415,24 @@ export const services = cache(() => {
         const found = await accounts.findByCode(userId, AccountCode.parse(SystemAccountCodes.openingBalances));
         return found?.id.value ?? null;
       },
-      mappableAccounts: async (userId) =>
-        (await accounts.list(userId, { includeClosed: false }))
+      mappableAccounts: async (userId) => {
+        const open = (await accounts.list(userId, { includeClosed: false }))
           .filter((account) => account.acceptsPostings && (account.type === AccountType.ASSET || account.type === AccountType.LIABILITY))
-          .filter((account) => !Object.values(SystemAccountCodes).includes(account.code.toString() as never))
-          .map((account) => ({
-            id: account.id.value,
-            name: account.displayName,
-            kind: account.subtype ?? account.type.name,
-            currency: account.currency.code,
-            liability: account.type === AccountType.LIABILITY,
-          })),
+          .filter((account) => !Object.values(SystemAccountCodes).includes(account.code.toString() as never));
+        const [cardTermsById, loans] = await Promise.all([
+          cardTerms.findManyFor(userId, open.map((account) => account.id)),
+          lending.loadLoans(userId, open),
+        ]);
+        const withTerms = new Set([...cardTermsById.keys(), ...loans.map((loan) => loan.account.id.value)]);
+        return open.map((account) => ({
+          id: account.id.value,
+          name: account.displayName,
+          kind: account.subtype ?? account.type.name,
+          currency: account.currency.code,
+          liability: account.type === AccountType.LIABILITY,
+          hasTerms: withTerms.has(account.id.value),
+        }));
+      },
       balanceMinor: async (userId, accountId) =>
         (await balances.balanceOf(userId, AccountId.from(accountId), CalendarDate.parse(clock.today()))).minor,
     },
@@ -580,6 +591,7 @@ export const services = cache(() => {
       disconnect: new DisconnectWallet(walletDeps),
       setInterval: new SetWalletInterval(walletDeps),
       setMapping: new SetWalletMapping(walletDeps),
+      setMappings: new SetWalletMappings(walletDeps),
       sync: walletSync,
       syncDue: new SyncDueWalletUsers(walletDeps, walletSync),
       view: new ViewWalletSettings(walletDeps),
@@ -655,6 +667,17 @@ export const services = cache(() => {
             record: new RecordCardMinimumDue(new ViewCard(accounts, journal, balances, cardTerms), writer),
             remove: new RemoveCardMinimumDue(writer),
           };
+        },
+      },
+      /** Catalog match, benefit status and logged visits (card-benefits.md). */
+      benefits: {
+        view: new ViewCardBenefits(new ViewCard(accounts, journal, balances, cardTerms), new DrizzleCardBenefitReader(db), findCatalogCard),
+        links: (userId: UserId, accountIds: readonly string[]) => new DrizzleCardBenefitReader(db).linksFor(userId, accountIds),
+        catalog: { find: findCatalogCard, choices: catalogChoices, suggest: suggestCatalogCardFor },
+        writes: async () => {
+          const userId = await currentUserId();
+          const writer = new DrizzleCardBenefitWriter(db, newRequestContext(userId.value, clock));
+          return { userId, link: new LinkCardProduct(writer, findCatalogCard), log: new LogBenefitUse(writer), removeUse: (useId: string) => writer.removeUse(userId, useId) };
         },
       },
     },

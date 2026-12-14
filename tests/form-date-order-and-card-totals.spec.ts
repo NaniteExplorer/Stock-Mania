@@ -32,7 +32,8 @@ checkTrue("billed is the sum of both cards", typeof two.billed === "string" && t
 checkTrue("owed is the sum of both cards", typeof two.owed === "string" && two.owed.includes("1,500"));
 check("soonest in days", two.dueSoonest, "5 days");
 const late = cardTotals([card(inr("1"), inr("1"), -3), card(inr("1"), inr("1"), 4)]);
-check("negative days read Overdue", late.dueSoonest, "Overdue");
+check("negative days read as days overdue", late.dueSoonest, "3 days overdue");
+check("due today reads 0 days", cardTotals([card(inr("1"), inr("1"), 0)]).dueSoonest, "0 days");
 check("overdue count", late.overdue, 1);
 const usd = Money.fromRupees("10", Currency.of("USD"));
 const mixed = cardTotals([card(inr("1"), inr("1"), 1), card(usd, usd, 1)]);

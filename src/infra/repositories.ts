@@ -501,6 +501,30 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     );
   }
 
+  /**
+   * Whether any live transaction from a pull source (by `externalId` prefix)
+   * still posts to this account. Scopes the Wallet history guard to the
+   * account a source is leaving, rather than to every Wallet import.
+   */
+  async hasLiveImportsOn(userId: UserId, prefix: string, accountId: string): Promise<boolean> {
+    const escaped = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const [row] = await this.db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .innerJoin(postings, eq(postings.transactionId, transactions.id))
+      .where(
+        and(
+          eq(transactions.userId, userId.value),
+          isNull(transactions.deletedAt),
+          isNull(postings.deletedAt),
+          eq(postings.accountId, accountId),
+          sql`${transactions.externalId} LIKE ${escaped + "%"} ESCAPE '\\'`,
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async findById(userId: UserId, id: TransactionId): Promise<Transaction | null> {
     const [txn] = await this.db
       .select()
