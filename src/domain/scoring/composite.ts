@@ -25,7 +25,16 @@ export type Measurement =
    * `value` in the benchmark's own unit (months, a fraction, a multiple); for
    * OWN_BAND, the 0–1 standing in your own history; for PRESENT, a count of policies.
    */
-  | { readonly state: "measured"; readonly value: BenchmarkValue }
+  | {
+      readonly state: "measured";
+      readonly value: BenchmarkValue;
+      /**
+       * Set when measured over a shorter history than the indicator's full window
+       * (owner decision 2026-12-15, supersedes S6's all-or-nothing wait). The reason is
+       * shown with the score; a card with any provisional input is provisional.
+       */
+      readonly provisional?: string;
+    }
   | { readonly state: "declared-absent" }
   | { readonly state: "unknown"; readonly reason: string }
   | { readonly state: "not-applicable"; readonly reason: string };

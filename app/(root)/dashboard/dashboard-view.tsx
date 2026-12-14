@@ -23,6 +23,14 @@ export function DashboardHero({ view }: { view: DashboardView }) {
       <p className={styles.eyebrow}>Money health</p>
       <p className={styles.healthWord}>{view.health.word}</p>
       <p className={styles.muted}>{view.health.sub}</p>
+      {view.health.waiting.length > 0 && <ul className={styles.waiting} aria-label="Pillars still building history">
+        {view.health.waiting.map((w) => <li key={w.name}>
+          <span className={styles.waitingName}>{w.name}</span>
+          <span className={styles.muted}>{w.progress}{w.eta ? ` · ${w.eta}` : ""}</span>
+          {w.percent !== null && <span className={styles.waitingBar} role="meter" aria-label={`${w.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.percent}><span style={{ width: `${w.percent}%` }} /></span>}
+        </li>)}
+        <li><a href="#pillars-heading" className={styles.textLink}>All pillars ↓</a></li>
+      </ul>}
     </div>
   </section>;
 }

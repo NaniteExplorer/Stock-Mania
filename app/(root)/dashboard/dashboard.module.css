@@ -60,3 +60,9 @@
 .heroLink{color:var(--fg-secondary);text-decoration:none}
 .heroLink:hover{color:var(--fg);text-decoration:underline;text-underline-offset:4px}
 .heroLink:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Pillars waiting for data, under the Money health word: flat, right-aligned, square bars. */
+.waiting{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px;justify-items:end;text-align:right}
+.waiting li{display:grid;gap:4px;justify-items:end}
+.waitingName{font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--fg)}
+.waitingBar{display:block;width:160px;height:3px;background:var(--border-subtle)}
+.waitingBar>span{display:block;height:100%;background:var(--fg-muted)}

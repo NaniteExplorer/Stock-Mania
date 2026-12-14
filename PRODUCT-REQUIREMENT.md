@@ -100,7 +100,9 @@ badges, per-holding position quality, and percentile placement.
   measured / explicitly-declared-absent / unknown. Without this the product cannot tell
   an uninsured owner from one who has not typed it in, and will accuse one of being the
   other. A pillar with any unknown reports an em-dash; **the composite refuses to compute
-  at all** until every pillar is computable, and says which one is missing.
+  at all** until every pillar is computable, and says which one is missing. *(Amended 2026-12-15:
+  savings and income stability score provisionally from 13 and 18 recorded months, labelled
+  Provisional and never stored in tier history; see MEMORY S6.)*
 - **Pillars are not fully compensable.** Aggregation is geometric across pillars, so a
   strong portfolio cannot cancel out having no health cover. Plus hard tier ceilings.
 - **Per-holding scores describe, they do not prescribe.** *(Amended 2026-10-24 — the

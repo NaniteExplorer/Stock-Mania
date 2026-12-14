@@ -147,6 +147,7 @@ const NAME = new Map(INDICATORS.map((indicator) => [indicator.id, indicator.name
 
 type Dated = { readonly measurement: Measurement; readonly on: CalendarDate | null };
 const measured = (value: Extract<Measurement, { state: "measured" }>["value"], on: CalendarDate): Dated => ({ measurement: { state: "measured", value }, on });
+const provisional = (value: Extract<Measurement, { state: "measured" }>["value"], note: string, on: CalendarDate): Dated => ({ measurement: { state: "measured", value, provisional: note }, on });
 const unknown = (reason: string): Dated => ({ measurement: { state: "unknown", reason }, on: null });
 
 export class StandingMeasurements implements UseCase<StandingMeasurementsInput, StandingMeasurementsOutput> {
@@ -238,13 +239,21 @@ function consecutive(earlier: string, later: string): boolean {
 }
 
 /** The reason `needed` recorded months are not available, or null when they are. */
-function shortOf(history: RecordedHistory, needed: number): string | null {
+function shortOf(history: RecordedHistory, needed: number, firm?: number): string | null {
+  const why = firm === undefined ? "" : ` for a provisional score (${firm} for a firm one)`;
   if (history.refused !== null) return history.refused;
-  if (history.endsOn === null) return `Needs ${needed} months of recorded income and expenses; none are recorded.`;
+  if (history.endsOn === null) return `Needs ${needed} months of recorded income and expenses${why}; none are recorded.`;
   if (history.months.length < needed) {
-    return `Needs ${needed} consecutive months of recorded income and expenses; ${history.months.length} recorded up to ${history.endsOn.toMonthKey()}.`;
+    return `Needs ${needed} consecutive months of recorded income and expenses${why}; ${history.months.length} recorded up to ${history.endsOn.toMonthKey()}.`;
   }
   return null;
+}
+
+/** Shortest histories a provisional reading accepts (owner decision 2026-12-15). */
+export const PROVISIONAL_MIN = { savings: 13, stability: 18 } as const;
+
+function provisionalNote(have: number, needed: number, endsOn: CalendarDate): string {
+  return `Provisional: ${have} of ${needed} months recorded up to ${endsOn.toMonthKey()}.`;
 }
 
 const lastN = (history: RecordedHistory, n: number) => history.months.slice(history.months.length - n);
@@ -281,14 +290,16 @@ function runway(history: RecordedHistory, liquid: Money): Dated {
  * ones (ties count half). 1 means better than every earlier window.
  */
 function savingsStanding(history: RecordedHistory): Dated {
-  const short = shortOf(history, 24);
+  // Provisional below 24 months: the same comparison over the windows that fit (at least 2).
+  const span = Math.min(history.months.length, 24);
+  const short = shortOf(history, PROVISIONAL_MIN.savings, 24);
   if (short !== null) return unknown(short);
-  const months = lastN(history, 24);
+  const months = lastN(history, span);
   const currency = months[0].income.currency;
   // Each rate is kept as the exact fraction (income − outgo) / income, in minor units,
   // and compared by cross-multiplication: no amount is turned into a float.
   const rates: { readonly saved: bigint; readonly income: bigint }[] = [];
-  for (let end = 11; end < 24; end += 1) {
+  for (let end = 11; end < span; end += 1) {
     const window = months.slice(end - 11, end + 1);
     const income = sum(window.map((m) => m.income), currency);
     if (!income.isPositive) return unknown(`No income is recorded in the 12 months to ${window[11].month}, so a savings rate cannot be taken.`);
@@ -299,7 +310,8 @@ function savingsStanding(history: RecordedHistory): Dated {
   const order = (rate: (typeof rates)[number]) => compareFractions(rate.saved, rate.income, latest.saved, latest.income);
   const below = earlier.filter((rate) => order(rate) < 0).length;
   const equal = earlier.filter((rate) => order(rate) === 0).length;
-  return measured(Ratio((below + equal / 2) / earlier.length), history.endsOn!);
+  const value = Ratio((below + equal / 2) / earlier.length);
+  return span < 24 ? provisional(value, provisionalNote(span, 24, history.endsOn!), history.endsOn!) : measured(value, history.endsOn!);
 }
 
 /**
@@ -309,17 +321,20 @@ function savingsStanding(history: RecordedHistory): Dated {
  * whose target is the owner's own prior CV: at or below it is 1; above it, prior ÷ current.
  */
 function incomeStability(history: RecordedHistory): Dated {
-  const short = shortOf(history, 36);
+  // Provisional below 36 months: the last 12 against however many earlier months exist (at least 6).
+  const span = Math.min(history.months.length, 36);
+  const short = shortOf(history, PROVISIONAL_MIN.stability, 36);
   if (short !== null) return unknown(short);
-  const months = lastN(history, 36);
-  const current = squaredVariation(months.slice(24).map((m) => m.income.minor));
-  const prior = squaredVariation(months.slice(0, 24).map((m) => m.income.minor));
+  const months = lastN(history, span);
+  const firm = (value: Ratio) => span < 36 ? provisional(value, provisionalNote(span, 36, history.endsOn!), history.endsOn!) : measured(value, history.endsOn!);
+  const current = squaredVariation(months.slice(span - 12).map((m) => m.income.minor));
+  const prior = squaredVariation(months.slice(0, span - 12).map((m) => m.income.minor));
   if (current === null || prior === null) return unknown("Mean monthly income is zero in one of the periods, so its variation is not defined.");
   // current ≤ prior, compared exactly: CVc²·… ≤ CVp²·… by cross-multiplication.
-  if (compareFractions(current.top, current.bottom, prior.top, prior.bottom) <= 0) return measured(Ratio(1), history.endsOn!);
+  if (compareFractions(current.top, current.bottom, prior.top, prior.bottom) <= 0) return firm(Ratio(1));
   // prior ÷ current = √(CVp² ÷ CVc²): the squared ratio is divided exactly, and only that
   // dimensionless quotient — never an amount — is square-rooted in floating point.
-  return measured(Ratio(Math.sqrt(exactRatio(prior.top * current.bottom, prior.bottom * current.top))), history.endsOn!);
+  return firm(Ratio(Math.sqrt(exactRatio(prior.top * current.bottom, prior.bottom * current.top))));
 }
 
 /**

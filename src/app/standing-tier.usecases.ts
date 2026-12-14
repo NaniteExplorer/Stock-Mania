@@ -46,6 +46,8 @@ export class RecordStandingTier implements UseCase<RecordStandingTierInput, Reco
     if (card.composite.state !== "scored" || card.tier === null) {
       return Ok(Object.freeze({ state: "not-recorded" as const, reason: "The composite is refused, so there is no tier to remember." }));
     }
+    // A provisional tier is shown, never remembered: hysteresis works on firm tiers only.
+    if (card.provisional.length > 0) return Ok(Object.freeze({ state: "not-recorded" as const, reason: "The tier is provisional, so it is not remembered." }));
     const record = tierRecord(today, card.tier, card.composite.score);
     await this.writer.record(userId, record);
     return Ok(Object.freeze({ state: "recorded" as const, record }));
@@ -74,6 +76,8 @@ export class RecordDailyStandingTier implements UseCase<RecordStandingTierInput,
     if (card.composite.state !== "scored" || card.tier === null) {
       return Ok(Object.freeze({ state: "not-recorded" as const, reason: "The composite is refused, so there is no tier to remember." }));
     }
+    // A provisional tier is shown, never remembered: hysteresis works on firm tiers only.
+    if (card.provisional.length > 0) return Ok(Object.freeze({ state: "not-recorded" as const, reason: "The tier is provisional, so it is not remembered." }));
     const record = tierRecord(today, card.tier, card.composite.score);
     const inserted = await this.writer.recordIfAbsent(userId, record);
     return Ok(inserted ? Object.freeze({ state: "recorded" as const, record }) : Object.freeze({ state: "already-recorded" as const }));

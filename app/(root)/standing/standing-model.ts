@@ -103,6 +103,8 @@ export interface StandingView {
   readonly thresholds: readonly ThresholdRow[];
   /** Owner decisions in use but not confirmed: shown at the top, never silent. */
   readonly pending: readonly string[];
+  /** Inputs measured over a short history: the score and level are provisional. Empty when firm. */
+  readonly provisional: readonly string[];
   /** What the measurements knowingly leave out (e.g. foreign cash), stated as limitations. */
   readonly limitations: readonly string[];
   readonly pillars: readonly PillarRow[];
@@ -252,6 +254,7 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
     })),
     thresholds: card.thresholds.map((entry): ThresholdRow => ({ id: entry.id, name: levelWord(entry.name), shown: entry.shown, ...provenanceRow(entry.threshold.provenance) })),
     pending: card.pending.map(levelWord),
+    provisional: card.provisional.map((p) => `${PILLAR_LABEL[p.pillar]}: ${p.note.replace(/^Provisional: /, "")}`),
     limitations,
     pillars: c.pillars.map((pillar) => ({ pillar: pillar.pillar, label: PILLAR_LABEL[pillar.pillar], score: pillarScore(pillar) })),
     indicators,

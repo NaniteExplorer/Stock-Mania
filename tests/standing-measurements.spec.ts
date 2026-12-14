@@ -175,9 +175,26 @@ section("24 months: savings rate measured, stability needs 36");
 {
   const out = await measure(world({ flows: months("2026-09", 24, (i) => ({ income: 100000, expense: i < 12 ? 50000 : 60000 })) }));
   check("savings worse than every earlier window: standing 0", value(out.measurements.get("savings-rate")), 0);
-  checkTrue("stability unknown, naming 36", reason(out.measurements.get("income-stability")).includes("Needs 36"));
+  // Owner decision 2026-12-15: under 36 months stability is provisional, not refused.
+  const stab = out.measurements.get("income-stability");
+  check("stability measured provisionally at 24 months", stab?.state, "measured");
+  checkTrue("provisional note names 24 of 36", stab?.state === "measured" && (stab.provisional ?? "").includes("24 of 36"));
+  check("savings at 24 months is firm", (out.measurements.get("savings-rate") as { provisional?: string }).provisional, undefined);
   const flat = await measure(world({ flows: months("2026-09", 24, () => ({ income: 100000, expense: 50000 })) }));
   check("all windows equal: ties count half", value(flat.measurements.get("savings-rate")), 0.5);
+}
+
+section("provisional: 19 months scores savings and stability, short of their full windows");
+{
+  const out = await measure(world({ flows: months("2026-09", 19, (i) => ({ income: 100000, expense: i < 10 ? 50000 : 60000 })) }));
+  const sav = out.measurements.get("savings-rate"), stab = out.measurements.get("income-stability");
+  check("savings measured", sav?.state, "measured");
+  checkTrue("savings note: 19 of 24", sav?.state === "measured" && (sav.provisional ?? "").includes("19 of 24"));
+  check("stability measured", stab?.state, "measured");
+  checkTrue("stability note: 19 of 36", stab?.state === "measured" && (stab.provisional ?? "").includes("19 of 36"));
+  const short = await measure(world({ flows: months("2026-09", 12, () => ({ income: 100000, expense: 50000 })) }));
+  checkTrue("12 months: savings still waits, naming the 13-month provisional minimum", reason(short.measurements.get("savings-rate")).includes("Needs 13") && reason(short.measurements.get("savings-rate")).includes("24 for a firm one"));
+  checkTrue("12 months: stability waits for 18", reason(short.measurements.get("income-stability")).includes("Needs 18"));
 }
 
 section("a month with no postings is a gap, not a zero month");

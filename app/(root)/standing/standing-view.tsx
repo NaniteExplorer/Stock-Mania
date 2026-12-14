@@ -91,6 +91,15 @@ function Measures({ view }: { view: StandingView }) {
   </>;
 }
 
+/** Short-history inputs: the score is real but provisional, and firms up as months are recorded. */
+function Provisional({ view }: { view: StandingView }) {
+  if (view.provisional.length === 0) return null;
+  return <Banner tone="info" title="Provisional score">
+    <p>Some pillars are measured over a shorter history than their full window. The level is shown now and firms up as more months are recorded; provisional levels are not kept in your level history.</p>
+    <ul className={styles.list}>{view.provisional.map((text) => <li key={text}>{text}</li>)}</ul>
+  </Banner>;
+}
+
 /** Pending owner decisions in use: shown before any guess, and they reveal nothing about the level. */
 function Pending({ view }: { view: StandingView }) {
   if (view.pending.length === 0) return null;
@@ -104,6 +113,7 @@ export function StandingScreen({ view, placement = [] }: { view: StandingView; p
   return <Page>
     <Masthead title="Standing" />
     {view.stale && <Banner tone="warning" title="Stale input">{view.stale}</Banner>}
+    <Provisional view={view} />
     <Pending view={view} />
     {c.state === "refused"
       ? <>

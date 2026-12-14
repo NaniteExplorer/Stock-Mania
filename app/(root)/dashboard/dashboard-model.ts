@@ -51,6 +51,43 @@ export interface Health {
   readonly word: string;
   readonly sub: string;
   readonly pillars: readonly PillarLine[];
+  /** Pillars still waiting for data, with how far along they are. Empty once all are known. */
+  readonly waiting: readonly WaitingPillar[];
+}
+
+export interface WaitingPillar {
+  readonly name: string;
+  /** "19 of 24 months", or the raw reason when it is not a month count. */
+  readonly progress: string;
+  /** "scores from about May 2027" when months simply need to pass, else null. */
+  readonly eta: string | null;
+  /** True when the pillar already scores provisionally and is waiting only to become firm. */
+  readonly provisional?: boolean;
+  /** 0–100 for the progress bar; null when there is no count. */
+  readonly percent: number | null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Reads "Needs 24 consecutive months …; 19 recorded up to 2026-11." into progress and an ETA. */
+export function waitingPillar(name: string, missing: readonly string[]): WaitingPillar {
+  const text = missing.join("; ");
+  const firm = /Provisional: (\d+) of (\d+) months recorded up to (\d{4})-(\d{2})/.exec(missing.join("; "));
+  if (firm) {
+    const have = Number(firm[1]), need = Number(firm[2]);
+    const at = Number(firm[3]) * 12 + (Number(firm[4]) - 1) + Math.max(0, need - have) + 1;
+    return { name, progress: `Provisional · ${have} of ${need} months`, eta: `firm from about ${MONTHS[at % 12]} ${Math.floor(at / 12)}`, percent: Math.min(100, Math.round((have / need) * 100)), provisional: true };
+  }
+  const m = /Needs (\d+) consecutive months[^;]*; (\d+) recorded up to (\d{4})-(\d{2})/.exec(text);
+  if (!m) return { name, progress: text.replace(/^[^:]+:\s*/, ""), eta: null, percent: null };
+  const need = Number(m[1]), have = Number(m[2]);
+  // The last missing month must close before it scores, so the score arrives the month after.
+  const index = Number(m[3]) * 12 + (Number(m[4]) - 1) + Math.max(0, need - have) + 1;
+  return {
+    name, progress: `${have} of ${need} months recorded`,
+    eta: have >= need ? null : `scores from about ${MONTHS[index % 12]} ${Math.floor(index / 12)}`,
+    percent: Math.min(100, Math.round((have / need) * 100)),
+  };
 }
 
 export interface Move {
@@ -117,14 +154,22 @@ export function health(card: ScoreCard): Health {
     name: PILLAR_LABEL[p.pillar],
     value: pillarDisplay(p),
     known: p.state !== "unknown",
-    note: p.state === "unknown" ? `Needs data: ${p.missing.join(", ")}` : p.state === "not-applicable" ? "Does not apply to you" : "Scored from your records",
+    note: p.state === "unknown" ? ((w) => `Waiting: ${w.progress}${w.eta ? `, ${w.eta}` : ""}`)(waitingPillar(PILLAR_LABEL[p.pillar], p.missing)) : p.state === "not-applicable" ? "Does not apply to you"
+      : card.provisional.some((q) => q.pillar === p.pillar) ? ((w) => `${w.progress}, ${w.eta}`)(waitingPillar(PILLAR_LABEL[p.pillar], card.provisional.filter((q) => q.pillar === p.pillar).map((q) => q.note)))
+      : "Scored from your records",
   }));
+  const firmLater = card.provisional.map((p) => waitingPillar(PILLAR_LABEL[p.pillar], [p.note]));
+  const waiting = [...card.composite.pillars.filter((p) => p.state === "unknown")
+    .map((p) => waitingPillar(PILLAR_LABEL[p.pillar], p.state === "unknown" ? p.missing : [])), ...firmLater];
   if (card.tier === null) {
     const missing = pillars.filter((p) => !p.known).length;
-    return { word: "Unscored", sub: missing === 0 ? "Nothing to score yet" : `${count(missing, missing === 1 ? "pillar needs" : "pillars need")} data first`, pillars };
+    return { word: "Unscored", sub: missing === 0 ? "Nothing to score yet" : `${count(missing, missing === 1 ? "pillar needs" : "pillars need")} data first`, pillars, waiting };
   }
   const capped = card.tier.tier !== card.tier.earned;
-  return { word: LEVEL_LABEL(card.tier.tier), sub: capped ? "Held back by a ceiling" : "From your own records", pillars };
+  if (card.provisional.length > 0) {
+    return { word: LEVEL_LABEL(card.tier.tier), sub: `Provisional · ${count(card.provisional.length, card.provisional.length === 1 ? "pillar uses" : "pillars use")} a short history${capped ? " · held back by a ceiling" : ""}`, pillars, waiting };
+  }
+  return { word: LEVEL_LABEL(card.tier.tier), sub: capped ? "Held back by a ceiling" : "From your own records", pillars, waiting };
 }
 
 /** Facts about the owner's records that need an action, in a fixed order of urgency. */

@@ -129,6 +129,11 @@ async function main() {
   checkTrue("a refused composite is not recorded", refusedRun.ok && refusedRun.value.state === "not-recorded");
   check("…and nothing was written", written.length, 0);
 
+  const provisionalSet = new Map([...allMeasured(1)].map(([id, m]) => [id, id === "savings-rate" && m.state === "measured" ? { ...m, provisional: "Provisional: 19 of 24 months recorded up to 2026-10." } : m]));
+  const provisionalRun = await new RecordStandingTier(fakeMeasurements(provisionalSet, null), memory).execute({ userId: owner, today: on("2026-11-03") });
+  checkTrue("a provisional tier is shown but not recorded", provisionalRun.ok && provisionalRun.value.state === "not-recorded");
+  check("…nothing written for it", written.length, 0);
+
   const scored = allMeasured(1);
   const expected = scoreCard(scored, facts, "UPPER");
   checkTrue("fixture: the composite scores", expected.composite.state === "scored" && expected.tier !== null);
