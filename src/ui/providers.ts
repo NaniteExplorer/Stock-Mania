@@ -11,7 +11,7 @@
  * offers a gold lease. A form asking "which platform" for digital gold offers
  * these and not the brokers.
  */
-export type ProviderKind = "BANK" | "RETIREMENT" | "SAVINGS" | "WALLET" | "BROKER" | "BULLION";
+export type ProviderKind = "BANK" | "RETIREMENT" | "SAVINGS" | "WALLET" | "BROKER" | "BULLION" | "INSURER";
 
 export interface FinancialProvider {
   id: string;
@@ -103,6 +103,45 @@ export const FINANCIAL_PROVIDERS: FinancialProvider[] = [
   { id: "ppf", name: "Public Provident Fund", shortName: "PPF", aliases: [], kind: "SAVINGS", country: "IN", colors: ["#F59E0B", "#B45309"] },
   { id: "nps", name: "National Pension System", shortName: "NPS", aliases: ["national pension"], kind: "RETIREMENT", country: "IN", colors: ["#2563EB", "#1D4ED8"] },
   { id: "epfo", name: "Employees' Provident Fund", shortName: "EPFO", aliases: ["epf", "provident fund"], kind: "RETIREMENT", country: "IN", colors: ["#059669", "#047857"] },
+  // Insurers — IRDAI register (insurance-catalog.md). Ids prefixed `ins-` so a
+  // group's bank and its insurer never share a mark; kept last so existing name
+  // resolution is unchanged, and excluded from the loose short-name fallback.
+  { id: "ins-hdfc-ergo", name: "HDFC ERGO General Insurance", shortName: "HDFC ERGO", aliases: ["hdfc ergo"], kind: "INSURER", country: "IN", colors: ["#E31E24", "#004C8F"], domain: "hdfcergo.com" },
+  { id: "ins-tata-aig", name: "TATA AIG General Insurance", shortName: "TATA AIG", aliases: ["tata aig"], kind: "INSURER", country: "IN", colors: ["#0B4EA2", "#062C5C"], domain: "tataaig.com" },
+  { id: "ins-icici-lombard", name: "ICICI Lombard General Insurance", shortName: "ICICI LOMBARD", aliases: ["icici lombard"], kind: "INSURER", country: "IN", colors: ["#F58220", "#9E1B32"], domain: "icicilombard.com" },
+  { id: "ins-digit", name: "Go Digit General Insurance", shortName: "DIGIT", aliases: ["go digit", "godigit"], kind: "INSURER", country: "IN", colors: ["#FFC200", "#1A1A1A"], domain: "godigit.com" },
+  { id: "ins-bajaj-general", name: "Bajaj General Insurance", shortName: "BAJAJ GENERAL", aliases: ["bajaj allianz general", "bajaj general"], kind: "INSURER", country: "IN", colors: ["#0067B1", "#00467A"], domain: "bajajgeneralinsurance.com" },
+  { id: "ins-acko", name: "Acko General Insurance", shortName: "ACKO", aliases: ["acko"], kind: "INSURER", country: "IN", colors: ["#5C2D91", "#2E1650"], domain: "acko.com" },
+  { id: "ins-sbi-general", name: "SBI General Insurance", shortName: "SBI GENERAL", aliases: ["sbi general"], kind: "INSURER", country: "IN", colors: ["#00A6E2", "#0867A9"], domain: "sbigeneral.in" },
+  { id: "ins-reliance-general", name: "Reliance General Insurance", shortName: "RELIANCE GENERAL", aliases: ["reliance general"], kind: "INSURER", country: "IN", colors: ["#0057A8", "#E31E24"], domain: "reliancegeneral.co.in" },
+  { id: "ins-new-india", name: "The New India Assurance", shortName: "NEW INDIA", aliases: ["new india assurance"], kind: "INSURER", country: "IN", colors: ["#0D3B85", "#F7941D"], domain: "newindia.co.in" },
+  { id: "ins-united-india", name: "United India Insurance", shortName: "UNITED INDIA", aliases: ["united india insurance"], kind: "INSURER", country: "IN", colors: ["#1C4E9D", "#0F2E5E"], domain: "uiic.co.in" },
+  { id: "ins-national", name: "National Insurance Company", shortName: "NATIONAL INS", aliases: ["national insurance"], kind: "INSURER", country: "IN", colors: ["#E2231A", "#1B3F8B"], domain: "nationalinsurance.nic.co.in" },
+  { id: "ins-oriental", name: "The Oriental Insurance Company", shortName: "ORIENTAL", aliases: ["oriental insurance"], kind: "INSURER", country: "IN", colors: ["#0F5132", "#C8102E"], domain: "orientalinsurance.org.in" },
+  { id: "ins-iffco-tokio", name: "IFFCO Tokio General Insurance", shortName: "IFFCO TOKIO", aliases: ["iffco tokio"], kind: "INSURER", country: "IN", colors: ["#00843D", "#004F24"], domain: "iffcotokio.co.in" },
+  { id: "ins-chola-ms", name: "Cholamandalam MS General Insurance", shortName: "CHOLA MS", aliases: ["chola ms", "cholamandalam ms"], kind: "INSURER", country: "IN", colors: ["#E4002B", "#7A0017"], domain: "cholainsurance.com" },
+  { id: "ins-royal-sundaram", name: "Royal Sundaram General Insurance", shortName: "ROYAL SUNDARAM", aliases: ["royal sundaram"], kind: "INSURER", country: "IN", colors: ["#E31837", "#1B365D"], domain: "royalsundaram.in" },
+  { id: "ins-zurich-kotak", name: "Zurich Kotak General Insurance", shortName: "ZURICH KOTAK", aliases: ["zurich kotak", "kotak general"], kind: "INSURER", country: "IN", colors: ["#2167AE", "#ED1C24"], domain: "zurichkotak.com" },
+  { id: "ins-zuno", name: "Zuno General Insurance", shortName: "ZUNO", aliases: ["zuno", "edelweiss general"], kind: "INSURER", country: "IN", colors: ["#6C2BD9", "#3B1680"], domain: "hizuno.com" },
+  { id: "ins-liberty", name: "Liberty General Insurance", shortName: "LIBERTY", aliases: ["liberty general"], kind: "INSURER", country: "IN", colors: ["#FFD000", "#1A1446"], domain: "libertyinsurance.in" },
+  { id: "ins-shriram-general", name: "Shriram General Insurance", shortName: "SHRIRAM GENERAL", aliases: ["shriram general"], kind: "INSURER", country: "IN", colors: ["#E31E24", "#0C4DA2"], domain: "shriramgi.com" },
+  { id: "ins-generali-central", name: "Generali Central Insurance", shortName: "GENERALI CENTRAL", aliases: ["future generali", "generali central"], kind: "INSURER", country: "IN", colors: ["#C21B17", "#7A0F0D"], domain: "generalicentral.com" },
+  { id: "ins-star-health", name: "Star Health and Allied Insurance", shortName: "STAR HEALTH", aliases: ["star health"], kind: "INSURER", country: "IN", colors: ["#003F87", "#E31E24"], domain: "starhealth.in" },
+  { id: "ins-niva-bupa", name: "Niva Bupa Health Insurance", shortName: "NIVA BUPA", aliases: ["niva bupa", "max bupa"], kind: "INSURER", country: "IN", colors: ["#0063AF", "#00A6E0"], domain: "nivabupa.com" },
+  { id: "ins-care-health", name: "Care Health Insurance", shortName: "CARE HEALTH", aliases: ["care health", "religare health"], kind: "INSURER", country: "IN", colors: ["#00A651", "#00602F"], domain: "careinsurance.com" },
+  { id: "ins-aditya-birla-health", name: "Aditya Birla Health Insurance", shortName: "ABHI", aliases: ["aditya birla health", "activ health"], kind: "INSURER", country: "IN", colors: ["#C8102E", "#7A0A1C"], domain: "adityabirlacapital.com" },
+  { id: "ins-manipalcigna", name: "ManipalCigna Health Insurance", shortName: "MANIPALCIGNA", aliases: ["manipalcigna", "manipal cigna"], kind: "INSURER", country: "IN", colors: ["#0D6EB2", "#F37021"], domain: "manipalcigna.com" },
+  { id: "ins-lic", name: "Life Insurance Corporation of India", shortName: "LIC", aliases: ["life insurance corporation"], kind: "INSURER", country: "IN", colors: ["#004B93", "#F7C600"], domain: "licindia.in" },
+  { id: "ins-hdfc-life", name: "HDFC Life Insurance", shortName: "HDFC LIFE", aliases: ["hdfc life"], kind: "INSURER", country: "IN", colors: ["#004C8F", "#E31E24"], domain: "hdfclife.com" },
+  { id: "ins-icici-pru", name: "ICICI Prudential Life Insurance", shortName: "ICICI PRU", aliases: ["icici prudential", "icici pru"], kind: "INSURER", country: "IN", colors: ["#9E1B32", "#F58220"], domain: "iciciprulife.com" },
+  { id: "ins-sbi-life", name: "SBI Life Insurance", shortName: "SBI LIFE", aliases: ["sbi life"], kind: "INSURER", country: "IN", colors: ["#00A6E2", "#0867A9"], domain: "sbilife.co.in" },
+  { id: "ins-axis-max-life", name: "Axis Max Life Insurance", shortName: "AXIS MAX LIFE", aliases: ["max life", "axis max"], kind: "INSURER", country: "IN", colors: ["#97144D", "#5E1236"], domain: "axismaxlife.com" },
+  { id: "ins-tata-aia", name: "Tata AIA Life Insurance", shortName: "TATA AIA", aliases: ["tata aia"], kind: "INSURER", country: "IN", colors: ["#0B4EA2", "#E4002B"], domain: "tataaia.com" },
+  { id: "ins-bajaj-life", name: "Bajaj Life Insurance", shortName: "BAJAJ LIFE", aliases: ["bajaj allianz life", "bajaj life"], kind: "INSURER", country: "IN", colors: ["#0067B1", "#00467A"], domain: "bajajallianzlife.com" },
+  { id: "ins-kotak-life", name: "Kotak Mahindra Life Insurance", shortName: "KOTAK LIFE", aliases: ["kotak life"], kind: "INSURER", country: "IN", colors: ["#ED1C24", "#123B72"], domain: "kotaklife.com" },
+  { id: "ins-pnb-metlife", name: "PNB MetLife India Insurance", shortName: "PNB METLIFE", aliases: ["pnb metlife", "metlife"], kind: "INSURER", country: "IN", colors: ["#A20B35", "#0090DA"], domain: "pnbmetlife.com" },
+  { id: "ins-absli", name: "Aditya Birla Sun Life Insurance", shortName: "ABSLI", aliases: ["aditya birla sun life"], kind: "INSURER", country: "IN", colors: ["#C8102E", "#F7A600"], domain: "lifeinsurance.adityabirlacapital.com" },
+  { id: "ins-canara-hsbc", name: "Canara HSBC Life Insurance", shortName: "CANARA HSBC", aliases: ["canara hsbc"], kind: "INSURER", country: "IN", colors: ["#00AEEF", "#DB0011"], domain: "canarahsbclife.com" },
 ];
 
 export function findFinancialProvider(value?: string | null) {
@@ -111,5 +150,5 @@ export function findFinancialProvider(value?: string | null) {
   return FINANCIAL_PROVIDERS.find((provider) =>
     provider.id === needle || provider.name.toLowerCase() === needle ||
     provider.shortName.toLowerCase() === needle || provider.aliases.some((alias) => needle.includes(alias)),
-  ) ?? FINANCIAL_PROVIDERS.find((provider) => needle.includes(provider.shortName.toLowerCase()));
+  ) ?? FINANCIAL_PROVIDERS.find((provider) => provider.kind !== "INSURER" && needle.includes(provider.shortName.toLowerCase()));
 }

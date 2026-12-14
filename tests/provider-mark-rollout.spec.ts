@@ -13,8 +13,12 @@
  *      platform name, never beside an instrument (§9 rule 5) and never inside an
  *      `<option>`. These are server pages that read the database, so they are checked
  *      by source.
- *   3. Insurance is deliberately unmarked. The registry has no insurers, and the
+ *   3. Insurance was unmarked while the registry had no insurers, because the
  *      resolver's loose match would draw a bank's mark for its insurance affiliate.
+ *      Amended 2026-12-14 (insurance-catalog.md, owner asked for insurer logos): the
+ *      registry now carries `INSURER` entries with `ins-` ids, resolved by exact id
+ *      only; the loose short-name fallback skips them, and a typed-in insurer shows
+ *      initials, never a resolved mark.
  *   4. No new logo mechanism exists in the touched folders.
  *
  * Fixture names are made up.
@@ -120,17 +124,18 @@ section("rule 5: a mark is resolved only from a stored institution or platform n
   check("an instrument containing a bank's short name resolves to that bank", findFinancialProvider("HDFC Kestrel Bond Fund")?.kind, "BANK");
 }
 
-section("insurance stays unmarked until the registry knows insurers");
+section("insurance marks come from the insurer's own id, never from a name (amended 2026-12-14)");
 
 {
-  // An insurer's name contains its group bank's short name, and the resolver's fallback
-  // matches on that, so a mark here would be the bank's: a near-miss identity claim.
-  check("an HDFC-group insurer resolves to the bank", findFinancialProvider("HDFC Kestrel General Insurance")?.kind, "BANK");
-  check("an ICICI-group insurer resolves to the bank", findFinancialProvider("ICICI Kestrel Life")?.kind, "BANK");
-  check("an SBI-group insurer resolves to the bank", findFinancialProvider("SBI Kestrel Insurance")?.kind, "BANK");
-  checkTrue("the registry carries no insurer kind", !/"INSURER"|"INSURANCE"/.test(read("src/ui/providers.ts")));
+  // A group bank still wins a loose name match — which is why the screen never resolves by name.
+  check("an HDFC-group insurer name still resolves to the bank", findFinancialProvider("HDFC Kestrel General Insurance")?.kind, "BANK");
+  check("an ICICI-group insurer name still resolves to the bank", findFinancialProvider("ICICI Kestrel Life")?.kind, "BANK");
+  check("an SBI-group insurer name still resolves to the bank", findFinancialProvider("SBI Kestrel Insurance")?.kind, "BANK");
+  check("an insurer id resolves to the insurer", findFinancialProvider("ins-hdfc-ergo")?.name, "HDFC ERGO General Insurance");
+  check("an insurer short name is never a loose fallback", findFinancialProvider("public kestrel trust"), undefined);
   const screen = read("app/(root)/insurance/insurance-screen.tsx");
-  checkTrue("so the insurance screen draws no institution mark", !/InstitutionMark|ProviderMark/.test(screen));
+  checkTrue("the screen resolves a mark only from the stored insurer id", /findFinancialProvider\(row\.insurerId\)/.test(screen) && !/InstitutionMark/.test(screen));
+  checkTrue("a typed-in insurer gets initials, not a resolved mark", screen.includes("styles.initials"));
 }
 
 {
@@ -173,7 +178,7 @@ const offenders = touched.filter((path) => {
 });
 check("no surface builds its own logo URL or <img>", offenders.join(", "), "");
 const markUsers = touched.filter((path) => /\bInstitutionMark\b|\bProviderMark\b/.test(read(path)));
-check("the marked files are the expected ones", markUsers.length, 10);
+check("the marked files are the expected ones (+2 insurance, 2026-12-14)", markUsers.length, 12);
 checkTrue("every mark comes from src/ui/provider-picker", markUsers.every((path) => read(path).includes('from "@/ui/provider-picker"')));
 
 done();

@@ -57,3 +57,10 @@
   .dialogActions { padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
 .accountLink { text-decoration: underline; color: var(--pop-t9); }
+
+/* Insurance premiums inside Manage connections: flat hairline rows, one picker each (CRED list rule). */
+.insuranceTracking { display: grid; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--pop-hairline); }
+.insuranceTracking .accountChoice label { display: grid; gap: 2px; }
+.insuranceTracking .accountChoice > :last-child { width: 240px; flex: none; }
+.insurancePick { width: 240px; flex: none; }
+@media (max-width: 640px) { .accountChoice:has(.insurancePick) { flex-wrap: wrap; } .insurancePick { width: 100%; order: 3; } }

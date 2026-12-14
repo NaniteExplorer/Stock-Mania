@@ -6,6 +6,11 @@ import * as schema from "@/infra/db/schema";
 import { check, checkDeep, checkTrue, done, section, throwsAsync } from "./harness";
 
 const client = createClient({ url: "file::memory:", intMode: "bigint" });
+/** Columns added after 0017, by the migration that adds them. */
+const LATER_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  // 0036_insurance_catalog (insurance-catalog.md, 2026-12-14)
+  insurance_policies: ["insurer_id", "category", "details_json", "payment_account_id", "payment_keyword", "wallet_account_id"], // + 0037
+};
 const dir = "src/infra/db/migrations";
 const migration = "0017_p1_recurring.sql";
 const tables = [schema.insurancePolicies, schema.insurancePriceSteps, schema.coverAbsenceDeclarations,
@@ -45,7 +50,9 @@ async function main() {
   for (const table of tables) {
     const config = getTableConfig(table);
     const actual = (await client.execute(`PRAGMA table_info(${config.name})`)).rows;
-    checkDeep(`${config.name} columns`, actual.map((row) => [row.name, String(row.type).toLowerCase()]), config.columns.map((column) => [column.name, column.getSQLType()]));
+    // This pins what 0017 creates; columns a later migration adds are listed and left out.
+    const later = LATER_COLUMNS[config.name] ?? [];
+    checkDeep(`${config.name} columns`, actual.map((row) => [row.name, String(row.type).toLowerCase()]), config.columns.filter((column) => !later.includes(column.name)).map((column) => [column.name, column.getSQLType()]));
     check(`${config.name} live view exists`, (await client.execute({ sql: "SELECT count(*) n FROM sqlite_master WHERE type='view' AND name=?", args: [`v_${config.name}`] })).rows[0].n, 1);
     if (config.columns.some((column) => column.name === "currency")) check(`${config.name} currency has no guessed default`, actual.find((row) => row.name === "currency")?.dflt_value, null);
   }

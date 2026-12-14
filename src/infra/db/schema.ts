@@ -20,6 +20,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   type AnySQLiteColumn,
@@ -2479,6 +2480,12 @@ export const insurancePolicies = sqliteTable("insurance_policies", {
     insurer: text("insurer").notNull(), insured: text("insured").notNull(),
     currency: text("currency").notNull(), sumInsuredMinor: moneyMinor("sum_insured_minor"),
     ...p1ScheduleFields(), endsOn: calendarDate("ends_on"),
+    /* insurance-catalog.md (2026-12-14): catalogue insurer, category, owner-typed plan details and the Wallet premium link. All nullable; older rows read as before. */
+    insurerId: text("insurer_id"), category: text("category"), detailsJson: text("details_json"),
+    paymentAccountId: text("payment_account_id").references(() => ledgerAccounts.id, { onDelete: "set null" }),
+    paymentKeyword: text("payment_keyword"),
+    /** 0037: a Wallet account (by Wallet id) whose records are this policy's premiums. Read from `insurance_wallet_records`, never the ledger. */
+    walletAccountId: text("wallet_account_id"),
   }, (t) => [
     index("insurance_policies_user_live_idx").on(t.userId, t.deletedAt),
     check("insurance_policies_fields_check", sql.raw("kind IN ('HEALTH','TERM_LIFE','PERSONAL_ACCIDENT','MOTOR','HOME','OTHER') AND length(trim(insurer,char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) > 0 AND length(trim(insured,char(9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279))) > 0 AND (sum_insured_minor IS NULL OR (typeof(sum_insured_minor) = 'integer' AND sum_insured_minor > 0)) AND (ends_on IS NULL OR ends_on >= anchor_on)")),
@@ -3129,3 +3136,26 @@ export const contributionScheduleActions = sqliteTable(
     check("contribution_schedule_actions_paid_on", sql`${table.type} <> 'PAID' OR ${table.paidOn} IS NOT NULL`),
   ],
 );
+
+/**
+ * 0037 (insurance-catalog.md): records of Wallet accounts of type Insurance, kept
+ * **outside the ledger** so a policy can count its premiums from them. They post
+ * nothing and never reach net worth. Replaced per account on each sync.
+ * Rollback: rollback/0037_insurance_wallet_account.down.sql.
+ */
+export const walletTrackedRecords = sqliteTable("insurance_wallet_records", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  recordId: text("record_id").notNull(),
+  walletAccountId: text("wallet_account_id").notNull(),
+  recordOn: text("record_on").notNull(),
+  /** Signed, as Wallet has it: negative = money out of the Wallet account. */
+  amountMinor: integer("amount_minor").notNull(),
+  currency: text("currency").notNull(),
+  note: text("note").notNull(),
+  syncedAt: integer("synced_at", { mode: "timestamp_ms" }).notNull(),
+  /** Unused: the set is replaced whole each sync (rows are a cache of Wallet, not owner data). */
+  deletedAt: deletedAt(),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.recordId] }),
+  index("insurance_wallet_records_account_idx").on(table.userId, table.walletAccountId),
+]);

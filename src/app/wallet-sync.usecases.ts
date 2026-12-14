@@ -130,12 +130,30 @@ export interface WalletLedgerPort {
   balanceMinor(userId: UserId, accountId: string): Promise<bigint>;
 }
 
+/**
+ * Records of Wallet accounts of type Insurance, kept outside the ledger so a policy
+ * can count its premiums (insurance-catalog.md, 2026-12-14). Never posts; never net worth.
+ */
+export interface WalletTrackedRecordsPort {
+  /** Replaces everything stored for exactly these Wallet accounts with `records`. */
+  replace(userId: UserId, walletAccountIds: readonly string[], records: readonly WalletRecord[], at: Date): Promise<void>;
+  /** True when nothing is stored yet for the user, so a "no change" sync must still fill the store once. */
+  isEmpty(userId: UserId): Promise<boolean>;
+}
+
+/** Wallet accounts whose records are tracked for insurance: type Insurance and not connected to a Kosh account. */
+export function trackedInsuranceAccounts(accounts: readonly WalletAccount[], mapped: ReadonlySet<string>): string[] {
+  return accounts.filter((a) => /insur/i.test(a.accountType) && !mapped.has(a.id)).map((a) => a.id);
+}
+
 export interface WalletSyncDeps {
   store: WalletLinkStore;
   credentials: (kind: WalletAuthKind) => WalletCredentialProvider;
   personalToken: PersonalTokenConnector;
   api: (tokens: WalletTokenSource) => WalletApiPort;
   source: WalletSourcePort;
+  /** Optional: insurance-account records outside the ledger. */
+  tracked?: WalletTrackedRecordsPort;
   /** `hasLiveImportsOn` scopes the history guard to the account a source leaves; without it every Wallet import blocks a move. */
   entries: SourceEntryQuery & { hasLiveImportsOn?(userId: UserId, prefix: string, accountId: string): Promise<boolean> };
   pipeline: PullPipelinePort;
@@ -373,6 +391,16 @@ export type SyncWalletOutcome =
 export class SyncWallet {
   constructor(private readonly deps: WalletSyncDeps) {}
 
+  /** First sync after insurance tracking arrives: fill the store even if Wallet reports no change. */
+  private async trackedNeedsFill(userId: UserId, accounts: readonly WalletAccount[]): Promise<boolean> {
+    const tracked = this.deps.tracked;
+    if (!tracked) return false;
+    try {
+      const mapped = new Set((await this.deps.store.mappings(userId)).map((m) => m.walletAccountId));
+      return trackedInsuranceAccounts(accounts, mapped).length > 0 && await tracked.isEmpty(userId);
+    } catch { return false; }
+  }
+
   async execute(input: { userId: UserId; force: boolean; applyHeldRemovals?: boolean }): Promise<SyncWalletOutcome> {
     const { store, clock } = this.deps;
     let link = await store.get(input.userId);
@@ -391,7 +419,7 @@ export class SyncWallet {
       const api = this.deps.api(async () => (token = await provider.getAccessToken(input.userId)));
       const listed = await api.listAccounts();
       const accounts = listed.accounts.map(snapshotOf);
-      if (!input.force && !input.applyHeldRemovals && listed.rev && listed.rev === link.lastRev) {
+      if (!input.force && !input.applyHeldRemovals && listed.rev && listed.rev === link.lastRev && !(await this.trackedNeedsFill(input.userId, listed.accounts))) {
         const result = { ...emptyResult(now, accounts), skippedNoChange: true, message: "Nothing changed in Wallet since the last sync." };
         await store.finish(input.userId, { lastResult: result, lastSyncAt: now, retryAfter: null });
         return { status: "done", result };
@@ -405,6 +433,12 @@ export class SyncWallet {
       // Explicit range always: the API's default window is only the last 3 months.
       const to = new Date(now.getTime() + 366 * 86_400_000);
       const { records } = await api.listRecords({ from: SYNC_FROM, to });
+      let trackedProblem: string | null = null;
+      if (this.deps.tracked) {
+        const ids = trackedInsuranceAccounts(listed.accounts, new Set(mappings.map((m) => m.walletAccountId)));
+        try { await this.deps.tracked.replace(input.userId, ids, records.filter((r) => ids.includes(r.accountId)), now); }
+        catch { trackedProblem = "Insurance account payments could not be saved; policies keep their last figures."; }
+      }
       const local = await this.deps.entries.findLiveByExternalIdPrefix(input.userId, "wallet");
       const read = this.deps.source.read({
         accounts: listed.accounts,
@@ -417,6 +451,7 @@ export class SyncWallet {
       const posted = await this.deps.pipeline.execute(input.userId, read.run);
       const problems = [
         ...(read.removalsHeld ? [read.removalsHeld] : []),
+        ...(trackedProblem ? [trackedProblem] : []),
         ...(posted.ok ? posted.value.problems : [posted.error.message]),
       ];
       const result: WalletSyncResult = {

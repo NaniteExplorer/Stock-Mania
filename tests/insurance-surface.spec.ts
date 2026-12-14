@@ -9,7 +9,7 @@ import { InsurancePolicy, type CoverKind } from "@/domain/insurance";
 import { buildInsuranceView } from "../app/(root)/insurance/insurance-view";
 import { InsuranceLoading, InsuranceReadError, InsuranceScreen } from "../app/(root)/insurance/insurance-screen";
 import { parsePolicyForm } from "../app/(root)/insurance/policy-form";
-import { check, checkTrue, done, section } from "./harness";
+import { check, checkDeep, checkTrue, done, section } from "./harness";
 
 const d = CalendarDate.parse;
 const today = d("2026-10-30");
@@ -106,5 +106,52 @@ checkTrue("action is server-only and session-scoped", actions.startsWith('"use s
 checkTrue("action never reads an owner from the form", !/form\.get\(["'](userId|ownerId|id)["']\)/.test(actions));
 checkTrue("no float parsing anywhere", ![page, actions, readFileSync("app/(root)/insurance/policy-form.ts", "utf8")].some((s) => /parseFloat|Number\(amount|z\.coerce\.number/.test(s)));
 checkTrue("revalidates after success", actions.lastIndexOf("revalidatePath(") > actions.indexOf("if (!result.ok)"));
+
+
+section("catalogue form: category, insurer, details, Wallet link (insurance-catalog.md)");
+const multi = (entries: [string, string][]) => { const f = new FormData(); for (const [k, v] of entries) f.append(k, v); return f; };
+const scooter: [string, string][] = [["category", "MOTOR_SCOOTER"], ["insurerId", "ins-digit"], ["insured", "Self"], ["currency", "INR"], ["cadence", "ANNUAL"], ["startsOn", "2026-04-01"],
+  ["d.registration", "ka 05 mn 77"], ["d.addOns", "RSA"], ["d.addOns", "ZERO_DEP"], ["d.ncb", ""], ["premiumAccountId", "exp-1"], ["premiumKeyword", " digit "]];
+const sc = parsePolicyForm(multi(scooter));
+checkTrue("scooter parses", sc.ok);
+if (sc.ok) {
+  check("kind from category", sc.fields.kind, "MOTOR");
+  check("insurer name from catalogue", sc.fields.insurer, "Go Digit");
+  check("insurer id kept", sc.fields.insurerId, "ins-digit");
+  checkDeep("details parsed, blank choice absent", sc.fields.details, { registration: "KA05MN77", addOns: ["ZERO_DEP", "RSA"] });
+  checkDeep("wallet link trimmed", sc.fields.premiumLink, { accountId: "exp-1", keyword: "digit" });
+}
+const lifeOnScooter = parsePolicyForm(multi(scooter.map(([k, v]) => [k, k === "insurerId" ? "ins-lic" : v] as [string, string])));
+checkTrue("life insurer refused for a scooter", !lifeOnScooter.ok && Boolean(lifeOnScooter.fieldErrors["insurerId"]));
+const noInsurer = parsePolicyForm(multi(scooter.filter(([k]) => k !== "insurerId")));
+checkTrue("no insurer picked is refused on insurerId", !noInsurer.ok && Boolean(noInsurer.fieldErrors["insurerId"]));
+const typed = parsePolicyForm(multi([...scooter.filter(([k]) => k !== "insurerId"), ["insurerId", "other"], ["insurer", "Local Mutual"]]));
+checkTrue("someone else uses the typed name", typed.ok && typed.fields.insurer === "Local Mutual" && typed.fields.insurerId === null);
+const badDetail = parsePolicyForm(multi([...scooter, ["d.year", "19"]]));
+checkTrue("bad detail reported on its own field", !badDetail.ok && Boolean(badDetail.fieldErrors["d.year"]));
+const strayDetail = parsePolicyForm(multi([...scooter, ["d.coPay", "10"]]));
+checkTrue("another category's field refused", !strayDetail.ok && Boolean(strayDetail.fieldErrors["d.coPay"]));
+const keywordOnly = parsePolicyForm(multi([...scooter.filter(([k]) => k !== "premiumAccountId")]));
+checkTrue("keyword without category refused", !keywordOnly.ok && Boolean(keywordOnly.fieldErrors["premiumAccountId"]));
+
+section("paid so far: from Wallet expenses, never zero when unknown");
+const linked = new InsurancePolicy({ ...policy({}), id: "linked", category: "HEALTH", insurerId: "ins-star-health", details: { planName: "Assure", coPay: 10 }, premiumLink: { accountId: "exp-1", keyword: "star" } });
+const unlinked = policy({});
+const names = new Map([["exp-1", "Insurance"]]);
+const paidView = buildInsuranceView([linked, unlinked], [], today, {
+  paid: new Map([["linked", { policyId: "linked", total: Money.fromRupees("18500"), count: 1, lastPaidOn: d("2026-01-10"), skippedOtherCurrency: 0, payments: [] }]]),
+  accountNames: names,
+});
+const lrow = paidView.policies.find((p) => p.id === "linked")!;
+check("paid total shown", lrow.paid?.total, "₹18,500.00");
+checkTrue("paid detail names count, date and category", lrow.paid?.detail === "1 payment · last 10 Jan 2026 · Insurance · “star”");
+check("headline is the plan name", lrow.headline, "Assure");
+check("category label", lrow.category, "Health");
+checkTrue("unlinked policy says so", paidView.policies.find((p) => p.id !== "linked")!.paid === null);
+const unread = buildInsuranceView([linked], [], today, { accountNames: names }).policies[0]!.paid;
+checkTrue("unread ledger is unknown, not zero", typeof unread?.total === "object" && (unread.total as { reason: string }).reason === "Wallet payments could not be read");
+const paidHtml = render(h(InsuranceScreen, { view: paidView, addForm: h("div") }));
+checkTrue("screen states premiums are not net worth", paidHtml.includes("never counted in your net worth"));
+checkTrue("screen shows the catalogue mark", paidHtml.includes("/api/logo/ins-star-health"));
 
 done();

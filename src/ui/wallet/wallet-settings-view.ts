@@ -43,4 +43,10 @@ export type WalletSettingsView =
       accounts: WalletAccountView[];
       groups: import("@/app/wallet-sync.usecases").WalletGroupData[];
       koshAccounts: { id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms: boolean }[];
+      /**
+       * Insurance tracking: a Wallet account of type Insurance can count as one policy's premiums
+       * instead of being connected. Spending only; never a Kosh account, never net worth.
+       * Absent when policies could not be read.
+       */
+      insurance?: { policies: { id: string; name: string }[]; links: Record<string, string> };
     };

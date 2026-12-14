@@ -63,7 +63,54 @@ export async function getWalletSettings(): Promise<WalletSettingsView> {
     })),
     koshAccounts: data.koshAccounts,
     groups: data.groups,
+    insurance: await insuranceTracking(userId),
   };
+}
+
+const WALLET_PREFIX = "wallet:";
+
+/** Policies and their Wallet-account links, for the Insurance premiums part of Manage connections. */
+async function insuranceTracking(userId: Awaited<ReturnType<typeof currentUserId>>): Promise<{ policies: { id: string; name: string }[]; links: Record<string, string> } | undefined> {
+  try {
+    const policies = await services().repositories.insurance.list(userId);
+    const links: Record<string, string> = {};
+    for (const p of policies) {
+      const id = p.premiumLink?.accountId;
+      if (id?.startsWith(WALLET_PREFIX)) links[id.slice(WALLET_PREFIX.length)] = p.id;
+    }
+    return { policies: policies.map((p) => ({ id: p.id, name: p.insurer })), links };
+  } catch { return undefined; }
+}
+
+/** Applies `insurance` = { walletAccountId: policyId | null } from Manage connections. Returns an error message or null. */
+async function saveInsuranceTracking(form: FormData): Promise<string | null> {
+  const text = field(form, "insurance");
+  if (!text) return null;
+  let draft: Record<string, string | null>;
+  try {
+    const raw: unknown = JSON.parse(text);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "The insurance draft is invalid. Reopen Manage connections and try again.";
+    const entries = Object.entries(raw as Record<string, unknown>);
+    if (entries.length > 200 || entries.some(([, v]) => v !== null && typeof v !== "string")) return "The insurance draft is invalid. Reopen Manage connections and try again.";
+    draft = raw as Record<string, string | null>;
+  } catch { return "The insurance draft is invalid. Reopen Manage connections and try again."; }
+  const finance = await services().manualFinance();
+  const policies = await services().repositories.insurance.list(finance.userId);
+  for (const [walletAccountId, policyId] of Object.entries(draft)) {
+    const target = WALLET_PREFIX + walletAccountId;
+    // Clear every policy now tracking this account, unless it is the chosen one.
+    for (const p of policies) {
+      if (p.premiumLink?.accountId === target && p.id !== policyId) {
+        const r = await finance.linkInsurancePremiums.execute({ userId: finance.userId, policyId: p.id, link: null });
+        if (!r.ok) return r.error.message;
+      }
+    }
+    if (policyId && policies.find((p) => p.id === policyId)?.premiumLink?.accountId !== target) {
+      const r = await finance.linkInsurancePremiums.execute({ userId: finance.userId, policyId, link: { accountId: target, keyword: null } });
+      if (!r.ok) return r.error.message;
+    }
+  }
+  return null;
 }
 
 export async function connectWalletAction(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -156,6 +203,9 @@ export async function setWalletMappingsAction(_prev: ActionState, form: FormData
   }
   const result = await services().wallet.setMappings.execute({ userId, mappings });
   if (!result.ok) return fail(result.error.message);
+  const insuranceError = await saveInsuranceTracking(form);
   revalidatePath(PATH);
+  revalidatePath("/insurance");
+  if (insuranceError) return fail(`Connections saved, but insurance tracking was not: ${insuranceError}`);
   return ok("Connections saved. Sync now to bring them up to date.");
 }

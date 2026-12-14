@@ -17,6 +17,7 @@ import type { UserId } from "@/core/kernel";
 import type { PriceSteps, Recurrence } from "@/core/recurrence";
 import type { CalendarDate } from "@/core/time";
 import type { Ratio, Years } from "@/core/units";
+import { categorySpec, findInsurer, parseDetails, type PolicyCategory, type PolicyDetails } from "./insurance-catalog";
 
 export type CoverKind = "HEALTH" | "TERM_LIFE" | "PERSONAL_ACCIDENT" | "MOTOR" | "HOME" | "OTHER";
 
@@ -30,6 +31,14 @@ export interface InsuranceRepository {
 /** Creates the policy and its complete premium history in one audited atomic operation. */
 export interface InsuranceWriter {
   create(userId: UserId, policy: InsurancePolicy): Promise<void>;
+}
+
+/**
+ * Sets or clears which Wallet-synced expenses count as a policy's premiums.
+ * Read-only attribution: changing the link posts nothing and never reaches net worth.
+ */
+export interface InsurancePremiumLinkWriter {
+  linkPremiums(userId: UserId, policyId: string, link: { readonly accountId: string; readonly keyword: string | null } | null): Promise<void>;
 }
 
 export interface InsurancePolicyFields {
@@ -46,6 +55,22 @@ export interface InsurancePolicyFields {
   readonly premium: PriceSteps;
   /** The day cover stops, or null while it renews. */
   readonly endsOn: CalendarDate | null;
+  /** Catalogue insurer (`insurance-catalog.ts`); null for a policy typed by name only. */
+  readonly insurerId?: string | null;
+  /** Finer than `kind` (Car / Bike / Scooter are all MOTOR). Null on older policies. */
+  readonly category?: PolicyCategory | null;
+  /** Owner-typed plan facts for the category. Never money; never scored. */
+  readonly details?: PolicyDetails;
+  /**
+   * Where the premiums already paid live in the ledger — the expense account Wallet
+   * sync posts them to, plus an optional keyword. Read-only: nothing is posted.
+   */
+  readonly premiumLink?: PremiumLinkFields | null;
+}
+
+export interface PremiumLinkFields {
+  readonly accountId: string;
+  readonly keyword: string | null;
 }
 
 export class InsurancePolicy implements InsurancePolicyFields {
@@ -58,6 +83,10 @@ export class InsurancePolicy implements InsurancePolicyFields {
   readonly premiumSchedule: Recurrence;
   readonly premium: PriceSteps;
   readonly endsOn: CalendarDate | null;
+  readonly insurerId: string | null;
+  readonly category: PolicyCategory | null;
+  readonly details: PolicyDetails;
+  readonly premiumLink: PremiumLinkFields | null;
 
   constructor(fields: InsurancePolicyFields) {
     if (!fields.insurer.trim()) throw new RangeError("A policy needs an insurer.");
@@ -73,6 +102,28 @@ export class InsurancePolicy implements InsurancePolicyFields {
     if (fields.sumInsured !== null && !fields.sumInsured.currency.equals(fields.currency)) {
       throw new RangeError(`The policy is in ${fields.currency.code}; its sum insured must be in that currency too.`);
     }
+    const category = fields.category ?? null;
+    if (category !== null && categorySpec(category).kind !== fields.kind) {
+      throw new RangeError(`A ${categorySpec(category).label} policy is ${categorySpec(category).kind} cover, not ${fields.kind}.`);
+    }
+    const insurerId = fields.insurerId ?? null;
+    if (insurerId !== null && !findInsurer(insurerId)) throw new RangeError("That insurer is not in the catalogue.");
+    const details = fields.details ?? {};
+    if (Object.keys(details).length > 0) {
+      if (category === null) throw new RangeError("Plan details need a category.");
+      const raw: Record<string, string | string[]> = {};
+      for (const [key, value] of Object.entries(details)) raw[key] = Array.isArray(value) ? [...value] : String(value);
+      const checked = parseDetails(category, raw);
+      if (!checked.ok) throw new RangeError(`Plan details are not valid: ${Object.keys(checked.errors).join(", ")}.`);
+    }
+    const link = fields.premiumLink ?? null;
+    if (link !== null && !link.accountId.trim()) throw new RangeError("A premium link needs an expense account.");
+    const keyword = link?.keyword?.trim() ? link.keyword.trim() : null;
+    if (keyword !== null && keyword.length > 60) throw new RangeError("Keep the payment keyword under 60 characters.");
+    this.insurerId = insurerId;
+    this.category = category;
+    this.details = details;
+    this.premiumLink = link === null ? null : { accountId: link.accountId, keyword };
     this.id = fields.id;
     this.kind = fields.kind;
     this.insurer = fields.insurer;

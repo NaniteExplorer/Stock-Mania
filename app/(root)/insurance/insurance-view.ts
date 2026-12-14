@@ -1,11 +1,13 @@
-import { Currency } from "@/core/money";
+import { Currency, Money } from "@/core/money";
 import { rupee, unknown, type FigureValue } from "@/core/format";
 import type { Cadence } from "@/core/recurrence";
-import type { CalendarDate } from "@/core/time";
+import { FinancialYear, type CalendarDate } from "@/core/time";
 import {
   annualPremiumOutgo, presenceOf, renewalsBetween,
   type AbsenceDeclaration, type CoverKind, type InsurancePolicy,
 } from "@/domain/insurance";
+import { categorySpec, describeDetail, findInsurer } from "@/domain/insurance-catalog";
+import type { PremiumsPaid } from "@/domain/insurance-premiums";
 
 /**
  * Everything `/insurance` shows, derived from the domain and nothing else.
@@ -50,6 +52,21 @@ export interface PolicyRow {
   readonly nextDue: string;
   readonly cancelBy: FigureValue | string;
   readonly ended: boolean;
+  /** Registry id for the insurer's mark; null for a typed-in insurer. */
+  readonly insurerId: string | null;
+  /** "Scooter", "Health"… — the category when known, else the kind. */
+  readonly category: string;
+  /** What the sum is called for this category: Sum insured, Sum assured, IDV. */
+  readonly sumLabel: string;
+  /** The one line that identifies the policy: registration, plan name or policy number. */
+  readonly headline: string | null;
+  readonly details: readonly { readonly label: string; readonly value: string }[];
+  /** Premiums already paid, from Wallet-synced expenses. Null when the policy is not linked. */
+  readonly paid: { readonly total: FigureValue; readonly detail: string } | null;
+  /** The Wallet payments counted in `paid`, newest first. Refunds carry `refund: true`. */
+  readonly payments: readonly { readonly id: string; readonly on: string; readonly note: string; readonly amount: FigureValue; readonly refund: boolean }[];
+  /** The current Wallet link, to prefill the edit form. */
+  readonly link: { readonly accountId: string; readonly keyword: string | null } | null;
 }
 
 export interface RenewalRow {
@@ -70,6 +87,22 @@ export interface InsuranceView {
   readonly presence: readonly PresenceCell[];
   readonly policies: readonly PolicyRow[];
   readonly renewals: readonly RenewalRow[];
+  /** Premiums spent, from linked Wallet expenses, by kind. Null when no policy is linked. */
+  readonly spend: SpendSummary | null;
+}
+
+/** One line of the spend table: a kind, or the total. Net of refunds. */
+export interface SpendRow {
+  readonly label: string;
+  readonly thisYear: FigureValue;
+  readonly financialYear: FigureValue;
+  readonly allTime: FigureValue;
+}
+export interface SpendSummary {
+  readonly yearLabel: string;
+  readonly fyLabel: string;
+  readonly rows: readonly SpendRow[];
+  readonly total: SpendRow;
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -85,6 +118,11 @@ export function buildInsuranceView(
   policies: readonly InsurancePolicy[],
   declarations: readonly AbsenceDeclaration[],
   today: CalendarDate,
+  premiums: {
+    /** From `premiumsPaid`; absent means the ledger was not read (shown as unknown, never zero). */
+    readonly paid?: ReadonlyMap<string, PremiumsPaid>;
+    readonly accountNames?: ReadonlyMap<string, string>;
+  } = {},
 ): InsuranceView {
   const inForce = policies.filter((policy) => policy.inForceOn(today));
   const reporting = Currency.reporting;
@@ -141,6 +179,7 @@ export function buildInsuranceView(
       nextDue,
       cancelBy: renewal === null ? unknown("No renewal to cancel") : cancelByCell(renewal.cancelBy),
       ended,
+      ...catalogueCells(policy, premiums),
     };
   });
 
@@ -159,5 +198,96 @@ export function buildInsuranceView(
     };
   });
 
-  return { isEmpty: policies.length === 0, outgo, nextRenewal, inForceCount: inForce.length, presence, policies: rows, renewals };
+  return { isEmpty: policies.length === 0, outgo, nextRenewal, inForceCount: inForce.length, presence, policies: rows, renewals,
+    spend: spendSummary(policies, premiums.paid, today) };
+}
+
+const HEADLINE_KEYS = ["registration", "planName", "policyNumber"] as const;
+
+function catalogueCells(
+  policy: InsurancePolicy,
+  premiums: { readonly paid?: ReadonlyMap<string, PremiumsPaid>; readonly accountNames?: ReadonlyMap<string, string> },
+): Pick<PolicyRow, "insurerId" | "category" | "sumLabel" | "headline" | "details" | "paid" | "payments" | "link"> {
+  const spec = policy.category === null ? null : categorySpec(policy.category);
+  const details = spec === null ? [] : spec.fields
+    .filter((field) => policy.details[field.key] !== undefined)
+    .map((field) => ({ key: field.key, label: field.label, value: describeDetail(field, policy.details[field.key]) }));
+  const headlineKey = HEADLINE_KEYS.find((key) => details.some((d) => d.key === key));
+  const headline = headlineKey === undefined ? null : details.find((d) => d.key === headlineKey)!.value;
+
+  let paid: PolicyRow["paid"] = null;
+  if (policy.premiumLink !== null) {
+    const account = premiums.accountNames?.get(policy.premiumLink.accountId) ?? "a removed category";
+    const where = policy.premiumLink.keyword ? `${account} · “${policy.premiumLink.keyword}”` : account;
+    const found = premiums.paid?.get(policy.id);
+    if (found === undefined) paid = { total: unknown("Wallet payments could not be read"), detail: where };
+    else if (found.count === 0) paid = { total: unknown("No matching payment yet"), detail: `Nothing yet in ${where}` };
+    else {
+      const parts = [plural(found.count, "payment", "payments")];
+      if (found.lastPaidOn !== null) parts.push(`last ${displayDate(found.lastPaidOn)}`);
+      if (found.skippedOtherCurrency > 0) parts.push(`${found.skippedOtherCurrency} in another currency not counted`);
+      parts.push(where);
+      paid = { total: rupee(found.total), detail: parts.join(" · ") };
+    }
+  }
+
+  return {
+    insurerId: findInsurer(policy.insurerId)?.id ?? null,
+    category: spec?.label ?? KIND_LABELS[policy.kind],
+    sumLabel: spec?.sumLabel ?? "Sum insured",
+    headline,
+    details: details.filter((d) => d.key !== headlineKey).map(({ label, value }) => ({ label, value })),
+    paid,
+    payments: [...(premiums.paid?.get(policy.id)?.payments ?? [])].reverse().map((leg) => ({
+      id: leg.postingId, on: displayDate(leg.on), note: leg.description,
+      amount: rupee(leg.amount.abs()), refund: leg.amount.isNegative,
+    })),
+    link: policy.premiumLink === null ? null : { accountId: policy.premiumLink.accountId, keyword: policy.premiumLink.keyword },
+  };
+}
+
+const SPEND_ORDER: readonly CoverKind[] = ["HEALTH", "TERM_LIFE", "PERSONAL_ACCIDENT", "MOTOR", "HOME", "OTHER"];
+
+/**
+ * Money spent on premiums — read from Wallet expenses the owner linked, by kind.
+ * A view of spending only: nothing here is an asset or reaches net worth.
+ * Only reporting-currency payments are summed; others are never converted.
+ */
+export function spendSummary(
+  policies: readonly InsurancePolicy[],
+  paid: ReadonlyMap<string, PremiumsPaid> | undefined,
+  today: CalendarDate,
+): SpendSummary | null {
+  const linked = policies.filter((policy) => policy.premiumLink !== null);
+  if (linked.length === 0) return null;
+  const fy = FinancialYear.containing(today);
+  const yearLabel = `${today.year}`;
+  const fyLabel = `FY ${fy.startYear}-${String(fy.endYear).slice(-2)}`;
+  if (paid === undefined) {
+    const none = unknown("Wallet payments could not be read");
+    return { yearLabel, fyLabel, rows: [], total: { label: "All insurance", thisYear: none, financialYear: none, allTime: none } };
+  }
+  const reporting = Currency.reporting;
+  const zero = () => ({ year: Money.zero(reporting), fy: Money.zero(reporting), all: Money.zero(reporting) });
+  const byKind = new Map<CoverKind, ReturnType<typeof zero>>();
+  const total = zero();
+  for (const policy of linked) {
+    const found = paid.get(policy.id);
+    if (found === undefined) continue;
+    const acc = byKind.get(policy.kind) ?? zero();
+    byKind.set(policy.kind, acc);
+    for (const leg of found.payments) {
+      if (!leg.amount.currency.equals(reporting) || leg.on.isAfter(today)) continue;
+      const year = leg.on.year === today.year;
+      const inFy = fy.contains(leg.on);
+      for (const bucket of [acc, total]) {
+        bucket.all = bucket.all.plus(leg.amount);
+        if (year) bucket.year = bucket.year.plus(leg.amount);
+        if (inFy) bucket.fy = bucket.fy.plus(leg.amount);
+      }
+    }
+  }
+  const row = (label: string, b: ReturnType<typeof zero>): SpendRow => ({ label, thisYear: rupee(b.year), financialYear: rupee(b.fy), allTime: rupee(b.all) });
+  const rows = SPEND_ORDER.filter((kind) => byKind.has(kind)).map((kind) => row(KIND_LABELS[kind], byKind.get(kind)!));
+  return { yearLabel, fyLabel, rows, total: row("All insurance", total) };
 }

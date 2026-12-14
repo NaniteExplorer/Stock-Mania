@@ -46,7 +46,8 @@ export function ProviderPicker({
   const listId = `${id ?? name}-provider-list`;
 
   const catalogue = React.useMemo(
-    () => (kinds ? FINANCIAL_PROVIDERS.filter((provider) => kinds.includes(provider.kind)) : FINANCIAL_PROVIDERS),
+    // Insurers are offered only when asked for: an account or platform form must not list them.
+    () => (kinds ? FINANCIAL_PROVIDERS.filter((provider) => kinds.includes(provider.kind)) : FINANCIAL_PROVIDERS.filter((provider) => provider.kind !== "INSURER")),
     [kinds],
   );
 

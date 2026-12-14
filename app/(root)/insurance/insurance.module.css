@@ -1,11 +1,102 @@
-/* Layout only, from tokens. Library gaps (form field assembly, ended-row muting) are follow-ups. */
-.ended td { color: var(--fg-muted); }
+/*
+ * /insurance — layout only, from tokens. CRED principles (DESIGN.md, cred-style-design):
+ * square corners, flat rows on hairlines, caps eyebrows, figure face for money, one
+ * raised control (the library primary button), one accent for "selected".
+ * The --pop-* tokens come from the app shell; app tokens are the fallback.
+ */
+.note { margin: -8px 0 0; font-size: 12px; letter-spacing: .4px; color: var(--pop-t5, var(--fg-muted)); }
+
+/* Policies — flat rows */
+.policies { list-style: none; margin: 0; padding: 0; }
+.policy { display: flex; flex-direction: column; gap: 12px; padding: 20px; border-bottom: 1px solid var(--pop-hairline, var(--border-subtle)); }
+.policy:last-child { border-bottom: 0; }
+.policy[data-ended] { opacity: .6; }
+.policyMain { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.identity { min-width: 0; }
+.policyName { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--pop-t9, var(--fg)); }
+.policyMeta { margin: 4px 0 0; font-size: 12.5px; color: var(--pop-t5, var(--fg-muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { padding: 2px 6px; border: 1px solid var(--pop-line, var(--border)); font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--pop-t7, var(--fg-secondary)); }
+.initials { display: inline-flex; width: 36px; height: 36px; flex-shrink: 0; align-items: center; justify-content: center; background: var(--pop-surface-2, var(--bg-raised)); border: 1px solid var(--pop-line, var(--border)); font-size: 13px; font-weight: 700; letter-spacing: .5px; color: var(--pop-t7, var(--fg-secondary)); }
+
+.money { display: grid; grid-template-columns: repeat(3, minmax(96px, auto)); gap: 4px 28px; margin: 0; text-align: right; }
+.money dt, .detailGrid dt { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--pop-t5, var(--fg-muted)); }
+.money dd { margin: 4px 0 0; font-size: 14px; color: var(--pop-t9, var(--fg)); white-space: nowrap; }
+.figure { font-family: var(--fig-face); font-variant-numeric: var(--fig-vn); }
+
+.policyFoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-left: 52px; font-size: 12.5px; }
+.paid { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; color: var(--pop-t9, var(--fg)); }
+.eyebrowInline { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5, var(--fg-muted)); }
+.more { padding-left: 52px; }
+.more > summary { cursor: pointer; width: fit-content; font-size: 12px; color: var(--pop-t7, var(--fg-secondary)); text-decoration: underline; text-underline-offset: 3px; }
+.more > summary:focus-visible { outline: 2px solid var(--pop-accent, var(--accent)); outline-offset: 2px; }
+.detailGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px 24px; margin: 14px 0 0; }
+.detailGrid dd { margin: 4px 0 0; font-size: 13px; color: var(--pop-t9, var(--fg)); }
+
+/* Renewals, states */
 .list { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sec); }
 .listItem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
-.figure { font-family: var(--fig-face); font-variant-numeric: var(--fig-vn); }
-.muted { color: var(--fg-muted); font-size: 11.5px; }
-.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--gap-block); }
-.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fg-secondary); }
-.error { color: var(--loss); font-size: 11.5px; }
-.footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.muted { color: var(--pop-t5, var(--fg-muted)); font-size: 12px; }
+.error { margin: 0; color: var(--loss); font-size: 12px; }
+.ok { margin: 0; color: var(--gain); font-size: 12px; }
 .skeletonRow { height: var(--row-h); }
+
+/* Add form */
+.form { display: flex; flex-direction: column; gap: 32px; }
+.step { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.eyebrow { padding: 0; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t7, var(--fg-secondary)); }
+.stepNo { margin-right: 10px; color: var(--pop-t5, var(--fg-muted)); font-variant-numeric: tabular-nums; }
+.lede { margin: 0; max-width: 64ch; font-size: 13px; line-height: 1.5; color: var(--pop-t7, var(--fg-secondary)); }
+.lede strong { color: var(--pop-t9, var(--fg)); font-weight: 600; }
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+.categoryGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.insurerGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.choice, .insurer, .toggle { position: relative; cursor: pointer; background: var(--pop-surface-1, var(--bg-surface)); border: 1px solid var(--pop-line, var(--border)); color: var(--pop-t7, var(--fg-secondary)); transition: border-color 120ms ease-in-out, background-color 120ms ease-in-out; }
+.choice { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; }
+.insurer { display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 52px; }
+.choice:hover, .insurer:hover, .toggle:hover { border-color: var(--pop-edge-light, var(--border-hover)); }
+.choice[data-selected], .insurer[data-selected], .toggle:has(input:checked) { border-color: var(--pop-accent, var(--accent)); background: var(--pop-surface-2, var(--bg-raised)); color: var(--pop-t9, var(--fg)); }
+.choice:has(input:focus-visible), .insurer:has(input:focus-visible), .toggle:has(input:focus-visible) { outline: 2px solid var(--pop-accent, var(--accent)); outline-offset: 2px; }
+.choiceTitle { font-size: 14px; font-weight: 600; color: var(--pop-t9, var(--fg)); }
+.choiceMeta { font-size: 12px; color: var(--pop-t5, var(--fg-muted)); }
+.insurerName { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.otherMark { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 1px dashed var(--pop-edge-light, var(--border-hover)); font-size: 16px; color: var(--pop-t7, var(--fg-secondary)); }
+
+.fieldGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.fieldRow { max-width: 420px; }
+.multi { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.fieldLegend { padding: 0; font-size: 12px; font-weight: 500; color: var(--fg-secondary); }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+.toggle { display: inline-flex; align-items: center; padding: 0 14px; height: 32px; font-size: 12.5px; }
+
+.footer { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-top: 8px; border-top: 1px solid var(--pop-hairline, var(--border-subtle)); }
+
+@media (max-width: 768px) {
+  .policyMain { grid-template-columns: auto minmax(0, 1fr); }
+  .money { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: left; }
+  .policyFoot, .more { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice, .insurer, .toggle { transition: none; }
+}
+
+/* Spent on premiums: flat table, hairline rows, money right-aligned (DESIGN §9d). */
+.spend { width: 100%; border-collapse: collapse; font-size: var(--fs-sec); }
+.spend th, .spend td { padding: 10px 0; border-bottom: 1px solid var(--pop-line, var(--border)); text-align: right; }
+.spend th[scope="row"], .spend thead th:first-child { text-align: left; font-weight: 500; color: var(--pop-t9, var(--fg)); }
+.spend thead th { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5, var(--fg-muted)); }
+.spend tfoot th, .spend tfoot td { border-bottom: 0; font-weight: 700; color: var(--pop-t9, var(--fg)); }
+
+/* Wallet link editor inside a policy row: flat, no raised CTA (only Add policy is raised). */
+.linkForm { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.linkFooter { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* Payments under a policy — flat hairline rows, money right-aligned (CRED list rule). */
+.payments { width: 100%; max-width: 720px; margin-top: 12px; border-collapse: collapse; font-size: var(--fs-sec); }
+.payments th, .payments td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--pop-line, var(--border)); text-align: left; color: var(--pop-t7, var(--fg)); }
+.payments thead th { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5, var(--fg-muted)); }
+.payments th:last-child, .payments td:last-child { text-align: right; padding-right: 0; white-space: nowrap; }
+.payments td:first-child { white-space: nowrap; color: var(--pop-t5, var(--fg-muted)); }
+.payments .tag { margin-left: 8px; }
+.inlineLink { color: var(--pop-t7, var(--fg)); text-decoration: underline; text-underline-offset: 3px; }
+.inlineLink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

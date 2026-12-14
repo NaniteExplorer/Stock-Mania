@@ -1,7 +1,7 @@
 import { AppError, Err, Ok, ValidationError, newUuid, type Result, type UseCase, type UserId } from "@/core/kernel";
 import { Commitment, type CommitmentFields, type CommitmentWriter } from "@/domain/commitments";
 import { IncomeStream, type IncomeStreamFields, type IncomeWriter } from "@/domain/income";
-import { InsurancePolicy, type InsurancePolicyFields, type InsuranceWriter } from "@/domain/insurance";
+import { InsurancePolicy, type InsurancePolicyFields, type InsurancePremiumLinkWriter, type InsuranceWriter } from "@/domain/insurance";
 
 export interface CreateInsurancePolicyInput {
   readonly userId: UserId;
@@ -64,5 +64,20 @@ export class CreateCommitment implements UseCase<CreateCommitmentInput, { id: st
       () => new Commitment({ ...input.fields, id: newUuid() }),
       (commitment) => this.writer.create(input.userId, commitment),
     );
+  }
+}
+
+export interface LinkInsurancePremiumsInput {
+  readonly userId: UserId;
+  readonly policyId: string;
+  readonly link: { readonly accountId: string; readonly keyword: string | null } | null;
+}
+
+/** Sets or clears a policy's Wallet premium link. Spending attribution only; never net worth. */
+export class LinkInsurancePremiums implements UseCase<LinkInsurancePremiumsInput, { id: string }> {
+  constructor(private readonly writer: InsurancePremiumLinkWriter) {}
+
+  execute(input: LinkInsurancePremiumsInput): Promise<Result<{ id: string }>> {
+    return createRecord(() => ({ id: input.policyId }), () => this.writer.linkPremiums(input.userId, input.policyId, input.link));
   }
 }

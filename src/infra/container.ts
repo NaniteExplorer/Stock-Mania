@@ -46,9 +46,10 @@ import {
   DrizzleTransactionRepository,
 } from "@/infra/repositories";
 import { OpenAccount, RecordTransaction, ReverseTransaction, SeedChartOfAccounts } from "@/app/ledger.usecases";
-import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy } from "@/app/manual-finance.usecases";
+import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy, LinkInsurancePremiums } from "@/app/manual-finance.usecases";
 import { DrizzleCommitmentRepository, DrizzleIncomeRepository, DrizzleInsuranceRepository } from "@/infra/manual-finance";
-import { DrizzleCommitmentWriter, DrizzleIncomeWriter, DrizzleInsuranceWriter } from "@/infra/manual-finance-writes";
+import { DrizzleWalletTrackedRecords } from "@/infra/wallet/tracked-records";
+import { DrizzleCommitmentWriter, DrizzleIncomeWriter, DrizzleInsurancePremiumLinkWriter, DrizzleInsuranceWriter } from "@/infra/manual-finance-writes";
 import { newRequestContext } from "@/infra/unit-of-work";
 import { DrizzleHorizonReader, DrizzleHorizonWriter, DrizzleScheduleReader, DrizzleScheduleWriter } from "@/infra/investment-plans";
 import { ActOnSchedule, AutoPostDueInstalments, ConfirmInstalment, CreateSchedule, SetHorizon, ViewSchedules, ViewWorth, WorthHistory } from "@/app/investment-plans.usecases";
@@ -396,6 +397,7 @@ export const services = cache(() => {
     personalToken,
     api: (tokens) => new HttpWalletApi(tokens),
     source: walletSource,
+    tracked: new DrizzleWalletTrackedRecords(db),
     entries: journal,
     pipeline: new PostPullSource(
       journal,
@@ -572,6 +574,7 @@ export const services = cache(() => {
         userId,
         createIncomeStream: new CreateIncomeStream(new DrizzleIncomeWriter(db, context)),
         createInsurancePolicy: new CreateInsurancePolicy(new DrizzleInsuranceWriter(db, context)),
+        linkInsurancePremiums: new LinkInsurancePremiums(new DrizzleInsurancePremiumLinkWriter(db, context)),
         createCommitment: new CreateCommitment(new DrizzleCommitmentWriter(db, context)),
       };
     },

@@ -1,4 +1,4 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { newUuid, type UserId } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
 import { PriceSteps, Recurrence } from "@/core/recurrence";
@@ -6,9 +6,10 @@ import { CalendarDate } from "@/core/time";
 import { Days } from "@/core/units";
 import { Commitment, type CommitmentWriter } from "@/domain/commitments";
 import { IncomeStream, type IncomeWriter } from "@/domain/income";
-import { InsurancePolicy, type InsuranceWriter } from "@/domain/insurance";
+import { InsurancePolicy, type InsurancePremiumLinkWriter, type InsuranceWriter } from "@/domain/insurance";
 import type { Database } from "./db/client";
-import { incomeStreams, insurancePolicies, recurringCommitments } from "./db/schema";
+import { WALLET_LINK_PREFIX, walletInsuranceAccounts } from "./manual-finance";
+import { incomeStreams, insurancePolicies, ledgerAccounts, recurringCommitments } from "./db/schema";
 import { UnitOfWork, type RequestContext, type TransactionExecutor } from "./unit-of-work";
 
 const MAX_MINOR = 9223372036854775807n;
@@ -89,6 +90,27 @@ export class DrizzleIncomeWriter extends CreationWriter implements IncomeWriter 
   }
 }
 
+/**
+ * Turns a form-chosen link into stored columns, proving it is the owner's: a live
+ * EXPENSE account, or (prefix `wallet:`) one of their Wallet insurance accounts.
+ */
+async function premiumLinkColumns(db: Database, tx: TransactionExecutor, userId: UserId,
+  link: { readonly accountId: string; readonly keyword: string | null } | null) {
+  if (link === null) return { paymentAccountId: null, walletAccountId: null, paymentKeyword: null };
+  const keyword = link.keyword?.trim() ? link.keyword.trim() : null;
+  if (keyword !== null && keyword.length > 60) throw new RangeError("Keep the description word under 60 characters.");
+  if (link.accountId.startsWith(WALLET_LINK_PREFIX)) {
+    const owned = (await walletInsuranceAccounts(db, userId)).some((a) => a.id === link.accountId);
+    if (!owned) throw new RangeError("Pick one of your Wallet insurance accounts or expense categories.");
+    return { paymentAccountId: null, walletAccountId: link.accountId.slice(WALLET_LINK_PREFIX.length), paymentKeyword: keyword };
+  }
+  const [account] = await tx.select({ id: ledgerAccounts.id }).from(ledgerAccounts).where(and(
+    eq(ledgerAccounts.id, link.accountId), eq(ledgerAccounts.userId, userId.value),
+    eq(ledgerAccounts.type, "EXPENSE"), isNull(ledgerAccounts.deletedAt)));
+  if (!account) throw new RangeError("Pick one of your expense categories for the premiums.");
+  return { paymentAccountId: link.accountId, walletAccountId: null, paymentKeyword: keyword };
+}
+
 export class DrizzleInsuranceWriter extends CreationWriter implements InsuranceWriter {
   async create(userId: UserId, input: InsurancePolicy): Promise<void> {
     this.owner(userId, input.id);
@@ -100,10 +122,39 @@ export class DrizzleInsuranceWriter extends CreationWriter implements InsuranceW
       endsOn: input.endsOn === null ? null : CalendarDate.parse(input.endsOn.toISO()),
       premiumSchedule: schedule(input.premiumSchedule), premium: history(input.premium, currency) });
     const fields = { id: policy.id, kind: policy.kind, insurer: policy.insurer, insured: policy.insured, currency: currency.code,
-      ...scheduleRow(policy.premiumSchedule), endsOn: policy.endsOn?.toISO() ?? null };
+      ...scheduleRow(policy.premiumSchedule), endsOn: policy.endsOn?.toISO() ?? null,
+      insurerId: policy.insurerId, category: policy.category,
+      detailsJson: Object.keys(policy.details).length > 0 ? JSON.stringify(policy.details) : null,
+      paymentAccountId: null as string | null, walletAccountId: null as string | null, paymentKeyword: null as string | null,
+      premiumLink: policy.premiumLink?.accountId ?? null };
     await this.createAggregate(userId, policy.id, "insurance_policy", { ...fields, sumInsured: policy.sumInsured?.toJSON() ?? null, premium: historySnapshot(policy.premium) }, async (tx, now) => {
-      await tx.insert(insurancePolicies).values({ ...fields, sumInsuredMinor: exactMinor(policy.sumInsured), userId: userId.value, createdAt: now, updatedAt: now });
+      // The link is owner-chosen from a form: prove it is this owner's before storing it.
+      const { premiumLink: _chosen, ...columns } = fields;
+      void _chosen;
+      Object.assign(columns, await premiumLinkColumns(this.db, tx, userId, policy.premiumLink));
+      await tx.insert(insurancePolicies).values({ ...columns, sumInsuredMinor: exactMinor(policy.sumInsured), userId: userId.value, createdAt: now, updatedAt: now });
       await insertSteps(tx, "insurance_price_steps", "policy_id", policy.id, userId.value, policy.premium, currency, now.getTime());
+    });
+  }
+}
+
+/** Changes only the premium link of one of the owner's live policies; audited as an UPDATE. */
+export class DrizzleInsurancePremiumLinkWriter extends CreationWriter implements InsurancePremiumLinkWriter {
+  async linkPremiums(userId: UserId, policyId: string, link: { readonly accountId: string; readonly keyword: string | null } | null): Promise<void> {
+    this.owner(userId, policyId);
+    const after = { premiumLink: link?.accountId ?? null, keyword: link?.keyword?.trim() || null };
+    await new UnitOfWork(this.db, this.context).mutateAtomic({
+      action: "UPDATE", entityType: "insurance_policy", entityId: policyId, before: null, touchedAccountIds: [],
+      event: { type: "insurance_policy.premium_link_changed", aggregateType: "insurance_policy", aggregateId: policyId, payload: after, effectiveOn: null },
+      apply: async (tx) => {
+        const owned = and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.userId, userId.value), isNull(insurancePolicies.deletedAt));
+        const [policy] = await tx.select({ accountId: insurancePolicies.paymentAccountId, walletAccountId: insurancePolicies.walletAccountId, keyword: insurancePolicies.paymentKeyword }).from(insurancePolicies).where(owned);
+        if (!policy) throw new RangeError("That policy was not found.");
+        const columns = await premiumLinkColumns(this.db, tx, userId, link);
+        await tx.update(insurancePolicies).set({ ...columns, updatedAt: this.context.clock.now() }).where(owned);
+        const was = policy.walletAccountId ? WALLET_LINK_PREFIX + policy.walletAccountId : policy.accountId;
+        return { result: undefined, before: { premiumLink: was, keyword: policy.keyword }, after };
+      },
     });
   }
 }

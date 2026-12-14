@@ -21,3 +21,4 @@ export async function createInsurancePolicyAction(_previous: ActionState | null,
   revalidatePath("/insurance");
   return ok(`${parsed.fields.insurer} policy added.`);
 }
+
