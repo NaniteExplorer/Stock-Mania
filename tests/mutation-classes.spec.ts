@@ -15,7 +15,7 @@ const actual = Object.values(schema)
 const registered = [...TABLE_NAMES].sort();
 
 section("exhaustive over the real schema");
-check("the schema has 74 tables today", actual.length, 74);
+check("the schema has 78 tables today", actual.length, 78);
 checkDeep("every schema table is registered", actual.filter((name) => !registered.includes(name as never)), []);
 checkDeep("no registered table is missing from the schema", registered.filter((name) => !actual.includes(name)), []);
 check("each registered name has exactly one classification", Object.keys(MUTATION_CLASSES).length, TABLE_NAMES.length);

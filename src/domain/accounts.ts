@@ -446,6 +446,8 @@ export class Account extends AggregateRoot<AccountId> {
     accountNumberSuffix?: string | null;
     isSystem?: boolean;
     sortOrder?: SortKey;
+    /** Slice 3c: a caller-derived id (idempotent deposit open). Omitted = a fresh one. */
+    id?: AccountId;
   }): Account {
     const name = props.name.trim();
     if (name.length === 0) {
@@ -461,7 +463,7 @@ export class Account extends AggregateRoot<AccountId> {
     }
 
     return new Account(
-      AccountId.create(),
+      props.id ?? AccountId.create(),
       props.userId,
       props.code,
       name,
@@ -882,6 +884,12 @@ export function resolveDefaultChart(): ResolvedSeedAccount[] {
 export interface AccountRepository {
   /** Insert or update. The account's `id` decides which. */
   save(account: Account): Promise<void>;
+
+  /**
+   * Slice 3c: insert only. An existing id is a unique violation, never an update,
+   * so a caller-derived id (idempotent deposit open) cannot open the same account twice.
+   */
+  insertNew(account: Account): Promise<void>;
 
   /** Bulk insert, in one transaction — used to seed the default chart. */
   saveMany(accounts: readonly Account[]): Promise<void>;

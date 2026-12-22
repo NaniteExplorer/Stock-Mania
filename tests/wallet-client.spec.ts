@@ -111,4 +111,18 @@ section("token never in errors or logs");
   check("token absent from every error and log", text.includes(TOKEN), false);
 }
 
+section("409 init sync reads as a plain message");
+{
+  const msg = async (body: unknown) => {
+    const { fetchImpl } = mock(() => ({ status: 409, body }));
+    try { await new HttpWalletApi(async () => TOKEN, fetchImpl, "https://wallet.test/api").listAccounts(); return "no error"; }
+    catch (error) { return (error as Error).message; }
+  };
+  checkTrue("init_sync_in_progress explained", (await msg({ code: "init_sync_in_progress" })).startsWith("Wallet is still preparing your data"));
+  checkTrue("empty body explained", (await msg(undefined)).startsWith("Wallet is still preparing your data"));
+  const other = await msg({ code: "other<script>", echo: TOKEN });
+  checkTrue("other code named, sanitised", other.includes("(otherscript)"));
+  check("token not echoed", other.includes(TOKEN), false);
+}
+
 done();

@@ -36,7 +36,7 @@ export const TABLE_NAMES = Object.freeze([
   "lots", "market_holidays", "net_worth_snapshots", "nps_holdings", "owner_profiles", "postings", "price_bars",
   "price_divergences", "price_quotes", "projection_assumptions", "projection_cache", "provider_fetch_log", "rebalancing_bands", "recurring_commitments",
   "physical_assets", "physical_asset_valuations", "scheme_rates", "session", "target_allocations", "tax_rules", "tax_settings", "tier_history", "trades", "transactions", "txn_type_legality",
-  "user", "verification", "wallet_links", "wallet_account_map", "statement_passwords", "card_product_links", "card_benefit_uses",
+  "user", "verification", "wallet_links", "wallet_account_map", "statement_passwords", "card_product_links", "card_benefit_uses", "insurance_wallet_records", "deposit_events", "scheme_contributions", "official_scheme_rates",
 ] as const);
 
 export type TableName = (typeof TABLE_NAMES)[number];
@@ -88,6 +88,10 @@ export const MUTATION_CLASSES: Readonly<Record<TableName, Classification>> = Obj
   card_product_links: classed("B", "Owner-stated link from a card account to a catalog product; replaced by tombstone + insert, never posted."),
   card_benefit_uses: classed("B", "Owner-logged benefit use (a lounge visit); tombstoned, never posted, never touches the ledger."),
   wallet_account_map: classed("B", "Owner-stated Wallet account -> Kosh account link; replaced by tombstone + insert, never posted."),
+  insurance_wallet_records: classed("B", "Wallet insurance records tracked outside the ledger (0037); tombstoned, never posted."),
+  deposit_events: classed("B", "Append-only owner lifecycle facts on a deposit (slice 2), like contribution_schedule_actions; never updated in place, corrected by tombstone; money moves only through linked transactions (A)."),
+  scheme_contributions: classed("B", "Append-only dated PPF/EPF/NPS contribution facts (0040, slice 3), like deposit_events; never updated in place, corrected by tombstone plus a reversal of the linked transaction (A)."),
+  official_scheme_rates: classed("B", "Official PPF/EPF dated rates (0042): global reference data, seeded, and owner-editable (Official rates editor: create a dated row, tombstone one; a correction is tombstone + insert). B, not C like scheme_rates, because it has owner verbs; never posted."),
   asset_acquisitions: classed("B", "Owner-stated link from an acquisition posting to a physical asset (1.8); a side table so L12 holds. The posting itself is A."),
 
   // C — system (ARCHITECTURE §10)

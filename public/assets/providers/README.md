@@ -68,3 +68,9 @@ Found by searching Wikimedia Commons directly; every file below is marked "Publi
 
 Still not covered (no public-domain file on Commons): Kotak, Bank of Baroda and Indian Bank (only CC BY-SA uploads, not used), Bank of India, Central Bank of India, IndusInd, DBS, Paytm. These keep the favicon or letter-tile fallback.
 - `safegold.ico` — SafeGold's own published site icon (safegold.com/favicon.ico, 32px). Both favicon services miss it (Google returns an 822-byte stub, DuckDuckGo 404), 2026-12-13.
+
+## Government schemes (2026-12-22)
+
+- `epfo.png` — EPFO's own site icon (192px), from epfindia.gov.in's CDN. Google and DuckDuckGo return no favicon for EPFO's domains.
+- `ppf-nsi.gif` — the National Savings Institute emblem from nsiindia.gov.in (the Ministry of Finance body behind PPF). No favicon service has one.
+- India Post and NPS Trust resolve through the favicon services (`indiapost.gov.in`, `npstrust.org.in`).

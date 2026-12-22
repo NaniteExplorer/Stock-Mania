@@ -50,6 +50,7 @@ import {
   RecordLoanInstalment,
   RecordPrepayment,
   RecordSchemeContribution,
+  RecordSchemeContributions,
   SetNpsUnits,
   SetSchemeRate,
   ValueNps,
@@ -196,7 +197,9 @@ async function main() {
     all.find((deposit) => deposit.id.value === rd.value.accountId.value),
   )) as RecurringDeposit | undefined;
   checkTrue("it loads back as a RecurringDeposit", loadedRd instanceof RecurringDeposit);
+  // Deposits slice 2b: RDs default to auto-debit, so every instalment counts.
   check("maturity value", loadedRd!.maturityValue().toDecimalString(), "128829.78");
+  check("auto-debit by default", loadedRd!.terms.autoDebit, true);
   check("24 instalments", loadedRd!.schedule().rows.length, 24);
 
   /* ── PPF, with contributions and notified rates ───────────────────── */
@@ -213,7 +216,8 @@ async function main() {
   if (!ppf.ok) throw new Error("ppf setup failed");
 
   const setRate = new SetSchemeRate(lending);
-  const contribute = new RecordSchemeContribution(accountRepo, lending, record);
+  // Slice 3: delegates to the atomic batch; a later clock lets the test record future FYs.
+  const contribute = new RecordSchemeContribution(new RecordSchemeContributions(accountRepo, lending, lending, txnRepo, record, new FixedClock(new Date("2029-04-15T10:00:00Z"))));
   for (let index = 0; index < 3; index += 1) {
     const year = FinancialYear.startingIn(2026 + index);
     await setRate.execute({ userId, schemeKey: "PPF", financialYear: year, rate: Rate.annual("7.1") });
@@ -234,7 +238,8 @@ async function main() {
   ) as PublicProvidentFund | undefined;
   checkTrue("it loads back as a PPF", loadedPpf instanceof PublicProvidentFund);
   check("three contributions were stored", loadedPpf!.terms.contributions.length, 3);
-  check("the rates came back too", loadedPpf!.terms.ratesByFinancialYear.size, 3);
+  // 2026-12-22: official yearly rates are loaded as defaults too, so check the stored ones resolve.
+  checkTrue("the rates came back too", loadedPpf!.terms.ratesByFinancialYear.size >= 3 && loadedPpf!.rateFor("2026-27")?.percent.toFixed(1) === "7.1");
   check("first year closes at 1.5 lakh plus interest", loadedPpf!.schedule().rows[0].closing.toDecimalString(), "160650.00");
   check("the lock runs to 2042", loadedPpf!.maturesOn.toISO(), "2042-03-31");
   // Worked by hand: 150,000 × 1.071 = 160,650; (160,650 + 150,000) × 1.071 =
@@ -323,9 +328,9 @@ async function main() {
   // Only what the employee actually paid left the bank — the employer's share
   // never passed through it, and booking it as an outflow would invent one.
   check(
-    "the journal holds only the employee's own money",
+    "slice 3: the EPF account holds all three shares (employer share from equity, not the bank)",
     (await balances.balanceOf(userId, epf.value.accountId, on("2027-03-31"))).toDecimalString(),
-    "300000.00",
+    "480000.00",
   );
   check(
     "taxable interest for the year",

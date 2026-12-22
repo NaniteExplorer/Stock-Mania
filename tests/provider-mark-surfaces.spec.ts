@@ -67,8 +67,10 @@ check("no institution renders nothing", render(h(InstitutionMark, { institution:
 section("the 404 path ends in the branded badge, never a generic square");
 
 {
-  // PPF has no domain and no curated logo, so it takes the same branch as `failed`.
-  const ppf = findFinancialProvider("ppf");
+  // A provider with no domain and no curated logo takes the same branch as `failed`.
+  // 2026-12-22: PPF gained the NSI emblem, so the fixture strips both explicitly.
+  const found = findFinancialProvider("ppf");
+  const ppf = found ? { ...found, domain: undefined, logo: undefined } : undefined;
   checkTrue("fixture provider exists", ppf !== undefined);
   if (ppf) {
     const html = render(h(ProviderMark, { provider: ppf }));

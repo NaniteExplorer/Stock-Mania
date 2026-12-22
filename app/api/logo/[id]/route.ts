@@ -161,6 +161,8 @@ export async function GET(
           ? "image/x-icon"
           : provider.logo.endsWith(".webp")
           ? "image/webp"
+          : provider.logo.endsWith(".gif")
+          ? "image/gif"
           : "image/png";
       return new Response(new Uint8Array(bytes), {
         status: 200,

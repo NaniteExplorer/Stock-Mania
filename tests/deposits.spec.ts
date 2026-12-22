@@ -405,7 +405,37 @@ checkTrue(
   balances.total.equals(balances.employee.plus(balances.employer).plus(balances.voluntary)),
 );
 check("valueOn is that total", epf.valueOn(on("2028-03-31")).toDecimalString(), balances.total.toDecimalString());
-check("nothing before the first year closes", epf.valueOn(on("2026-06-01")).toDecimalString(), "0.00");
+// 2026-12-22 fix: the running FY's contributions count (the money is in the account);
+// its estimated interest does not, since EPFO credits interest only at the year end.
+check("running FY: contributions count, no interest yet", epf.valueOn(on("2026-06-01")).toDecimalString(), "480000.00");
+check("nothing before the account's first FY", epf.valueOn(on("2026-03-31")).toDecimalString(), "0.00");
+check(
+  "running second FY: first year's closing + this year's contributions",
+  epf.valueOn(on("2027-12-22")).toDecimalString(),
+  epf.balancesOn(on("2027-03-31")).total.plus(rupees("512000")).toDecimalString(),
+);
+checkTrue("value is never below money paid in mid-year", epf.valueOn(on("2027-12-22")).isGreaterThanOrEqual(rupees("992000")));
+const epfCredited = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, actualInterestByFinancialYear: new Map([["2026-27", rupees("1000")]]) });
+check("running FY: a recorded actual credit counts", epfCredited.valueOn(on("2026-06-01")).toDecimalString(), "481000.00");
+const epfCarried = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, openingBalances: [{ on: on("2026-04-01"), amount: rupees("50000") }] });
+check("running FY: a carried-in balance counts", epfCarried.valueOn(on("2026-06-01")).toDecimalString(), "530000.00");
+check("completed FY: a carried-in balance counts with its interest", epfCarried.valueOn(on("2027-03-31")).minus(epf.valueOn(on("2027-03-31"))).toDecimalString(), "54125.00");
+const epfLateCarry = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, openingBalances: [{ on: on("2026-09-01"), amount: rupees("50000") }] });
+check("running FY: a carried-in balance dated after asOf does not count yet", epfLateCarry.valueOn(on("2026-06-01")).toDecimalString(), "480000.00");
+// A carry dated mid-year earns only for the months it is in the account:
+// 15 Oct → November to March, five months: ₹50,000 × 5/12 × 8.25% = ₹1,718.75.
+check("completed FY: a mid-year carry earns only its remaining months", epfLateCarry.valueOn(on("2027-03-31")).minus(epf.valueOn(on("2027-03-31"))).toDecimalString(), "52406.25");
+const epfOctCarry = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, openingBalances: [{ on: on("2026-10-15"), amount: rupees("50000") }] });
+check("completed FY: a carry dated 15 Oct earns five months", epfOctCarry.valueOn(on("2027-03-31")).minus(epf.valueOn(on("2027-03-31"))).toDecimalString(), "51718.75");
+const epfMarchEnd = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, openingBalances: [{ on: on("2027-03-31"), amount: rupees("50000") }] });
+check("a carry dated 31 March earns nothing that year", epfMarchEnd.valueOn(on("2027-03-31")).minus(epf.valueOn(on("2027-03-31"))).toDecimalString(), "50000.00");
+check(
+  "1 April: the new FY is running — last year's closing + its contributions, no new interest",
+  epf.valueOn(on("2027-04-01")).toDecimalString(),
+  epf.valueOn(on("2027-03-31")).plus(rupees("512000")).toDecimalString(),
+);
+const epfEmpty = new EmployeeProvidentFund(epfAccount, { ...EPF_TERMS, contributions: [] });
+check("no contributions: worth nothing", epfEmpty.valueOn(on("2027-12-22")).toDecimalString(), "0.00");
 
 // The question one combined balance cannot answer: employee + VPF is ₹3,00,000 in
 // FY2026-27, ₹50,000 above the threshold, so a sixth of that year's interest on
@@ -463,6 +493,14 @@ check("a scheme not held is zero units", nps.unitsIn("A").toDecimalString(), "0"
 // The honest failure: one missing NAV means no total, not a partial one.
 const partial = new Map<NpsScheme, UnitPrice>([["E", UnitPrice.of("48.7231")]]);
 check("a missing NAV gives no value at all", nps.valueFrom(partial), null);
+// 2026-12-22 (nps-nav-feed.md): a zero-unit holding — a row that only records
+// the fund manager's NAV code — is not held, so it needs no NAV.
+const npsWithCodeRow = new NationalPensionSystem(npsAccount, {
+  tier: "TIER_I",
+  openedOn: on("2026-04-01"),
+  holdings: [...nps.terms.holdings, { scheme: "A", units: Quantity.fromString("0") }],
+});
+check("a zero-unit holding does not block valuation", npsWithCodeRow.valueFrom(navs)?.toDecimalString(), "115065.48");
 
 check(
   "the deposit contract cannot invent a value",

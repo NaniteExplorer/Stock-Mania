@@ -11,14 +11,16 @@
  * audit event.
  */
 
-import { AppError, FixedClock, Result, SystemClock, UserId, newUuid } from "@/core/kernel";
+import { AppError, FixedClock, Result, SystemClock, UserId, ValidationError, newUuid } from "@/core/kernel";
 import { UnitOfWork, newRequestContext } from "@/infra/unit-of-work";
 import { Currency, Money } from "@/core/money";
 import { Count, Days, DaySpan, Months, Ordinal, SortKey } from "@/core/units";
 import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
 import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, NET_WORTH_EXCLUDED_CODES, PostingDirection } from "@/domain/accounts";
 import { BillingCycleRule, CardTerms, CardTermsRepository } from "@/domain/assets";
-import { DepositContributionInput, DepositProduct, DepositStore, DepositTermsInput, EmployeeProvidentFund, FixedDeposit, NationalPensionSystem, PublicProvidentFund, RecurringDeposit } from "@/domain/deposits";
+import { DepositContributionInput, DepositProduct, DepositStore, DepositTermsInput, type DepositTermsPatch, EmployeeProvidentFund, FixedDeposit, NationalPensionSystem, PublicProvidentFund, RecurringDeposit } from "@/domain/deposits";
+import type { DepositEvent, DepositEventStore, NewDepositEvent } from "@/domain/deposit-events";
+import { LEGACY_ROW_PREFIX, actualInterestByFinancialYear, deriveSipConfigRows, effectiveRows, npsUnitsFromRows, yearTotals, sipFromJson, sipToJson, type NewSchemeRow, type SchemeAccountRows, type SchemeContributionStore, type SchemeKind, type SchemeRow, type SipConfig } from "@/domain/scheme-contribution";
 import { Loan, LoanStore, LoanTermsInput, StoredLoanTerms, loanFor } from "@/domain/loans";
 import { InstrumentId, InstrumentKind, InstrumentProps, InstrumentRepository, MarketInstrument } from "@/domain/instruments";
 import { Institution, InstitutionId, InstitutionKind, InstitutionRepository, normaliseInstitutionName } from "@/domain/institutions";
@@ -48,10 +50,11 @@ import {
   normalizeCatalogText,
   verifiedIsin,
 } from "@/domain/instrument-catalog";
-import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type SaveBatchOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
+import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, TransactionAlreadyReversedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type SaveBatchOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
 import type { AccountMovementSource, LedgerMovement } from "@/domain/balance-health";
 import { BudgetRepository, CategoryRuleRepository, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, RowStatusPatch, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
-import { auditEvents, goldLeases, institutions, users as usersTable, ledgerEvents, netWorthSnapshots, projectionCache, taxSettings, priceBars, budgets, categoryRules, corporateActions, counterparties, creditCardTerms, depositContributions, depositTerms, fxRates, importBatches, importRows, instrumentCatalog, instrumentCatalogFetches, instrumentCatalogLinks, instrumentCatalogListings, instrumentProviderMappings, instruments, ledgerAccounts, loanPrepayments, loanTerms, lotMatches, lots, npsHoldings, postings, priceDivergences, priceQuotes, schemeRates, trades, transactions } from "@/infra/db/schema";
+import { RateTimeline, officialTimelines, type OfficialRateRow, type OfficialRateScheme, type OfficialRateStore } from "@/domain/scheme-rate-history";
+import { auditEvents, goldLeases, institutions, users as usersTable, ledgerEvents, netWorthSnapshots, projectionCache, taxSettings, priceBars, budgets, categoryRules, corporateActions, counterparties, creditCardTerms, depositContributions, depositEvents, depositTerms, schemeContributions, fxRates, importBatches, importRows, instrumentCatalog, instrumentCatalogFetches, instrumentCatalogLinks, instrumentCatalogListings, instrumentProviderMappings, instruments, ledgerAccounts, loanPrepayments, loanTerms, lotMatches, lots, npsHoldings, officialSchemeRates, postings, priceDivergences, priceQuotes, schemeRates, trades, transactions } from "@/infra/db/schema";
 import { Database } from "@/infra/db/client";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, min, ne, or, sql } from "drizzle-orm";
 /* ═══ AccountMapper ═══════════════════════════════════════════════════ */
@@ -238,6 +241,10 @@ export class DrizzleAccountRepository implements AccountRepository {
       .insert(ledgerAccounts)
       .values(row)
       .onConflictDoUpdate({ target: ledgerAccounts.id, set: row });
+  }
+
+  async insertNew(account: Account): Promise<void> {
+    await this.db.insert(ledgerAccounts).values(AccountMapper.toRow(account));
   }
 
   async saveMany(accounts: readonly Account[]): Promise<void> {
@@ -710,8 +717,27 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     options?: SaveBatchOptions,
   ): Promise<{ requestId: string }> {
     return this.audited(userId, at, options, async (uow, q, requestId) => {
+      // Slice 3b: a new deposit's account and terms (+ SIP) go in first, in the
+      // same transaction, so its postings can reference it and a failure anywhere
+      // leaves no deposit behind.
+      if (options?.openDeposit) {
+        const { account, terms, sip } = options.openDeposit;
+        if (account.userId.value !== userId.value) throw new Error("saveBatch: deposit belongs to another user");
+        await q.insert(ledgerAccounts).values(AccountMapper.toRow(account));
+        await q.insert(depositTerms).values(depositTermsRow(userId, terms, sip));
+      }
       for (const txn of txns) {
         if (txn.userId.value !== userId.value) throw new Error("saveBatch: transaction belongs to another user");
+        // Checked inside the transaction (slice 2b repair): two concurrent reversals
+        // of one original cannot both commit — SQLite serialises the writers.
+        if (txn.reversesTransactionId) {
+          const [already] = await q
+            .select({ id: transactions.id })
+            .from(transactions)
+            .where(and(eq(transactions.userId, userId.value), isNull(transactions.deletedAt), eq(transactions.reversesTransactionId, txn.reversesTransactionId.value)))
+            .limit(1);
+          if (already) throw new TransactionAlreadyReversedError();
+        }
         const legs = TransactionMapper.toPostingRows(txn);
         await uow.mutateAtomic({
           action: txn.isReversal ? "REVERSE" : "CREATE",
@@ -740,6 +766,48 @@ export class DrizzleTransactionRepository implements TransactionRepository {
           .update(importRows)
           .set({ matchedTransactionId: link.transactionId, matchPass: null, updatedAt: at })
           .where(and(eq(importRows.userId, userId.value), eq(importRows.id, link.rowId)));
+      }
+      // D1: the lifecycle fact commits with its legs, under the same undo unit.
+      const lifecycle = [...(options?.depositEvent ? [options.depositEvent] : []), ...(options?.depositEvents ?? [])];
+      if (lifecycle.length > 0) {
+        const inBatch = new Set(txns.map((txn) => txn.id.value));
+        for (const event of lifecycle) {
+          const linked = [event.transactionId, event.interestTransactionId].filter((id): id is string => id !== null);
+          if (linked.length === 0 || linked.some((id) => !inBatch.has(id))) {
+            throw new Error("saveBatch: depositEvent must link transactions in this batch");
+          }
+        }
+        for (const event of lifecycle) await insertDepositEvent(q, userId, event, at);
+      }
+      const dropIds = [...new Set(options?.tombstoneDepositEventIds ?? [])];
+      if (dropIds.length > 0) {
+        const dropped = await q
+          .update(depositEvents)
+          .set({ deletedAt: at })
+          .where(and(eq(depositEvents.userId, userId.value), inArray(depositEvents.id, dropIds), isNull(depositEvents.deletedAt)))
+          .returning({ id: depositEvents.id });
+        // A concurrent remove got there first: roll the reversal back with it.
+        if (dropped.length !== dropIds.length) throw new ValidationError("That record was already removed.");
+      }
+      // Slice 3: scheme contribution rows commit (and roll back) with their legs.
+      const schemeDrop = [...new Set(options?.tombstoneSchemeContributionIds ?? [])];
+      if (schemeDrop.length > 0) {
+        const dropped = await q
+          .update(schemeContributions)
+          .set({ deletedAt: at })
+          .where(and(eq(schemeContributions.userId, userId.value), inArray(schemeContributions.id, schemeDrop), isNull(schemeContributions.deletedAt)))
+          .returning({ id: schemeContributions.id });
+        if (dropped.length !== schemeDrop.length) throw new ValidationError("That contribution was already removed.");
+      }
+      if ((options?.schemeContributions ?? []).length > 0) {
+        const inBatch = new Set(txns.map((txn) => txn.id.value));
+        for (const row of options?.schemeContributions ?? []) {
+          const linked = [row.transactionId, row.equityTransactionId].filter((id): id is string => id !== null);
+          if (row.kind !== "SIP_SKIP" && (linked.length === 0 || linked.some((id) => !inBatch.has(id)))) {
+            throw new Error("saveBatch: a scheme contribution must link transactions in this batch");
+          }
+          await insertSchemeRow(q, userId, row);
+        }
       }
       return { requestId };
     });
@@ -3404,31 +3472,14 @@ export const CardTermsMapper = {
  * classes is knowledge this layer already needs, and duplicating it in every caller
  * is how two screens end up disagreeing about what an EPF balance is.
  */
-export class DrizzleDepositRepository implements DepositStore, LoanStore {
+export class DrizzleDepositRepository implements DepositStore, LoanStore, SchemeContributionStore, OfficialRateStore {
   constructor(private readonly db: Database) {}
 
   async saveTerms(userId: UserId, input: DepositTermsInput): Promise<void> {
-    const row = {
-      id: newUuid(),
-      userId: userId.value,
-      accountId: input.accountId.value,
-      kind: input.kind,
-      currency: input.currency.code,
-      principalMinor: input.principal?.toMinorNumber() ?? null,
-      instalmentMinor: input.instalment?.toMinorNumber() ?? null,
-      months: input.months ?? null,
-      interestRateScaled: input.rate?.toScaledNumber() ?? null,
-      dayCountConvention: input.rate?.dayCount ?? ("ACT_365F" as const),
-      accrualBasis: input.accrualBasis,
-      compounding: input.compounding,
-      payout: input.payout,
-      openedOn: input.openedOn.toISO(),
-      maturesOn: input.maturesOn?.toISO() ?? null,
-      prematurePenaltyPercentScaled: input.prematurePenalty?.toScaledNumber() ?? null,
-      npsTier: input.npsTier ?? null,
-      extensionBlocks: input.extensionBlocks ?? null,
-      updatedAt: new Date(),
-    };
+    // sip_json / sip_day are left out so a re-save of terms keeps an existing SIP.
+    const { sipJson: _sipJson, sipDay: _sipDay, ...row } = depositTermsRow(userId, input, null);
+    void _sipJson;
+    void _sipDay;
     await this.db
       .insert(depositTerms)
       .values(row)
@@ -3436,6 +3487,22 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
         target: depositTerms.accountId,
         set: { ...row, id: undefined, deletedAt: null },
       });
+  }
+
+  async updateTerms(userId: UserId, accountId: AccountId, patch: DepositTermsPatch): Promise<void> {
+    const set: Partial<typeof depositTerms.$inferInsert> = { updatedAt: new Date() };
+    if (patch.rate) {
+      set.interestRateScaled = patch.rate.toScaledNumber();
+      set.dayCountConvention = patch.rate.dayCount;
+    }
+    if (patch.maturesOn) set.maturesOn = patch.maturesOn.toISO();
+    if (patch.openedOn) set.openedOn = patch.openedOn.toISO();
+    if (patch.months !== undefined) set.months = patch.months;
+    if (patch.autoDebit !== undefined) set.autoDebit = patch.autoDebit;
+    await this.db
+      .update(depositTerms)
+      .set(set)
+      .where(and(eq(depositTerms.userId, userId.value), eq(depositTerms.accountId, accountId.value), isNull(depositTerms.deletedAt)));
   }
 
   async saveContribution(userId: UserId, input: DepositContributionInput): Promise<void> {
@@ -3456,8 +3523,81 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
       .values(row)
       .onConflictDoUpdate({
         target: [depositContributions.accountId, depositContributions.financialYear],
-        set: { ...row, id: undefined, deletedAt: null },
+        // Slice 3 fix: a second contribution in the same FY adds to the first. A
+        // tombstoned row restarts from this contribution alone.
+        set: {
+          amountMinor: sql`CASE WHEN ${depositContributions.deletedAt} IS NULL THEN ${depositContributions.amountMinor} ELSE 0 END + ${row.amountMinor}`,
+          employeeMinor: sql`CASE WHEN ${depositContributions.deletedAt} IS NULL THEN ${depositContributions.employeeMinor} ELSE 0 END + ${row.employeeMinor}`,
+          employerMinor: sql`CASE WHEN ${depositContributions.deletedAt} IS NULL THEN ${depositContributions.employerMinor} ELSE 0 END + ${row.employerMinor}`,
+          voluntaryMinor: sql`CASE WHEN ${depositContributions.deletedAt} IS NULL THEN ${depositContributions.voluntaryMinor} ELSE 0 END + ${row.voluntaryMinor}`,
+          deletedAt: null,
+          updatedAt: row.updatedAt,
+        },
       });
+  }
+
+  async schemeRateRows(userId: UserId): Promise<readonly { schemeKey: string; financialYear: string; rate: Rate }[]> {
+    const rows = await this.db
+      .select()
+      .from(schemeRates)
+      .where(and(eq(schemeRates.userId, userId.value), isNull(schemeRates.deletedAt)));
+    return rows.map((row) => ({ schemeKey: row.schemeKey, financialYear: row.financialYear, rate: Rate.fromScaled(row.rateScaled, "ACT_365F") }));
+  }
+
+  /* ── Phase 2 step 2: official dated rates (global reference data, 0042) ── */
+
+  async officialRates(): Promise<readonly OfficialRateRow[]> {
+    let rows: (typeof officialSchemeRates.$inferSelect)[];
+    try {
+      rows = await this.db
+        .select()
+        .from(officialSchemeRates)
+        .where(isNull(officialSchemeRates.deletedAt))
+        .orderBy(asc(officialSchemeRates.schemeKey), asc(officialSchemeRates.effectiveFrom));
+    } catch (error) {
+      // A database not yet migrated to 0042 has no table: fall back to the code
+      // table (an empty list does that) instead of failing every deposit read.
+      const text = `${String(error)} ${String((error as { cause?: unknown })?.cause ?? "")}`;
+      if (/no such table: official_scheme_rates/.test(text)) return [];
+      throw error;
+    }
+    return rows.map((row) => ({
+      id: row.id,
+      scheme: row.schemeKey,
+      effectiveFrom: CalendarDate.parse(row.effectiveFrom),
+      rate: Rate.fromScaled(row.rateScaled, "ACT_365F"),
+      declaredOn: row.declaredOn === null ? null : CalendarDate.parse(row.declaredOn),
+      sourceNote: row.sourceNote,
+    }));
+  }
+
+  async addOfficialRate(row: Omit<OfficialRateRow, "id">): Promise<{ id: string }> {
+    const id = newUuid();
+    await this.db.insert(officialSchemeRates).values({
+      id,
+      schemeKey: row.scheme,
+      effectiveFrom: row.effectiveFrom.toISO(),
+      rateScaled: row.rate.toScaledNumber(),
+      declaredOn: row.declaredOn?.toISO() ?? null,
+      sourceNote: row.sourceNote,
+    });
+    return { id };
+  }
+
+  async removeOfficialRate(id: string): Promise<boolean> {
+    const done = await this.db
+      .update(officialSchemeRates)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(officialSchemeRates.id, id), isNull(officialSchemeRates.deletedAt)))
+      .returning({ id: officialSchemeRates.id });
+    return done.length > 0;
+  }
+
+  async removeSchemeRate(userId: UserId, schemeKey: string, financialYear: string): Promise<void> {
+    await this.db
+      .update(schemeRates)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schemeRates.userId, userId.value), eq(schemeRates.schemeKey, schemeKey), eq(schemeRates.financialYear, financialYear), isNull(schemeRates.deletedAt)));
   }
 
   async saveSchemeRate(
@@ -3508,6 +3648,33 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
       });
   }
 
+  /**
+   * Records which NAV code prices each NPS asset class, leaving units alone. A
+   * class missing from `codes` is cleared; a new row starts at zero units, and a
+   * soft-deleted row is revived at zero units, never with its old figure.
+   */
+  async setNpsSchemeCodes(userId: UserId, accountId: AccountId, codes: ReadonlyMap<"E" | "C" | "G" | "A", string>): Promise<void> {
+    const now = new Date();
+    for (const scheme of ["E", "C", "G", "A"] as const) {
+      const schemeCode = codes.get(scheme) ?? null;
+      await this.db
+        .insert(npsHoldings)
+        .values({ id: newUuid(), userId: userId.value, accountId: accountId.value, scheme, unitsScaled: 0, schemeCode, updatedAt: now })
+        .onConflictDoUpdate({
+          target: [npsHoldings.accountId, npsHoldings.scheme],
+          set: {
+            schemeCode,
+            updatedAt: now,
+            unitsScaled: sql`CASE WHEN ${npsHoldings.deletedAt} IS NULL THEN ${npsHoldings.unitsScaled} ELSE 0 END`,
+            deletedAt: null,
+          },
+          // Only the owner's own row: the unique key is per account, and the account
+          // was already checked to be theirs by the use case.
+          setWhere: eq(npsHoldings.userId, userId.value),
+        });
+    }
+  }
+
   async savePrepayment(
     userId: UserId,
     accountId: AccountId,
@@ -3552,9 +3719,10 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
   }
 
   /** Every deposit the user holds, constructed. */
-  async loadDeposits(userId: UserId, accounts: readonly Account[]): Promise<readonly DepositProduct[]> {
+  async loadDeposits(userId: UserId, accounts: readonly Account[], asOf?: CalendarDate): Promise<readonly DepositProduct[]> {
     const byId = new Map(accounts.map((account) => [account.id.value, account]));
-    const [terms, contributions, rates, holdings] = await Promise.all([
+    const today = asOf ?? CalendarDate.fromUtcInstant(new Date());
+    const [terms, contributions, rates, holdings, missedEvents, dated, official] = await Promise.all([
       this.db
         .select()
         .from(depositTerms)
@@ -3571,12 +3739,37 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
         .select()
         .from(npsHoldings)
         .where(and(eq(npsHoldings.userId, userId.value), isNull(npsHoldings.deletedAt))),
+      // Slice 2: RD instalment facts live in deposit_events; the RD is built with them.
+      // Slice 2b: PAID rows count only while their transfer is live (undo removes them).
+      this.db
+        .select({ accountId: depositEvents.accountId, instalmentNo: depositEvents.instalmentNo, kind: depositEvents.kind, effectiveOn: depositEvents.effectiveOn })
+        .from(depositEvents)
+        .where(
+          and(
+            eq(depositEvents.userId, userId.value),
+            inArray(depositEvents.kind, ["INSTALMENT_MISSED", "INSTALMENT_PAID"]),
+            isNull(depositEvents.deletedAt),
+            depositEventLinksLive,
+          ),
+        ),
+      // Slice 3: dated scheme rows whose money is still live.
+      this.db
+        .select()
+        .from(schemeContributions)
+        .where(and(eq(schemeContributions.userId, userId.value), isNull(schemeContributions.deletedAt), schemeRowLinksLive)),
+      this.officialRates(),
     ]);
+    // Phase 2 step 2: an empty table (no 0042) falls back to the yearly code table.
+    const timelines = officialTimelines(official);
 
     return terms.flatMap((row) => {
       const account = byId.get(row.accountId);
       if (!account) return [];
-      const built = DepositMapper.toDomain(account, row, contributions, rates, holdings);
+      const numbers = (kind: "INSTALMENT_MISSED" | "INSTALMENT_PAID") =>
+        missedEvents
+          .filter((event) => event.kind === kind && event.accountId === row.accountId && event.instalmentNo !== null)
+          .map((event) => event.instalmentNo as number);
+      const built = DepositMapper.toDomain(account, row, contributions, rates, holdings, numbers("INSTALMENT_MISSED"), numbers("INSTALMENT_PAID"), { rows: dated, asOf: today }, missedEvents.filter((event) => event.kind === "INSTALMENT_PAID" && event.accountId === row.accountId && event.instalmentNo !== null).map((event) => ({ instalmentNo: Ordinal(event.instalmentNo!), paidOn: CalendarDate.parse(event.effectiveOn) })), timelines);
       return built ? [built] : [];
     });
   }
@@ -3587,6 +3780,77 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
   ): Promise<DepositProduct | null> {
     const all = await this.loadDeposits(userId, [account]);
     return all[0] ?? null;
+  }
+
+  /* ── Slice 3: dated scheme contributions ── */
+
+  async schemeRows(userId: UserId, accountId: string, kind: SchemeKind, asOf: CalendarDate): Promise<SchemeAccountRows> {
+    const [[terms], legacy, stored] = await Promise.all([
+      this.db
+        .select({ sipJson: depositTerms.sipJson })
+        .from(depositTerms)
+        .where(and(eq(depositTerms.userId, userId.value), eq(depositTerms.accountId, accountId), isNull(depositTerms.deletedAt)))
+        .limit(1),
+      this.db
+        .select()
+        .from(depositContributions)
+        .where(and(eq(depositContributions.userId, userId.value), eq(depositContributions.accountId, accountId), isNull(depositContributions.deletedAt))),
+      this.db
+        .select()
+        .from(schemeContributions)
+        .where(and(eq(schemeContributions.userId, userId.value), eq(schemeContributions.accountId, accountId), isNull(schemeContributions.deletedAt), schemeRowLinksLive)),
+    ]);
+    return schemeAccountRows(kind, legacy, stored, terms?.sipJson ?? null, asOf);
+  }
+
+  async findSchemeRow(userId: UserId, id: string): Promise<(SchemeRow & { accountId: string }) | null> {
+    if (id.startsWith(LEGACY_ROW_PREFIX)) {
+      const [row] = await this.db
+        .select()
+        .from(depositContributions)
+        .where(and(eq(depositContributions.userId, userId.value), eq(depositContributions.id, id.slice(LEGACY_ROW_PREFIX.length)), isNull(depositContributions.deletedAt)))
+        .limit(1);
+      if (!row) return null;
+      const [terms] = await this.db.select({ kind: depositTerms.kind }).from(depositTerms).where(and(eq(depositTerms.userId, userId.value), eq(depositTerms.accountId, row.accountId))).limit(1);
+      return { ...legacyToSchemeRow(terms?.kind === "EPF" ? "EPF" : "PPF", row), accountId: row.accountId };
+    }
+    const [row] = await this.db
+      .select()
+      .from(schemeContributions)
+      .where(and(eq(schemeContributions.userId, userId.value), eq(schemeContributions.id, id), isNull(schemeContributions.deletedAt)))
+      .limit(1);
+    return row ? { ...schemeRowToDomain(row), accountId: row.accountId } : null;
+  }
+
+  async appendSchemeRow(userId: UserId, row: NewSchemeRow): Promise<void> {
+    await insertSchemeRow(this.db, userId, row);
+  }
+
+  async tombstoneSchemeRow(userId: UserId, id: string): Promise<void> {
+    const at = new Date();
+    if (id.startsWith(LEGACY_ROW_PREFIX)) {
+      const done = await this.db
+        .update(depositContributions)
+        .set({ deletedAt: at, updatedAt: at })
+        .where(and(eq(depositContributions.userId, userId.value), eq(depositContributions.id, id.slice(LEGACY_ROW_PREFIX.length)), isNull(depositContributions.deletedAt)))
+        .returning({ id: depositContributions.id });
+      if (done.length !== 1) throw new ValidationError("That contribution was already removed.");
+      return;
+    }
+    const done = await this.db
+      .update(schemeContributions)
+      .set({ deletedAt: at })
+      .where(and(eq(schemeContributions.userId, userId.value), eq(schemeContributions.id, id), isNull(schemeContributions.deletedAt)))
+      .returning({ id: schemeContributions.id });
+    if (done.length !== 1) throw new ValidationError("That contribution was already removed.");
+  }
+
+  async saveSip(userId: UserId, accountId: string, sip: SipConfig | null): Promise<void> {
+    const open = sip ? [...sip.segments].reverse().find((plan) => plan.endOn === null) : undefined;
+    await this.db
+      .update(depositTerms)
+      .set({ sipJson: sip ? sipToJson(sip) : null, sipDay: open?.day ?? null, updatedAt: new Date() })
+      .where(and(eq(depositTerms.userId, userId.value), eq(depositTerms.accountId, accountId), isNull(depositTerms.deletedAt)));
   }
 
   /** Every loan the user holds, constructed with its prepayments. */
@@ -3606,6 +3870,263 @@ export class DrizzleDepositRepository implements DepositStore, LoanStore {
       return [LoanMapper.toDomain(account, row, prepayments)];
     });
   }
+}
+
+/**
+ * Deposit lifecycle events (slice 2). Append-only: there is no update method,
+ * and a correction is a tombstone plus a reversal of the linked transactions.
+ */
+export class DrizzleDepositEventRepository implements DepositEventStore {
+  constructor(private readonly db: Database) {}
+
+  async listEvents(userId: UserId, accountId?: AccountId): Promise<readonly DepositEvent[]> {
+    const rows = await this.db
+      .select()
+      .from(depositEvents)
+      .where(
+        and(
+          eq(depositEvents.userId, userId.value),
+          isNull(depositEvents.deletedAt),
+          depositEventLinksLive,
+          accountId ? eq(depositEvents.accountId, accountId.value) : undefined,
+        ),
+      );
+    return rows.map(depositEventToDomain);
+  }
+
+  async findByIdempotencyKey(userId: UserId, key: string): Promise<DepositEvent | null> {
+    const rows = await this.db
+      .select()
+      .from(depositEvents)
+      .where(
+        and(
+          eq(depositEvents.userId, userId.value),
+          eq(depositEvents.idempotencyKey, key),
+          isNull(depositEvents.deletedAt),
+          depositEventLinksLive,
+        ),
+      )
+      .limit(1);
+    return rows[0] ? depositEventToDomain(rows[0]) : null;
+  }
+
+  async tombstone(userId: UserId, eventId: string): Promise<void> {
+    await this.db
+      .update(depositEvents)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(depositEvents.userId, userId.value), eq(depositEvents.id, eventId), isNull(depositEvents.deletedAt)));
+  }
+
+  async tombstonedCount(userId: UserId, key: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(depositEvents)
+      .where(and(eq(depositEvents.userId, userId.value), eq(depositEvents.idempotencyKey, key), isNotNull(depositEvents.deletedAt)));
+    return Number(row?.n ?? 0);
+  }
+
+  /** Standalone write, for events that move no money (INSTALMENT_MISSED). */
+  async append(userId: UserId, event: NewDepositEvent): Promise<DepositEvent> {
+    return this.db.transaction(async (tx) => insertDepositEvent(tx as unknown as Database, userId, event, new Date()));
+  }
+}
+
+/**
+ * D1: an event is live only while the transactions it links are live. Undoing the
+ * batch that wrote it (tombstoning its legs) therefore removes it from status
+ * derivation and idempotency lookups, and a redo (restoring the legs) brings it back.
+ */
+const depositEventLinksLive = sql`(${depositEvents.transactionId} IS NULL OR EXISTS (SELECT 1 FROM transactions lt WHERE lt.id = ${depositEvents.transactionId} AND lt.deleted_at IS NULL)) AND (${depositEvents.earningsTransactionId} IS NULL OR EXISTS (SELECT 1 FROM transactions le WHERE le.id = ${depositEvents.earningsTransactionId} AND le.deleted_at IS NULL))`;
+
+/**
+ * Writes one deposit event inside the caller's SQL transaction. A row holding the
+ * same key whose legs were undone is tombstoned first, so a retry after an undo is
+ * not blocked by the live-key unique index; a genuinely live duplicate still is.
+ */
+export async function insertDepositEvent(q: Database, userId: UserId, event: NewDepositEvent, at: Date): Promise<DepositEvent> {
+  await q
+    .update(depositEvents)
+    .set({ deletedAt: at })
+    .where(
+      and(
+        eq(depositEvents.userId, userId.value),
+        eq(depositEvents.idempotencyKey, event.idempotencyKey),
+        isNull(depositEvents.deletedAt),
+        sql`NOT (${depositEventLinksLive})`,
+      ),
+    );
+  const id = newUuid();
+  await q.insert(depositEvents).values({
+    id,
+    userId: userId.value,
+    accountId: event.accountId.value,
+    kind: event.kind,
+    effectiveOn: event.effectiveOn.toISO(),
+    instalmentNo: event.instalmentNo,
+    amountMinor: event.amount?.toMinorNumber() ?? null,
+    currency: event.amount?.currency.code ?? Currency.reporting.code,
+    transactionId: event.transactionId,
+    earningsTransactionId: event.interestTransactionId,
+    renewedToAccountId: event.renewedToAccountId?.value ?? null,
+    detailsJson: JSON.stringify(event.details),
+    idempotencyKey: event.idempotencyKey,
+  });
+  return { ...event, id };
+}
+
+/* ── Slice 3: scheme contribution rows ── */
+
+/** A scheme row counts only while every transaction it links is live (an undo drops it). */
+const schemeRowLinksLive = sql`(${schemeContributions.transactionId} IS NULL OR EXISTS (SELECT 1 FROM transactions st WHERE st.id = ${schemeContributions.transactionId} AND st.deleted_at IS NULL)) AND (${schemeContributions.equityTransactionId} IS NULL OR EXISTS (SELECT 1 FROM transactions se WHERE se.id = ${schemeContributions.equityTransactionId} AND se.deleted_at IS NULL))`;
+
+type SchemeContributionRow = typeof schemeContributions.$inferSelect;
+
+/** Inserts one scheme row; a dead row under the same key (its legs undone) is tombstoned first. */
+/** One deposit_terms row (slice 3b: with the SIP config when a deposit is opened with one). */
+function depositTermsRow(userId: UserId, input: DepositTermsInput, sip: SipConfig | null) {
+  const open = sip ? [...sip.segments].reverse().find((plan) => plan.endOn === null) : undefined;
+  return {
+    id: newUuid(),
+    userId: userId.value,
+    accountId: input.accountId.value,
+    kind: input.kind,
+    currency: input.currency.code,
+    principalMinor: input.principal?.toMinorNumber() ?? null,
+    instalmentMinor: input.instalment?.toMinorNumber() ?? null,
+    months: input.months ?? null,
+    interestRateScaled: input.rate?.toScaledNumber() ?? null,
+    dayCountConvention: input.rate?.dayCount ?? ("ACT_365F" as const),
+    accrualBasis: input.accrualBasis,
+    compounding: input.compounding,
+    payout: input.payout,
+    openedOn: input.openedOn.toISO(),
+    maturesOn: input.maturesOn?.toISO() ?? null,
+    prematurePenaltyPercentScaled: input.prematurePenalty?.toScaledNumber() ?? null,
+    npsTier: input.npsTier ?? null,
+    extensionBlocks: input.extensionBlocks ?? null,
+    autoDebit: input.autoDebit ?? true,
+    updatedAt: new Date(),
+    sipJson: sip ? sipToJson(sip) : null,
+    sipDay: open?.day ?? null,
+  };
+}
+
+export async function insertSchemeRow(q: Database, userId: UserId, row: NewSchemeRow): Promise<void> {
+  await q
+    .update(schemeContributions)
+    .set({ deletedAt: new Date() })
+    .where(
+      and(
+        eq(schemeContributions.userId, userId.value),
+        eq(schemeContributions.idempotencyKey, row.idempotencyKey),
+        isNull(schemeContributions.deletedAt),
+        sql`NOT (${schemeRowLinksLive})`,
+      ),
+    );
+  await q.insert(schemeContributions).values({
+    id: newUuid(),
+    userId: userId.value,
+    accountId: row.accountId,
+    kind: row.kind,
+    contributedOn: row.on.toISO(),
+    financialYear: row.financialYear,
+    amountMinor: row.amount.toMinorNumber(),
+    employeeMinor: row.employee.toMinorNumber(),
+    employerMinor: row.employer.toMinorNumber(),
+    voluntaryMinor: row.voluntary.toMinorNumber(),
+    currency: row.amount.currency.code,
+    npsScheme: row.npsScheme,
+    unitsScaled: row.units?.toScaledNumber() ?? null,
+    navScaled: row.nav?.toScaledNumber() ?? null,
+    source: row.source,
+    sipDueOn: row.sipDueOn?.toISO() ?? null,
+    transactionId: row.transactionId,
+    equityTransactionId: row.equityTransactionId,
+    fromAccountId: row.fromAccountId,
+    idempotencyKey: row.idempotencyKey,
+  });
+}
+
+export function schemeRowToDomain(row: SchemeContributionRow): SchemeRow {
+  const currency = Currency.of(row.currency);
+  const money = (minor: number) => Money.fromMinor(minor, currency);
+  return {
+    id: row.id,
+    kind: row.kind,
+    on: CalendarDate.parse(row.contributedOn),
+    financialYear: row.financialYear,
+    amount: money(row.amountMinor),
+    employee: money(row.employeeMinor),
+    employer: money(row.employerMinor),
+    voluntary: money(row.voluntaryMinor),
+    npsScheme: row.npsScheme,
+    units: row.unitsScaled === null ? null : Quantity.fromScaled(row.unitsScaled),
+    nav: row.navScaled === null ? null : UnitPrice.fromScaled(row.navScaled, currency),
+    source: row.source,
+    sipDueOn: row.sipDueOn ? CalendarDate.parse(row.sipDueOn) : null,
+    transactionId: row.transactionId,
+    equityTransactionId: row.equityTransactionId,
+    fromAccountId: row.fromAccountId,
+    derived: false,
+  };
+}
+
+/** A legacy deposit_contributions FY row, read as a passbook year total. */
+export function legacyToSchemeRow(kind: SchemeKind, row: typeof depositContributions.$inferSelect): SchemeRow {
+  const currency = Currency.of(row.currency);
+  const money = (minor: number) => Money.fromMinor(minor, currency);
+  const epf = kind === "EPF";
+  return {
+    id: LEGACY_ROW_PREFIX + row.id,
+    kind: "PASSBOOK_YEAR",
+    on: FinancialYear.parse(row.financialYear).start,
+    financialYear: row.financialYear,
+    amount: epf ? money(row.employeeMinor + row.employerMinor + row.voluntaryMinor) : money(row.amountMinor),
+    employee: money(row.employeeMinor),
+    employer: money(row.employerMinor),
+    voluntary: money(row.voluntaryMinor),
+    npsScheme: null,
+    units: null,
+    nav: null,
+    source: "IMPORT",
+    sipDueOn: null,
+    transactionId: null,
+    equityTransactionId: null,
+    fromAccountId: null,
+    derived: false,
+  };
+}
+
+/** Legacy + stored + derived SIP rows for one account, oldest first. */
+export function schemeAccountRows(
+  kind: SchemeKind,
+  legacy: readonly (typeof depositContributions.$inferSelect)[],
+  stored: readonly SchemeContributionRow[],
+  sipJson: string | null,
+  asOf: CalendarDate,
+): SchemeAccountRows {
+  const all = [...legacy.map((row) => legacyToSchemeRow(kind, row)), ...stored.map(schemeRowToDomain)];
+  const sip = sipFromJson(sipJson, Currency.of);
+  // AUTO segments assume due dates paid (derived rows, flagged `derived`); MANUAL segments add nothing.
+  const derived = deriveSipConfigRows(kind, sip, all, asOf);
+  return { rows: [...all, ...derived].sort((a, b) => a.on.compareTo(b.on)), sip };
+}
+
+function depositEventToDomain(row: typeof depositEvents.$inferSelect): DepositEvent {
+  const currency = Currency.of(row.currency);
+  return {
+    id: row.id,
+    accountId: AccountId.from(row.accountId),
+    kind: row.kind,
+    effectiveOn: CalendarDate.parse(row.effectiveOn),
+    instalmentNo: row.instalmentNo,
+    amount: row.amountMinor === null ? null : Money.fromMinor(row.amountMinor, currency),
+    transactionId: row.transactionId,
+    interestTransactionId: row.earningsTransactionId,
+    renewedToAccountId: row.renewedToAccountId ? AccountId.from(row.renewedToAccountId) : null,
+    details: JSON.parse(row.detailsJson) as Record<string, string>,
+    idempotencyKey: row.idempotencyKey,
+  };
 }
 
 type DepositTermsRow = typeof depositTerms.$inferSelect;
@@ -3629,17 +4150,38 @@ export const DepositMapper = {
     contributions: readonly DepositContributionRow[],
     rates: readonly SchemeRateRow[],
     holdings: readonly NpsHoldingRow[],
+    missedInstalments: readonly number[] = [],
+    /** Slice 2b: recorded paid RD instalments. Always a list for a stored RD. */
+    paidInstalments: readonly number[] = [],
+    /** Slice 3: every live dated scheme row of the user, and the date SIPs derive to. */
+    scheme: { rows: readonly SchemeContributionRow[]; asOf: CalendarDate } = { rows: [], asOf: CalendarDate.fromUtcInstant(new Date()) },
+    paidInstalmentDates: readonly { readonly instalmentNo: Ordinal; readonly paidOn: CalendarDate }[] = [],
+    /** Phase 2 step 2: official dated rates; defaults to the yearly code table. */
+    official: Readonly<Record<OfficialRateScheme, RateTimeline>> = { PPF: RateTimeline.fromYearly("PPF"), EPF: RateTimeline.fromYearly("EPF") },
   ): DepositProduct | null {
     const currency = Currency.of(row.currency);
     const rate = (): Rate =>
       Rate.fromScaled(row.interestRateScaled ?? 0, row.dayCountConvention);
     const mine = contributions.filter((entry) => entry.accountId === row.accountId);
-    const rateMap = (schemeKey: string) =>
-      new Map(
-        rates
-          .filter((entry) => entry.schemeKey === schemeKey || entry.schemeKey === row.accountId)
-          .map((entry) => [entry.financialYear, Rate.fromScaled(entry.rateScaled, "ACT_365F")]),
-      );
+    // FY overrides (deposit-wallet-sync.md): the owner's shared FY rates, overlaid by
+    // this account's own FY rates — built in that order so precedence never depends on
+    // row order. Phase 2 step 2: official rates are a dated timeline (`officialRates`),
+    // consulted per month only where no FY override exists.
+    const rateMap = (schemeKey: OfficialRateScheme) => {
+      const map = new Map<string, Rate>();
+      for (const entry of rates) if (entry.schemeKey === schemeKey) map.set(entry.financialYear, Rate.fromScaled(entry.rateScaled, "ACT_365F"));
+      for (const entry of rates) if (entry.schemeKey === row.accountId) map.set(entry.financialYear, Rate.fromScaled(entry.rateScaled, "ACT_365F"));
+      return map;
+    };
+
+    const schemeKind: SchemeKind | null = row.kind === "PPF" || row.kind === "EPF" || row.kind === "NPS" ? row.kind : null;
+    const accountRows = schemeKind
+      ? schemeAccountRows(schemeKind, mine, scheme.rows.filter((entry) => entry.accountId === row.accountId), row.sipJson, scheme.asOf).rows
+      : [];
+    const effective = effectiveRows(accountRows);
+    // Phase 2: recorded actual interest per FY (INTEREST_CREDIT rows; never contributions).
+    const actualInterest = actualInterestByFinancialYear(accountRows);
+    const openings = effective.filter((entry) => entry.kind === "OPENING_BALANCE").map((entry) => ({ on: entry.on, amount: entry.amount }));
 
     switch (row.kind) {
       case "FIXED_DEPOSIT": {
@@ -3666,43 +4208,78 @@ export const DepositMapper = {
           openedOn: CalendarDate.parse(row.openedOn),
           months: Months(row.months),
           compounding: row.compounding,
+          missedInstalments: missedInstalments.length > 0 ? missedInstalments.map((n) => Ordinal(n)) : undefined,
+          // Auto-debit: every due instalment is paid unless marked missed.
+          paidInstalments: row.autoDebit ? undefined : paidInstalments.map((n) => Ordinal(n)),
+          // Recorded payments carry their actual dates, also on auto-debit RDs.
+          paidInstalmentDates,
+          autoDebit: row.autoDebit,
+          prematureWithdrawalPenalty:
+            row.prematurePenaltyPercentScaled === null
+              ? undefined
+              : Percentage.fromScaled(row.prematurePenaltyPercentScaled),
         });
       }
       case "PPF":
         return new PublicProvidentFund(account, {
           openedOn: CalendarDate.parse(row.openedOn),
-          contributions: mine.map((entry) => ({
-            financialYear: entry.financialYear,
-            amount: Money.fromMinor(entry.amountMinor, Currency.of(entry.currency)),
-          })),
+          // Passbook years (legacy FY rows included) are FY lumps; dated rows keep their dates.
+          contributions: effective
+            .filter((entry) => entry.kind === "PASSBOOK_YEAR")
+            .map((entry) => ({ financialYear: entry.financialYear, amount: entry.amount })),
+          dated: effective.filter((entry) => entry.kind === "CONTRIBUTION").map((entry) => ({ on: entry.on, amount: entry.amount })),
+          openingBalances: openings,
+          // Every year uses its own rate (official, yours, or this account's); the
+          // account's single rate covers only years with none — e.g. not yet notified.
           ratesByFinancialYear: rateMap("PPF"),
+          officialRates: official.PPF,
+          rate: row.interestRateScaled === null ? undefined : Rate.fromScaled(row.interestRateScaled, "ACT_365F"),
           extensionBlocks: row.extensionBlocks === null ? undefined : Count(row.extensionBlocks),
+          actualInterestByFinancialYear: actualInterest.size > 0 ? actualInterest : undefined,
         });
       case "EPF":
         return new EmployeeProvidentFund(account, {
           openedOn: CalendarDate.parse(row.openedOn),
-          contributions: mine.map((entry) => ({
-            financialYear: entry.financialYear,
-            employee: Money.fromMinor(entry.employeeMinor, Currency.of(entry.currency)),
-            employer: Money.fromMinor(entry.employerMinor, Currency.of(entry.currency)),
-            voluntary: Money.fromMinor(entry.voluntaryMinor, Currency.of(entry.currency)),
+          // Monthly rows fold into FY totals; a passbook year replaces its months (no double count).
+          // Only rows dated up to asOf (2026-12-22, QA R1): value counts the running FY's
+          // contributions, so a pre-entered future row must not count before Invested does.
+          contributions: [...yearTotals(effective.filter((entry) => !entry.on.isAfter(scheme.asOf)), currency).values()].map((total) => ({
+            financialYear: total.financialYear,
+            employee: total.employee,
+            employer: total.employer,
+            voluntary: total.voluntary,
           })),
+          openingBalances: openings,
           ratesByFinancialYear: rateMap("EPF"),
+          officialRates: official.EPF,
           // ₹2.5 lakh from FY2021-22; stored per user would be better once a
           // second threshold exists, and hard-coding it here would hide it.
           taxableContributionThreshold: Money.fromRupees("250000", currency),
+          actualInterestByFinancialYear: actualInterest.size > 0 ? actualInterest : undefined,
         });
-      case "NPS":
+      case "NPS": {
+        // A statement figure in nps_holdings is the total for its scheme and
+        // overrides units summed from contribution rows for that scheme.
+        const statement = holdings
+          .filter((entry) => entry.accountId === row.accountId)
+          .map((entry) => ({ scheme: entry.scheme, units: Quantity.fromScaled(entry.unitsScaled) }));
+        const fromRows = npsUnitsFromRows(effective);
+        const covered = new Set(statement.filter((entry) => !entry.units.isZero).map((entry) => entry.scheme));
+        const derivedHoldings = [...fromRows.units.entries()]
+          .filter(([scheme]) => !covered.has(scheme))
+          .map(([scheme, units]) => ({ scheme, units }));
         return new NationalPensionSystem(account, {
           tier: row.npsTier ?? "TIER_I",
           openedOn: CalendarDate.parse(row.openedOn),
-          holdings: holdings
-            .filter((entry) => entry.accountId === row.accountId)
-            .map((entry) => ({
-              scheme: entry.scheme,
-              units: Quantity.fromScaled(entry.unitsScaled),
-            })),
+          holdings: [...statement, ...derivedHoldings],
+          cost: fromRows.cost,
+          unitsPending: fromRows.pending && covered.size === 0,
+          schemeCodes: new Map(holdings
+            .filter((entry) => entry.accountId === row.accountId && entry.schemeCode)
+            .map((entry) => [entry.scheme, entry.schemeCode!] as const)),
+          pfmId: holdings.find((entry) => entry.accountId === row.accountId && entry.schemeCode)?.schemeCode?.slice(0, 5) ?? null,
         });
+      }
     }
   },
 };

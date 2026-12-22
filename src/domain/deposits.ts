@@ -28,6 +28,7 @@ import { UserId } from "@/core/kernel";
 import { Currency, Money, type RoundingMode } from "@/core/money";
 import { Percentage, Quantity, Rate, UnitPrice } from "@/core/numeric";
 import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
+import type { RateTimeline } from "@/domain/scheme-rate-history";
 import { Count, Days, Ordinal, type Months } from "@/core/units";
 import { Account, AccountId, AccountType } from "@/domain/accounts";
 import type { BalanceSource } from "@/domain/assets";
@@ -116,6 +117,33 @@ export interface AccrualRow {
   readonly closing: Money;
   /** What produced this row, so a figure on screen can be explained. */
   readonly note: string;
+  /**
+   * Phase 2 (deposit-wallet-sync.md): Kosh's own computed interest, set only when a
+   * recorded actual figure (passbook / Wallet) replaced it in `interest`.
+   */
+  readonly estimatedInterest?: Money;
+}
+
+/** "2024-25 at 7.10% — passbook ₹X (estimate ₹Y, diff +₹Z)" for a replaced estimate. */
+function actualInterestNote(base: string, actual: Money, estimate: Money): string {
+  const diff = actual.minus(estimate);
+  const sign = diff.isPositive ? "+" : diff.isNegative ? "−" : "";
+  const magnitude = diff.isNegative ? diff.negated() : diff;
+  return `${base} — passbook ₹${actual.toDecimalString()} (estimate ₹${estimate.toDecimalString()}, diff ${sign}₹${magnitude.toDecimalString()})`;
+}
+
+/**
+ * "2024-25 at 7.10%" for a one-rate year; "2017-18 at 7.78% avg (7.90/7.80/7.60%)"
+ * when its months used several (PPF quarters). Display only.
+ */
+function rateNote(label: string, months: readonly (Rate | undefined)[]): string {
+  const rated = months.filter((rate): rate is Rate => rate !== undefined);
+  if (rated.length === 0) return `${label} — no rate notified`;
+  const distinct: Rate[] = [];
+  for (const rate of rated) if (distinct.length === 0 || distinct[distinct.length - 1].scaled !== rate.scaled) distinct.push(rate);
+  if (distinct.length === 1) return `${label} at ${distinct[0].percent.toFixed(2)}%`;
+  const average = Rate.fromScaled(rated.reduce((sum, rate) => sum + rate.scaled, 0n) / BigInt(rated.length), distinct[0].dayCount);
+  return `${label} at ${average.percent.toFixed(2)}% avg (${distinct.map((rate) => rate.percent.toFixed(2)).join("/")}%)`;
 }
 
 /** A deposit's whole life, period by period. */
@@ -216,6 +244,50 @@ export abstract class DepositProduct {
   toString(): string {
     return `${this.kind} ${this.account.code.toString()}`;
   }
+}
+
+/* ═══ Premature closure ═══════════════════════════════════════════════ */
+
+export interface PrematureClosureOptions {
+  /**
+   * The bank's card rate for the tenure actually held, when the holder knows it.
+   * Defaults to the contracted rate — an assumption the UI must label.
+   */
+  readonly heldPeriodRate?: Rate;
+  /** Overrides the stored penalty (e.g. the bank waived or changed it). */
+  readonly penalty?: Percentage;
+}
+
+export interface PrematureClosure {
+  readonly asOf: CalendarDate;
+  readonly effectiveRate: Rate;
+  /** FD: the principal. RD: the instalments actually paid. */
+  readonly principal: Money;
+  /** Interest the held period would have earned at the contracted rate. */
+  readonly contractedInterest: Money;
+  /** Interest at the effective rate. */
+  readonly interestEarned: Money;
+  /** contractedInterest − interestEarned: the penalty, shown as reduced interest. */
+  readonly penaltyImpact: Money;
+  /** Payout FD only: interest already paid out before closure. */
+  readonly alreadyPaidOut: Money;
+  /** Payout FD only: paid-out interest above the recomputed amount, taken back from principal. */
+  readonly clawback: Money;
+  /** What the bank pays on closure. */
+  readonly proceeds: Money;
+}
+
+/**
+ * min(contracted, held-period card rate) − penalty, floored at zero.
+ *
+ * `Percentage` is scaled 1e6 and `Rate` 1e10, so the penalty is widened by 1e4
+ * rather than converted through a decimal string — a 1% penalty must subtract
+ * exactly 1.0000000000 from the rate, not 0.9999999999.
+ */
+export function effectiveClosureRate(contracted: Rate, heldPeriodRate?: Rate, penalty?: Percentage): Rate {
+  const base = heldPeriodRate && heldPeriodRate.scaled < contracted.scaled ? heldPeriodRate.scaled : contracted.scaled;
+  const reduced = base - (penalty ? BigInt(penalty.toScaledNumber()) * 10n ** 4n : 0n);
+  return Rate.fromScaled(reduced > 0n ? reduced : 0n, contracted.dayCount);
 }
 
 /* ═══ FixedDeposit ════════════════════════════════════════════════════ */
@@ -335,22 +407,83 @@ export class FixedDeposit extends DepositProduct {
    * The penalty is a *rate reduction*, not a fee: Indian banks recompute the whole
    * period at the lower rate rather than deducting a charge, which produces a
    * different (smaller) number than subtracting a percentage of the interest.
+   * Equivalent to `prematureClosure(asOf).proceeds` with the card rate for the
+   * held period assumed equal to the contracted rate.
    */
   prematureWithdrawalValue(asOf: CalendarDate): Money {
-    const penalty = this.terms.prematureWithdrawalPenalty;
-    if (!penalty || asOf.isOnOrAfter(this.terms.maturesOn)) return this.valueOn(asOf);
+    return this.prematureClosure(asOf).proceeds;
+  }
 
-    /*
-     * `Percentage` is scaled 1e6 and `Rate` 1e10, so the penalty is widened by
-     * 1e4 rather than converted through a decimal string — a 1% penalty must
-     * subtract exactly 1.0000000000 from the rate, not 0.9999999999.
-     */
-    const reduced = Rate.fromScaled(
-      this.terms.rate.scaled - BigInt(penalty.toScaledNumber()) * 10n ** 4n,
-      this.terms.rate.dayCount,
-    );
-    const penalised = new FixedDeposit(this.account, { ...this.terms, rate: reduced });
-    return penalised.valueOn(asOf);
+  /**
+   * The full premature-closure breakdown (slice 2).
+   *
+   * Effective rate = min(contracted, card rate for the period actually held) − penalty,
+   * floored at zero. The card rate is rarely known to the app, so the caller may
+   * supply it and it defaults to the contracted rate. Interest for the held period
+   * uses the effective rate and the deposit's own compounding. For a payout FD the
+   * interest already paid out at the contracted rate is compared with the
+   * recomputed amount; any excess is clawed back from the principal.
+   */
+  prematureClosure(asOf: CalendarDate, options: PrematureClosureOptions = {}): PrematureClosure {
+    if (asOf.isBefore(this.terms.openedOn)) {
+      throw new RangeError(`${this.displayName} was not open on ${asOf.toISO()}.`);
+    }
+    const atOrAfterMaturity = asOf.isOnOrAfter(this.terms.maturesOn);
+    const penalty = atOrAfterMaturity
+      ? undefined
+      : options.penalty ?? this.terms.prematureWithdrawalPenalty;
+    const effective = atOrAfterMaturity
+      ? this.terms.rate
+      : effectiveClosureRate(this.terms.rate, options.heldPeriodRate, penalty);
+    const principal = this.terms.principal;
+    const contracted = this.interestFor(this.terms.rate, asOf);
+    const earned = this.interestFor(effective, asOf);
+    const alreadyPaidOut =
+      this.terms.payout === "PERIODIC_PAYOUT" ? this.paidOutBy(asOf) : Money.zero(this.currency);
+    const net = earned.minus(alreadyPaidOut);
+    const clawback = net.isNegative ? net.negated() : Money.zero(this.currency);
+    return {
+      asOf,
+      effectiveRate: effective,
+      principal,
+      contractedInterest: contracted,
+      interestEarned: earned,
+      penaltyImpact: contracted.minus(earned),
+      alreadyPaidOut,
+      clawback,
+      proceeds: principal.plus(net),
+    };
+  }
+
+  /** Total interest for the held period at `rate`, payout or not. */
+  private interestFor(rate: Rate, asOf: CalendarDate): Money {
+    if (this.terms.payout === "CUMULATIVE") {
+      return new FixedDeposit(this.account, { ...this.terms, rate }).valueOn(asOf).minus(this.terms.principal);
+    }
+    const end = CalendarDate.min(asOf, this.terms.maturesOn);
+    if (this.terms.interestType === "SIMPLE") {
+      return simpleInterest(this.terms.principal, rate, Days(this.terms.openedOn.daysUntil(end)));
+    }
+    const periods = this.periodsBetween(this.terms.openedOn, end);
+    const perPeriod = FixedDeposit.onePeriod(this.terms.principal, rate, this.terms.compounding);
+    const stubDays = Math.max(0, this.periodEnd(periods).daysUntil(end));
+    return perPeriod.times(periods).plus(simpleInterest(this.terms.principal, rate, Days(stubDays)));
+  }
+
+  /** Interest a payout FD has already paid out by `asOf`: whole periods at the contracted rate. */
+  private paidOutBy(asOf: CalendarDate): Money {
+    const end = CalendarDate.min(asOf, this.terms.maturesOn);
+    if (this.terms.interestType === "SIMPLE") {
+      const periods = this.periodsBetween(this.terms.openedOn, end);
+      if (periods === 0) return Money.zero(this.currency);
+      return simpleInterest(this.terms.principal, this.terms.rate, Days(this.terms.openedOn.daysUntil(this.periodEnd(periods))));
+    }
+    return this.periodicPayout().times(this.periodsBetween(this.terms.openedOn, end));
+  }
+
+  private static onePeriod(principal: Money, rate: Rate, compounding: CompoundingFrequency): Money {
+    const factor = compoundFactor(rate, compounding, Count(1));
+    return principal.timesRatio(factor.numerator, factor.denominator, "HALF_UP").minus(principal);
   }
 
   override schedule(): AccrualSchedule {
@@ -420,8 +553,27 @@ export interface RecurringDepositTerms {
    * quietly assumed every instalment arrived would overstate the maturity value.
    */
   readonly missedInstalments?: readonly Ordinal[];
+  /**
+   * Instalments recorded as paid, by 1-based number (slice 2b, 2026-12-21).
+   *
+   * When present, ONLY these instalments count as money in: an instalment that is
+   * due but unrecorded is overdue, earns nothing and adds nothing to value,
+   * deposited, maturity or closure figures. The repository always supplies it for
+   * a stored RD. Absent means a hypothetical RD (the entry preview), whose
+   * schedule assumes every non-missed instalment arrives.
+   */
+  readonly paidInstalments?: readonly Ordinal[];
+  /** Actual dates of recorded payments, absent only for hypothetical projections. */
+  readonly paidInstalmentDates?: readonly { readonly instalmentNo: Ordinal; readonly paidOn: CalendarDate }[];
+  /**
+   * Auto-debit (0039): every due instalment is taken by the bank, so the loader
+   * leaves `paidInstalments` unset and only missed marks are excluded. Absent = true.
+   */
+  readonly autoDebit?: boolean;
   /** Penalty per missed instalment — commonly ₹1–₹2 per ₹100 per month. */
   readonly missedInstalmentPenalty?: Money;
+  /** Rate reduction on closing early — same convention as an FD (assumption: most banks use 1%). */
+  readonly prematureWithdrawalPenalty?: Percentage;
 }
 
 /**
@@ -455,7 +607,18 @@ export class RecurringDeposit extends DepositProduct {
     return (this.terms.missedInstalments ?? []).includes(Ordinal(instalment));
   }
 
-  /** Instalment `n` is paid at the start of month `n`. */
+  /** Whether instalment `n` counts as money in (see `paidInstalments`). */
+  private counted(instalment: number): boolean {
+    if (this.missed(instalment)) return false;
+    const paid = this.terms.paidInstalments;
+    return paid === undefined || paid.includes(Ordinal(instalment));
+  }
+
+  private paymentDate(n: number): CalendarDate {
+    return this.terms.paidInstalmentDates?.find((payment) => payment.instalmentNo === n)?.paidOn ?? this.instalmentDate(n);
+  }
+
+  /** Contractual due date; actual recorded dates may differ. */
   private instalmentDate(n: number): CalendarDate {
     return this.terms.openedOn.plusMonths(n - 1);
   }
@@ -466,9 +629,9 @@ export class RecurringDeposit extends DepositProduct {
 
     let total = Money.zero(this.currency);
     for (let n = 1; n <= this.terms.months; n += 1) {
-      const paidOn = this.instalmentDate(n);
-      if (paidOn.isAfter(effective)) break;
-      if (this.missed(n)) continue;
+      const paidOn = this.paymentDate(n);
+      if (paidOn.isAfter(asOf)) continue;
+      if (!this.counted(n)) continue;
 
       // Whole compounding periods this instalment has completed.
       const perYear = periodsPerYear(this.terms.compounding);
@@ -482,9 +645,8 @@ export class RecurringDeposit extends DepositProduct {
       let value = this.terms.instalment.timesRatio(factor.numerator, factor.denominator, "HALF_UP");
 
       // Simple interest on the months that do not complete a period, as banks pay.
-      const stubMonths = Math.max(0, monthsHeld - periods * monthsPerPeriod);
-      if (stubMonths > 0) {
-        const stubDays = paidOn.plusMonths(periods * monthsPerPeriod).daysUntil(effective);
+      const stubDays = Math.max(0, paidOn.plusMonths(periods * monthsPerPeriod).daysUntil(effective));
+      if (stubDays > 0) {
         value = value.plus(simpleInterest(value, this.terms.rate, Days(Math.max(0, stubDays))));
       }
       total = total.plus(value);
@@ -505,6 +667,64 @@ export class RecurringDeposit extends DepositProduct {
     return this.valueOn(this.maturesOn);
   }
 
+  /** The date instalment `n` (1-based) falls due. */
+  instalmentDueOn(n: number): CalendarDate {
+    return this.instalmentDate(n);
+  }
+
+  /** Instalment numbers due on or before `asOf`. */
+  instalmentsDueBy(asOf: CalendarDate): number[] {
+    const due: number[] = [];
+    for (let n = 1; n <= this.terms.months; n += 1) {
+      if (this.instalmentDate(n).isAfter(asOf)) break;
+      due.push(n);
+    }
+    return due;
+  }
+
+  /** What has gone in by `asOf`: due instalments that count (recorded paid, not missed). */
+  depositedBy(asOf: CalendarDate): Money {
+    let paid = 0;
+    for (let n = 1; n <= this.terms.months; n += 1) {
+      if (this.counted(n) && this.paymentDate(n).isOnOrBefore(asOf)) paid += 1;
+    }
+    return this.terms.instalment.times(paid);
+  }
+
+  /**
+   * Closing an RD early: the instalments actually paid, valued at
+   * min(contracted, held-period card rate) − penalty. Missed-instalment penalties
+   * still apply. Bank-specific rules (e.g. no interest under 3 months at some
+   * banks) are not modelled — see the plan's assumptions.
+   */
+  prematureClosure(asOf: CalendarDate, options: PrematureClosureOptions = {}): PrematureClosure {
+    if (asOf.isBefore(this.terms.openedOn)) {
+      throw new RangeError(`${this.displayName} was not open on ${asOf.toISO()}.`);
+    }
+    const atOrAfterMaturity = asOf.isOnOrAfter(this.maturesOn);
+    const penalty = atOrAfterMaturity
+      ? undefined
+      : options.penalty ?? this.terms.prematureWithdrawalPenalty;
+    const effective = atOrAfterMaturity
+      ? this.terms.rate
+      : effectiveClosureRate(this.terms.rate, options.heldPeriodRate, penalty);
+    const deposited = this.depositedBy(asOf);
+    const contractedValue = this.valueOn(asOf);
+    const effectiveValue = new RecurringDeposit(this.account, { ...this.terms, rate: effective }).valueOn(asOf);
+    const zero = Money.zero(this.currency);
+    return {
+      asOf,
+      effectiveRate: effective,
+      principal: deposited,
+      contractedInterest: contractedValue.minus(deposited),
+      interestEarned: effectiveValue.minus(deposited),
+      penaltyImpact: contractedValue.minus(effectiveValue),
+      alreadyPaidOut: zero,
+      clawback: zero,
+      proceeds: effectiveValue,
+    };
+  }
+
   override schedule(): AccrualSchedule {
     const rows: AccrualRow[] = [];
     let previous = Money.zero(this.currency);
@@ -512,14 +732,14 @@ export class RecurringDeposit extends DepositProduct {
     for (let n = 1; n <= this.terms.months; n += 1) {
       const on = this.instalmentDate(n).plusMonths(1);
       const value = this.valueOn(on);
-      const contribution = this.missed(n) ? Money.zero(this.currency) : this.terms.instalment;
+      const contribution = this.counted(n) ? this.terms.instalment : Money.zero(this.currency);
       rows.push({
         on,
         opening: previous,
         contribution,
         interest: value.minus(previous).minus(contribution),
         closing: value,
-        note: this.missed(n) ? `Instalment ${n} missed` : `Instalment ${n}`,
+        note: this.missed(n) ? `Instalment ${n} missed` : this.counted(n) ? `Instalment ${n}` : `Instalment ${n} not recorded`,
       });
       previous = value;
     }
@@ -534,10 +754,35 @@ export interface PpfTerms {
   readonly openedOn: CalendarDate;
   /** Contributions, by financial-year label (`"2026-27"`). */
   readonly contributions: readonly { readonly financialYear: string; readonly amount: Money }[];
-  /** Rate per financial year — PPF is re-notified quarterly, effectively annually. */
+  /**
+   * FY rate overrides (this account's own, else the owner's shared), applied to all
+   * twelve months of the year. Phase 2 step 2: official rates live in `officialRates`.
+   */
   readonly ratesByFinancialYear: ReadonlyMap<string, Rate>;
+  /**
+   * Phase 2 step 2: the official dated series (quarterly). Each month accrues at
+   * its own rate. Precedence per month: FY override > this > `rate`.
+   */
+  readonly officialRates?: RateTimeline;
+  /**
+   * 2026-12-22: the account's own rate, entered like an RD's (owner request). Used
+   * for every month with no FY override and no official rate.
+   */
+  readonly rate?: Rate;
   /** Extensions taken after the initial 15 years, in 5-year blocks. */
   readonly extensionBlocks?: Count;
+  /**
+   * Slice 3: dated deposits (scheme_contributions). They count toward their FY's
+   * ₹1.5L ceiling together with any FY lump in `contributions`.
+   */
+  readonly dated?: readonly { readonly on: CalendarDate; readonly amount: Money }[];
+  /** Slice 3: balances carried in from before tracking. Not a contribution: no ceiling applies. */
+  readonly openingBalances?: readonly { readonly on: CalendarDate; readonly amount: Money }[];
+  /**
+   * Phase 2: actual interest credited per FY (passbook / Wallet). Replaces the
+   * computed interest of that FY; later years compound from the actual closing.
+   */
+  readonly actualInterestByFinancialYear?: ReadonlyMap<string, Money>;
 }
 
 /** The statutory ceiling on a year's PPF contribution. */
@@ -546,6 +791,9 @@ export const PPF_ANNUAL_LIMIT = Money.fromRupees("150000");
 export const PPF_ANNUAL_MINIMUM = Money.fromRupees("500");
 const PPF_INITIAL_YEARS = 15;
 const PPF_EXTENSION_YEARS = 5;
+/** Premature closure: five complete FYs after the opening FY, at 1% less interest. */
+const PPF_PREMATURE_YEARS = 5;
+const PPF_PREMATURE_PENALTY = "1";
 
 /**
  * A Public Provident Fund account.
@@ -556,9 +804,9 @@ const PPF_EXTENSION_YEARS = 5;
  * above the ceiling earns no interest at all and is returned, so a projection that
  * accepted ₹2 lakh would overstate the balance for fifteen years.
  *
- * Interest is credited **annually**, on the lowest balance between the 5th and the
- * end of the month, but the annual credit is what the passbook shows and what a
- * tax return needs, so that is what this computes.
+ * Interest is worked out monthly on the lowest balance between the 5th and the
+ * month end and credited annually at FY end (slice 3: the official rule, see
+ * {@link PublicProvidentFund.schedule}).
  */
 export class PublicProvidentFund extends DepositProduct {
   readonly kind = "PPF" as const;
@@ -569,7 +817,7 @@ export class PublicProvidentFund extends DepositProduct {
     readonly terms: PpfTerms,
   ) {
     super(account);
-    for (const contribution of terms.contributions) {
+    for (const contribution of this.yearContributions()) {
       if (contribution.amount.isGreaterThan(PPF_ANNUAL_LIMIT)) {
         throw new TypeError(
           `A PPF contribution of ${contribution.amount.toString()} in ${contribution.financialYear} ` +
@@ -581,6 +829,30 @@ export class PublicProvidentFund extends DepositProduct {
     if (terms.extensionBlocks !== undefined && !Number.isInteger(terms.extensionBlocks)) {
       throw new TypeError("PPF extends in whole five-year blocks.");
     }
+  }
+
+  /**
+   * A FY's rate for display: its override, else the official rate in force on
+   * 1 April, else the account rate. The maths uses {@link monthRate} per month;
+   * {@link ratesIn} lists a year with several rates.
+   */
+  rateFor(financialYear: string): Rate | undefined {
+    return this.monthRate(FinancialYear.parse(financialYear).start);
+  }
+
+  /** The rate a month accrues at (by its 1st): FY override > official timeline > account rate. */
+  monthRate(monthStart: CalendarDate): Rate | undefined {
+    return (
+      this.terms.ratesByFinancialYear.get(FinancialYear.containing(monthStart).label) ??
+      this.terms.officialRates?.rateOn(monthStart) ??
+      this.terms.rate
+    );
+  }
+
+  /** The twelve month rates of a FY, April first. */
+  ratesIn(financialYear: string): readonly (Rate | undefined)[] {
+    const year = FinancialYear.parse(financialYear);
+    return Array.from({ length: 12 }, (_, offset) => this.monthRate(year.start.plusMonths(offset)));
   }
 
   /** When the account matures, including any extension blocks taken. */
@@ -602,50 +874,73 @@ export class PublicProvidentFund extends DepositProduct {
    * balance the passbook does not.
    */
   yearsBelowMinimum(): readonly string[] {
-    return this.terms.contributions
+    return this.yearContributions()
       .filter((contribution) => contribution.amount.isLessThan(PPF_ANNUAL_MINIMUM))
       .map((contribution) => contribution.financialYear);
   }
 
+  /** FY totals: the FY lumps plus the dated deposits in each FY (opening balances excluded). */
+  yearContributions(): readonly { financialYear: string; amount: Money }[] {
+    const byYear = new Map<string, Money>();
+    for (const lump of this.terms.contributions) {
+      byYear.set(lump.financialYear, (byYear.get(lump.financialYear) ?? Money.zero(this.currency)).plus(lump.amount));
+    }
+    for (const deposit of this.terms.dated ?? []) {
+      const label = FinancialYear.containing(deposit.on).label;
+      byYear.set(label, (byYear.get(label) ?? Money.zero(this.currency)).plus(deposit.amount));
+    }
+    return [...byYear.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([financialYear, amount]) => ({ financialYear, amount }));
+  }
+
+  /**
+   * Every amount paid in, dated. An FY lump with no date is treated as paid on
+   * 1 April of its year — on or before the 5th, so it earns all twelve months,
+   * which is what the pre-slice-3 model assumed.
+   */
+  private deposits(): { on: CalendarDate; amount: Money }[] {
+    return [
+      ...this.terms.contributions.map((lump) => ({ on: FinancialYear.parse(lump.financialYear).start, amount: lump.amount })),
+      ...(this.terms.dated ?? []),
+      ...(this.terms.openingBalances ?? []),
+    ].sort((a, b) => a.on.compareTo(b.on));
+  }
+
+  /**
+   * The official monthly rule (owner decision, slice 3): interest for a month is
+   * on the **lowest balance between the close of the 5th and the month end**, and
+   * the year's interest is credited at FY end. Deposits only ever raise the
+   * balance, so the lowest balance is the balance at the close of the 5th: a
+   * deposit on or before the 5th earns that month, one on the 6th does not.
+   *
+   * One rounding per year: interest = Σ(monthly lowest balance) × rate ÷ 12.
+   */
   override schedule(): AccrualSchedule {
     const rows: AccrualRow[] = [];
-    const byYear = new Map(
-      this.terms.contributions.map((contribution) => [contribution.financialYear, contribution.amount]),
-    );
-
+    const deposits = this.deposits();
     let year = FinancialYear.containing(this.terms.openedOn);
+    const earliest = deposits[0]?.on;
+    if (earliest && earliest.isBefore(year.start)) year = FinancialYear.containing(earliest);
     let balance = Money.zero(this.currency);
     const end = this.maturesOn;
 
     while (year.end.isOnOrBefore(end)) {
-      const contribution = byYear.get(year.label) ?? Money.zero(this.currency);
-      const rate = this.terms.ratesByFinancialYear.get(year.label);
       const opening = balance;
-      const withContribution = balance.plus(contribution);
+      const month = this.accrueMonths(year, opening, deposits, 12);
+      const contribution = month.contribution;
+      const estimate = this.monthlyInterest(month.weighted);
+      const actual = this.terms.actualInterestByFinancialYear?.get(year.label);
+      const interest = actual ?? estimate;
+      const base = rateNote(year.label, this.ratesIn(year.label));
 
-      /*
-       * A full year's interest on this year's contribution, which assumes it was
-       * paid before the 5th of April.
-       *
-       * That is the standard advice and what every PPF calculator assumes, but it
-       * is an assumption: PPF pays on the lowest balance between the 5th and the
-       * month end, so a contribution made in March earns one month, not twelve.
-       * Modelling the month of each contribution would be more faithful; it needs
-       * a contribution date the passbook import does not yet carry, so the
-       * assumption is stated here rather than hidden.
-       */
-      const interest = rate
-        ? withContribution.timesRatio(rate.scaled, RATE_DENOMINATOR, "HALF_UP")
-        : Money.zero(this.currency);
-
-      balance = withContribution.plus(interest);
+      balance = month.balance.plus(interest);
       rows.push({
         on: year.end,
         opening,
         contribution,
         interest,
         closing: balance,
-        note: rate ? `${year.label} at ${rate.percent.toFixed(2)}%` : `${year.label} — no rate notified`,
+        note: actual ? actualInterestNote(base, actual, estimate) : base,
+        ...(actual ? { estimatedInterest: estimate } : {}),
       });
       year = year.next();
     }
@@ -653,9 +948,149 @@ export class PublicProvidentFund extends DepositProduct {
     return summarise(rows, this.currency);
   }
 
+  /** Σ(lowest × rate_scaled) in minor units → interest, one rounding: ÷ (RATE_DENOMINATOR × 12). */
+  private monthlyInterest(weighted: bigint): Money {
+    return Money.fromMinor(1n, this.currency).timesRatio(weighted, RATE_DENOMINATOR * 12n, "HALF_UP");
+  }
+
+  /**
+   * Walks the first `months` months of a FY: money paid in, Σ(monthly lowest
+   * balance), and Σ(monthly lowest balance in minor × that month's rate_scaled) —
+   * unrounded, so a year with one rate gives exactly lowestSum × rate.
+   */
+  private accrueMonths(
+    year: FinancialYear,
+    opening: Money,
+    deposits: readonly { on: CalendarDate; amount: Money }[],
+    months: number,
+  ): { balance: Money; contribution: Money; lowestSum: Money; weighted: bigint } {
+    let balance = opening;
+    let contribution = Money.zero(this.currency);
+    let lowestSum = Money.zero(this.currency);
+    let weighted = 0n;
+    for (let offset = 0; offset < months; offset += 1) {
+      const monthStart = year.start.plusMonths(offset);
+      const fifth = CalendarDate.of(monthStart.year, monthStart.month, 5);
+      const monthEnd = monthStart.endOfMonth();
+      let byFifth = Money.zero(this.currency);
+      let after = Money.zero(this.currency);
+      for (const deposit of deposits) {
+        if (deposit.on.isBefore(monthStart) || deposit.on.isAfter(monthEnd)) continue;
+        if (deposit.on.isOnOrBefore(fifth)) byFifth = byFifth.plus(deposit.amount);
+        else after = after.plus(deposit.amount);
+      }
+      balance = balance.plus(byFifth);
+      lowestSum = lowestSum.plus(balance);
+      weighted += balance.minor * (this.monthRate(monthStart)?.scaled ?? 0n);
+      balance = balance.plus(after);
+      contribution = contribution.plus(byFifth).plus(after);
+    }
+    return { balance, contribution, lowestSum, weighted };
+  }
+
+  /**
+   * Interest earned in the running FY but not yet credited (credit happens at FY
+   * end): the monthly rule over the months that have fully ended by `asOf`. A
+   * month still in progress earns nothing yet — its lowest balance is not known.
+   * Zero past maturity, with no rate notified, or before the account starts.
+   *
+   * 2026-12-22: added so PPF shows accrued interest like an RD/FD does between
+   * credits; crediting itself is unchanged (still at FY end, see schedule()).
+   */
+  accruedInRunningYear(asOf: CalendarDate, options: { daily?: boolean } = {}): Money {
+    const zero = Money.zero(this.currency);
+    const year = FinancialYear.containing(asOf);
+    if (year.end.isAfter(this.maturesOn)) return zero;
+    if (this.ratesIn(year.label).every((rate) => rate === undefined)) return zero;
+    const months = (() => {
+      let n = 0;
+      while (n < 12 && year.start.plusMonths(n).endOfMonth().isOnOrBefore(asOf)) n += 1;
+      return n;
+    })();
+    // 12: FY end — the schedule row already credits it.
+    if (months === 12) return zero;
+    const rows = this.schedule().rows;
+    const previous = rows.filter((row) => row.on.isBefore(year.start));
+    const opening = previous.length === 0 ? zero : previous[previous.length - 1].closing;
+    const deposits = this.deposits();
+    const endedMonths = this.accrueMonths(year, opening, deposits, months);
+    const ended = endedMonths.lowestSum;
+    const full = this.monthlyInterest(endedMonths.weighted);
+    // Daily estimate for the running month (2026-12-22, owner request: like RD).
+    // Deposits only raise the balance, so once the 5th has closed the month's
+    // lowest balance is fixed; its interest is spread evenly over the month's days.
+    // A deposit after the 5th is not in it — it earns nothing this month.
+    // Deliberate step: days 1–5 add nothing (the lowest balance is not yet fixed),
+    // so on the 6th the first six days' share lands at once. Never a drop.
+    // On a month end that month is already counted in full above.
+    if (options.daily === false || asOf.day <= 5 || asOf.equals(asOf.endOfMonth())) return full;
+    const monthLowest = this.accrueMonths(year, opening, deposits, months + 1).lowestSum.minus(ended);
+    const runningRate = this.monthRate(year.start.plusMonths(months));
+    if (!runningRate) return full;
+    const daysInMonth = BigInt(asOf.endOfMonth().day);
+    const running = monthLowest.timesRatio(runningRate.scaled * BigInt(asOf.day), RATE_DENOMINATOR * 12n * daysInMonth, "HALF_UP");
+    return full.plus(running);
+  }
+
+  /**
+   * The last FY-end closing on or before `asOf`, plus money paid in since then,
+   * plus interest earned in the running FY but not yet credited.
+   */
   override valueOn(asOf: CalendarDate): Money {
     const rows = this.schedule().rows.filter((row) => row.on.isOnOrBefore(asOf));
-    return rows.length === 0 ? Money.zero(this.currency) : rows[rows.length - 1].closing;
+    const last = rows.length === 0 ? null : rows[rows.length - 1];
+    const since = this.deposits()
+      .filter((deposit) => deposit.on.isOnOrBefore(asOf) && (!last || deposit.on.isAfter(last.on)))
+      .reduce((sum, deposit) => sum.plus(deposit.amount), Money.zero(this.currency));
+    return (last ? last.closing : Money.zero(this.currency)).plus(since).plus(this.accruedInRunningYear(asOf));
+  }
+
+  /** Money actually paid in (contributions, FY lumps, opening balances) on or before `asOf`. */
+  paidInBy(asOf: CalendarDate): Money {
+    return this.deposits()
+      .filter((deposit) => deposit.on.isOnOrBefore(asOf))
+      .reduce((sum, deposit) => sum.plus(deposit.amount), Money.zero(this.currency));
+  }
+
+  /**
+   * First day premature closure is allowed: after five complete financial years
+   * from the end of the FY the account was opened in (PPF Scheme 2019, para 12).
+   * Allowed reasons (illness, higher education, residency change) are the
+   * holder's to attest; the app does not ask for proof.
+   */
+  get earliestClosureOn(): CalendarDate {
+    return FinancialYear.containing(this.terms.openedOn).end.plusYears(PPF_PREMATURE_YEARS).plusDays(1);
+  }
+
+  /**
+   * What premature closure pays (PPF Scheme 2019, para 12): interest for every
+   * year since opening at 1% below the rate that applied, up to the end of the
+   * month before closure — no daily estimate for the running month.
+   */
+  prematureClosure(closedOn: CalendarDate): { proceeds: Money; normalValue: Money; penaltyImpact: Money; paidIn: Money } {
+    const cut = (rate: Rate) => {
+      const lowered = rate.minus(Rate.annual(PPF_PREMATURE_PENALTY, rate.dayCount));
+      return lowered.isNegative ? Rate.annual("0", rate.dayCount) : lowered;
+    };
+    const penalised = new PublicProvidentFund(this.account, {
+      ...this.terms,
+      ratesByFinancialYear: new Map([...this.terms.ratesByFinancialYear].map(([fy, rate]) => [fy, cut(rate)])),
+      officialRates: this.terms.officialRates?.map(cut),
+      rate: this.terms.rate ? cut(this.terms.rate) : undefined,
+    });
+    const proceeds = penalised.closingValueOn(closedOn);
+    const normalValue = this.closingValueOn(closedOn);
+    return { proceeds, normalValue, penaltyImpact: normalValue.minus(proceeds), paidIn: this.paidInBy(closedOn) };
+  }
+
+  /** Value with ended months only (what a closure pays before any penalty). */
+  private closingValueOn(asOf: CalendarDate): Money {
+    const rows = this.schedule().rows.filter((row) => row.on.isOnOrBefore(asOf));
+    const last = rows.length === 0 ? null : rows[rows.length - 1];
+    const since = this.deposits()
+      .filter((deposit) => deposit.on.isOnOrBefore(asOf) && (!last || deposit.on.isAfter(last.on)))
+      .reduce((sum, deposit) => sum.plus(deposit.amount), Money.zero(this.currency));
+    return (last ? last.closing : Money.zero(this.currency)).plus(since).plus(this.accruedInRunningYear(asOf, { daily: false }));
   }
 
   /**
@@ -683,13 +1118,28 @@ export interface EpfContribution {
 export interface EpfTerms {
   readonly openedOn: CalendarDate;
   readonly contributions: readonly EpfContribution[];
+  /** FY rate overrides (account own, else shared); all twelve months of the year. */
   readonly ratesByFinancialYear: ReadonlyMap<string, Rate>;
+  /**
+   * Phase 2 step 2: the official dated series (EPF: from 1 April per FY; the
+   * running undeclared year carries the last rate). Precedence per month:
+   * FY override > this.
+   */
+  readonly officialRates?: RateTimeline;
   /**
    * The threshold above which interest on employee contributions is taxable —
    * ₹2.5 lakh a year (₹5 lakh where the employer does not contribute), from
    * FY2021-22.
    */
   readonly taxableContributionThreshold?: Money;
+  /** Slice 3: balance carried in from before tracking, added at the start of its FY (employee bucket). */
+  readonly openingBalances?: readonly { readonly on: CalendarDate; readonly amount: Money }[];
+  /**
+   * Phase 2: actual interest credited per FY (passbook / Wallet). Replaces the
+   * computed interest of that FY, shared across the three buckets in proportion
+   * to the computed split (all to employee when nothing was computed).
+   */
+  readonly actualInterestByFinancialYear?: ReadonlyMap<string, Money>;
 }
 
 export interface EpfBalances {
@@ -727,10 +1177,22 @@ export class EmployeeProvidentFund extends DepositProduct {
     let voluntary = zero;
 
     for (const row of this.yearRows()) {
-      if (row.year.end.isAfter(asOf)) break;
-      employee = employee.plus(row.employee.contribution).plus(row.employee.interest);
-      employer = employer.plus(row.employer.contribution).plus(row.employer.interest);
-      voluntary = voluntary.plus(row.voluntary.contribution).plus(row.voluntary.interest);
+      if (row.year.start.isAfter(asOf)) break;
+      // Balance carried in from before tracking counts from its own date (it sits in
+      // the employee bucket; yearRows grows it but never lists it as a contribution).
+      employee = employee.plus((this.terms.openingBalances ?? [])
+        .filter((entry) => FinancialYear.containing(entry.on).label === row.year.label && entry.on.isOnOrBefore(asOf))
+        .reduce((sum, entry) => sum.plus(entry.amount), zero));
+      // The running FY (2026-12-22 fix): its contributions are already in the account,
+      // so they count — leaving them out showed EPF worth less than was paid in. EPFO
+      // credits interest once, at the year end, so a running year's estimated interest
+      // is not added yet; a recorded actual credit for it is.
+      const running = row.year.end.isAfter(asOf);
+      const credited = !running || (this.terms.actualInterestByFinancialYear?.has(row.year.label) ?? false);
+      employee = employee.plus(row.employee.contribution).plus(credited ? row.employee.interest : zero);
+      employer = employer.plus(row.employer.contribution).plus(credited ? row.employer.interest : zero);
+      voluntary = voluntary.plus(row.voluntary.contribution).plus(credited ? row.voluntary.interest : zero);
+      if (running) break;
     }
 
     return { employee, employer, voluntary, total: employee.plus(employer).plus(voluntary) };
@@ -773,7 +1235,10 @@ export class EmployeeProvidentFund extends DepositProduct {
         contribution,
         interest,
         closing: row.opening.plus(contribution).plus(interest),
-        note: `${row.year.label} — employee ${row.employee.contribution.toString()}, employer ${row.employer.contribution.toString()}, VPF ${row.voluntary.contribution.toString()}`,
+        note: row.estimatedInterest
+          ? actualInterestNote(`${row.year.label}${row.rate ? ` at ${row.rate.percent.toFixed(2)}%` : ""}`, interest, row.estimatedInterest)
+          : `${row.year.label} — employee ${row.employee.contribution.toString()}, employer ${row.employer.contribution.toString()}, VPF ${row.voluntary.contribution.toString()}`,
+        ...(row.estimatedInterest ? { estimatedInterest: row.estimatedInterest } : {}),
       };
     });
     return summarise(rows, this.currency);
@@ -786,10 +1251,24 @@ export class EmployeeProvidentFund extends DepositProduct {
     employee: { contribution: Money; interest: Money };
     employer: { contribution: Money; interest: Money };
     voluntary: { contribution: Money; interest: Money };
+    rate?: Rate;
+    estimatedInterest?: Money;
   }[] {
     const zero = Money.zero(this.currency);
     const byYear = new Map(this.terms.contributions.map((row) => [row.financialYear, row]));
-    const labels = [...byYear.keys()].sort();
+    const openingByYear = new Map<string, Money>();
+    // A carried-in balance earns from the month it is in the account: from its own
+    // month when dated the 1st, otherwise from the next month (0 = April, 12 = none).
+    const carriesByYear = new Map<string, { amount: Money; from: number }[]>();
+    for (const carried of this.terms.openingBalances ?? []) {
+      const label = FinancialYear.containing(carried.on).label;
+      openingByYear.set(label, (openingByYear.get(label) ?? zero).plus(carried.amount));
+      const month = (carried.on.month + 8) % 12;
+      const from = carried.on.day === 1 ? month : month + 1;
+      carriesByYear.set(label, [...(carriesByYear.get(label) ?? []), { amount: carried.amount, from }]);
+    }
+    const actualByYear = this.terms.actualInterestByFinancialYear;
+    const labels = [...new Set([...byYear.keys(), ...openingByYear.keys(), ...(actualByYear?.keys() ?? [])])].sort();
     if (labels.length === 0) return [];
 
     const out: {
@@ -798,6 +1277,8 @@ export class EmployeeProvidentFund extends DepositProduct {
       employee: { contribution: Money; interest: Money };
       employer: { contribution: Money; interest: Money };
       voluntary: { contribution: Money; interest: Money };
+      rate?: Rate;
+      estimatedInterest?: Money;
     }[] = [];
 
     let employee = zero;
@@ -809,7 +1290,16 @@ export class EmployeeProvidentFund extends DepositProduct {
 
     while (year.startYear <= lastYear.startYear) {
       const contribution = byYear.get(year.label);
-      const rate = this.terms.ratesByFinancialYear.get(year.label);
+      const override = this.terms.ratesByFinancialYear.get(year.label);
+      const monthRates = Array.from({ length: 12 }, (_, offset) => override ?? this.terms.officialRates?.rateOn(year.start.plusMonths(offset)));
+      const uniform = monthRates.every((candidate) => candidate?.scaled === monthRates[0]?.scaled);
+      const rated = monthRates.filter((candidate): candidate is Rate => candidate !== undefined);
+      const rate: Rate | undefined = uniform
+        ? monthRates[0]
+        : Rate.fromScaled(rated.reduce((sum, candidate) => sum + candidate.scaled, 0n) / 12n, rated[0].dayCount);
+      const employeeBefore = employee;
+      const carries = carriesByYear.get(year.label) ?? [];
+      employee = employee.plus(openingByYear.get(year.label) ?? zero);
       const opening = employee.plus(employer).plus(voluntary);
 
       /*
@@ -822,17 +1312,43 @@ export class EmployeeProvidentFund extends DepositProduct {
        * naive version credits ₹14,850 where EPFO credits ₹8,044 — ₹6,800 of
        * invented money in year one, compounding for a working life.
        */
-      const grow = (balance: Money, added: Money) => {
-        const interestBase = balance.plus(added.timesRatio(13n, 24n, "HALF_EVEN"));
+      const grow = (balance: Money, added: Money, carried: readonly { amount: Money; from: number }[] = []) => {
+        if (!uniform) {
+          // Phase 2 step 2: month m (0 = April) earns on balance + added × (m+1)/12 at
+          // its own rate ÷ 12 — the same 13/24 weighting, unrounded, divided once.
+          let weighted = 0n;
+          monthRates.forEach((monthRate, m) => {
+            const inAccount = carried.reduce((sum, c) => (m >= c.from ? sum + c.amount.minor : sum), 0n);
+            if (monthRate) weighted += ((balance.minor + inAccount) * 12n + added.minor * BigInt(m + 1)) * monthRate.scaled;
+          });
+          return { contribution: added, interest: Money.fromMinor(1n, this.currency).timesRatio(weighted, RATE_DENOMINATOR * 144n, "HALF_UP") };
+        }
+        const carriedBase = carried.reduce((sum, c) => sum.plus(c.amount.timesRatio(BigInt(Math.max(0, 12 - c.from)), 12n, "HALF_EVEN")), zero);
+        const interestBase = balance.plus(carriedBase).plus(added.timesRatio(13n, 24n, "HALF_EVEN"));
         const interest = rate
           ? interestBase.timesRatio(rate.scaled, RATE_DENOMINATOR, "HALF_UP")
           : zero;
         return { contribution: added, interest };
       };
 
-      const employeeRow = grow(employee, contribution?.employee ?? zero);
-      const employerRow = grow(employer, contribution?.employer ?? zero);
-      const voluntaryRow = grow(voluntary, contribution?.voluntary ?? zero);
+      let employeeRow = grow(employeeBefore, contribution?.employee ?? zero, carries);
+      let employerRow = grow(employer, contribution?.employer ?? zero);
+      let voluntaryRow = grow(voluntary, contribution?.voluntary ?? zero);
+
+      // Phase 2: a recorded actual figure replaces the computed interest, split in
+      // the computed proportions so taxable-interest stays consistent.
+      const actual = actualByYear?.get(year.label);
+      let estimatedInterest: Money | undefined;
+      if (actual) {
+        estimatedInterest = employeeRow.interest.plus(employerRow.interest).plus(voluntaryRow.interest);
+        const share = (part: Money) =>
+          estimatedInterest!.isPositive ? actual.timesRatio(part.minor, estimatedInterest!.minor, "HALF_UP") : zero;
+        const employerInterest = share(employerRow.interest);
+        const voluntaryInterest = share(voluntaryRow.interest);
+        employerRow = { ...employerRow, interest: employerInterest };
+        voluntaryRow = { ...voluntaryRow, interest: voluntaryInterest };
+        employeeRow = { ...employeeRow, interest: actual.minus(employerInterest).minus(voluntaryInterest) };
+      }
 
       employee = employee.plus(employeeRow.contribution).plus(employeeRow.interest);
       employer = employer.plus(employerRow.contribution).plus(employerRow.interest);
@@ -844,6 +1360,8 @@ export class EmployeeProvidentFund extends DepositProduct {
         employee: employeeRow,
         employer: employerRow,
         voluntary: voluntaryRow,
+        rate,
+        estimatedInterest,
       });
       year = year.next();
     }
@@ -866,6 +1384,14 @@ export interface NpsTerms {
   readonly tier: NpsTier;
   readonly openedOn: CalendarDate;
   readonly holdings: readonly NpsHolding[];
+  /** Slice 3: money paid in (Σ contributions + opening balances). Null when nothing is recorded. */
+  readonly cost?: Money | null;
+  /** Slice 3: some money rows have no units yet, so value falls back to cost. */
+  readonly unitsPending?: boolean;
+  /** The PFM's NAV code per asset class, once the owner picked a PFM (`nps-nav.ts`). */
+  readonly schemeCodes?: ReadonlyMap<NpsScheme, string>;
+  /** The picked PFM's id (scheme-id prefix, e.g. `SM001`), if any. */
+  readonly pfmId?: string | null;
 }
 
 /**
@@ -913,6 +1439,8 @@ export class NationalPensionSystem extends DepositProduct {
   valueFrom(navs: ReadonlyMap<NpsScheme, UnitPrice>): Money | null {
     let total = Money.zero(this.currency);
     for (const holding of this.terms.holdings) {
+      // A scheme with no units (a code-only row) is not held, so needs no NAV.
+      if (holding.units.isZero) continue;
       const nav = navs.get(holding.scheme);
       if (!nav) return null;
       total = total.plus(nav.times(holding.units));
@@ -973,6 +1501,18 @@ export interface DepositTermsInput {
   readonly prematurePenalty?: Percentage;
   readonly npsTier?: NpsTier;
   readonly extensionBlocks?: Count;
+  /** RD only: auto-debit (default true). */
+  readonly autoDebit?: boolean;
+}
+
+/** Safe edits to stored terms (slice 2b EditDeposit). Undefined = unchanged. */
+export interface DepositTermsPatch {
+  readonly rate?: Rate;
+  /** PPF/EPF/NPS only: moved back to the first Wallet payment when that is earlier. */
+  readonly openedOn?: CalendarDate;
+  readonly maturesOn?: CalendarDate;
+  readonly months?: Months;
+  readonly autoDebit?: boolean;
 }
 
 /** A year's money into a scheme. PPF uses `amount`; EPF uses the three parts. */
@@ -996,8 +1536,16 @@ export interface DepositContributionInput {
  */
 export interface DepositStore {
   saveTerms(userId: UserId, input: DepositTermsInput): Promise<void>;
+  /**
+   * Legacy FY total (pre-slice-3). Adds to the year's row instead of overwriting it.
+   * @deprecated New writes go through scheme_contributions (RecordSchemeContributions).
+   */
   saveContribution(userId: UserId, input: DepositContributionInput): Promise<void>;
   saveSchemeRate(userId: UserId, schemeKey: string, financialYear: string, rate: Rate): Promise<void>;
+  /** Live stored FY rates: shared (`PPF`/`EPF`) and per-account (account id) rows. */
+  schemeRateRows(userId: UserId): Promise<readonly { schemeKey: string; financialYear: string; rate: Rate }[]>;
+  /** Soft-deletes one stored FY rate, so the next one in precedence applies again. */
+  removeSchemeRate(userId: UserId, schemeKey: string, financialYear: string): Promise<void>;
   saveNpsHolding(
     userId: UserId,
     accountId: AccountId,
@@ -1005,8 +1553,13 @@ export interface DepositStore {
     units: Quantity,
     schemeCode?: string | null,
   ): Promise<void>;
-  loadDeposits(userId: UserId, accounts: readonly Account[]): Promise<readonly DepositProduct[]>;
+  /** Sets the NAV code per asset class for an NPS account; units are untouched. */
+  setNpsSchemeCodes(userId: UserId, accountId: AccountId, codes: ReadonlyMap<NpsScheme, string>): Promise<void>;
+  /** `asOf` (slice 3) is the date scheme SIPs are assumed paid up to; defaults to today. */
+  loadDeposits(userId: UserId, accounts: readonly Account[], asOf?: CalendarDate): Promise<readonly DepositProduct[]>;
   loadDeposit(userId: UserId, account: Account): Promise<DepositProduct | null>;
+  /** Slice 2b: patches stored terms in place (terms are configuration, class B). */
+  updateTerms(userId: UserId, accountId: AccountId, patch: DepositTermsPatch): Promise<void>;
 }
 
 /**

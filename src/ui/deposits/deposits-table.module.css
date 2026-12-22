@@ -1,0 +1,44 @@
+/*
+ * DUI.4 (2026-12-22): below 640px each deposit row becomes a card. The same table
+ * markup is restyled — not a second list — so every row's actions and sheets exist
+ * once. Child combinators only: a row's sheets render inside its cell, and their own
+ * tables must not turn into cards (QA E1). Each figure cell shows its column name
+ * from `data-label`; page.tsx sets explicit table roles so screen readers keep the
+ * table semantics that display:grid would otherwise drop (QA E5).
+ */
+@media (max-width: 640px) {
+  .cards > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cards, .cards > tbody { display: block; width: 100%; }
+  .cards > tbody > tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 16px;
+    padding: 18px 16px;
+    border-bottom: 1px solid var(--pop-divider, var(--border-subtle));
+  }
+  .cards > tbody > tr > td.cell { display: block; height: auto; padding: 0; border: 0; white-space: normal; text-align: left; }
+  .cards > tbody > tr > td.cell[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--pop-t5, var(--fg-muted));
+  }
+  .cards > tbody > tr > td.name { grid-column: 1 / -1; order: 0; }
+  .cards > tbody > tr > td.value { order: 1; font-size: 20px; }
+  .cards > tbody > tr > td.status { order: 2; justify-self: end; }
+  .cards > tbody > tr > td.invested { order: 3; }
+  .cards > tbody > tr > td.accrued { order: 4; }
+  .cards > tbody > tr > td.kind { order: 5; }
+  .cards > tbody > tr > td.matures { order: 6; }
+  .cards > tbody > tr > td.manage {
+    grid-column: 1 / -1;
+    order: 7;
+    padding-top: 12px;
+    border-top: 1px solid var(--pop-hairline, var(--border-subtle));
+  }
+  .cards > tbody > tr > td.manage > * { justify-content: flex-start; }
+}

@@ -1597,6 +1597,34 @@ export const depositTerms = sqliteTable(
     npsTier: text("nps_tier", { enum: ["TIER_I", "TIER_II"] }),
     /** PPF only: five-year extension blocks taken after the initial fifteen years. */
     extensionBlocks: integer("extension_blocks"),
+    /**
+     * RD only (0039, slice 2b): instalments are auto-debited, so every due one counts
+     * as paid unless marked missed. Off: only recorded instalments count.
+     */
+    autoDebit: integer("auto_debit", { mode: "boolean" }).notNull().default(true),
+    /**
+     * NPS Tier I only (0041, deposit-wallet-sync.md): each synced Wallet payment is a
+     * mix of Tier I and Tier II; this share (percent, scaled like rates) moves on to
+     * the Tier II deposit as its own contribution. Null = no split.
+     */
+    splitToAccountId: text("split_to_account_id").references(() => ledgerAccounts.id),
+    splitPercentScaled: percentScaled("split_percent_scaled"),
+    /** PPF/EPF/NPS SIP (0040, slice 3): day of month a regular contribution falls due. Null = no SIP. */
+    sipDay: integer("sip_day"),
+    /** PPF/EPF/NPS SIP (0040): the plan as JSON (start, amounts or EPF shares, paid-from). */
+    sipJson: text("sip_json"),
+    /**
+     * NPS only (0043, nps-projection.md): investment choice and projection inputs.
+     * Null choice = no projection. Allocation (ACTIVE only) and returns are JSON
+     * {E,C,G,A} in basis points; null returns = code defaults. Settings, never posted.
+     */
+    npsChoice: text("nps_choice", { enum: ["ACTIVE", "AUTO_LC75", "AUTO_LC50", "AUTO_LC25", "BLC"] }),
+    npsAllocationJson: text("nps_allocation_json"),
+    npsReturnJson: text("nps_return_json"),
+    /** Tier II horizon override; null = 60th birthday. */
+    npsTargetDate: calendarDate("nps_target_date"),
+    /** Only changes the exit-rule note; null reads as NON_GOVT. */
+    npsSubscriber: text("nps_subscriber", { enum: ["NON_GOVT", "GOVT"] }),
     /** The platform the deposit is held with (bank, India Post, EPFO, CRA). Null until linked. */
     institutionId: text("institution_id").references(() => institutions.id),
     deletedAt: deletedAt(),
@@ -1647,6 +1675,102 @@ export const depositContributions = sqliteTable(
 );
 
 /**
+ * Deposit lifecycle events (deposits redesign slice 2) — append-only.
+ *
+ * Closed early, matured, renewed, RD instalment paid or missed. Status is derived
+ * from these rows, never stored. A row that moved money links the transaction(s)
+ * that moved it; the amount here is a copy for display and audit, the ledger is
+ * the record. Corrections tombstone the row (and reverse its transactions); rows
+ * are never updated in place and never hard-deleted.
+ */
+export const depositEvents = sqliteTable(
+  "deposit_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    kind: text("kind", {
+      // RENEWAL_PENDING (slice 2b) needs no migration: the column has no CHECK.
+      enum: ["CLOSED_EARLY", "MATURED", "RENEWED", "INSTALMENT_PAID", "INSTALMENT_MISSED", "RENEWAL_PENDING"],
+    }).notNull(),
+    effectiveOn: calendarDate("effective_on").notNull(),
+    instalmentNo: integer("instalment_no"),
+    amountMinor: moneyMinor("amount_minor"),
+    currency: currencyCode(),
+    transactionId: text("transaction_id").references(() => transactions.id),
+    earningsTransactionId: text("earnings_transaction_id").references(() => transactions.id),
+    renewedToAccountId: text("renewed_to_account_id").references(() => ledgerAccounts.id),
+    /** Calculation inputs (rates, penalty) as a JSON object of strings. */
+    detailsJson: text("details_json").notNull().default("{}"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("deposit_events_live_key_uq")
+      .on(table.userId, table.idempotencyKey)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index("deposit_events_account_idx").on(table.userId, table.accountId),
+  ],
+);
+
+/**
+ * Dated PPF/EPF/NPS contributions (0040, deposits slice 3) — append-only.
+ *
+ * One row per payment (or opening balance, EPF passbook year total, or a skipped
+ * SIP due date). Every money row links the ledger transaction that moved it; a
+ * correction tombstones the row and reverses that transaction, never an edit in
+ * place. Legacy `deposit_contributions` FY rows stay readable as yearly totals.
+ */
+export const schemeContributions = sqliteTable(
+  "scheme_contributions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["CONTRIBUTION", "OPENING_BALANCE", "PASSBOOK_YEAR", "SIP_SKIP", "INTEREST_CREDIT"] }).notNull(),
+    contributedOn: calendarDate("contributed_on").notNull(),
+    /** `2026-27`, derived from contributed_on (or the passbook year), stored for indexing. */
+    financialYear: text("financial_year").notNull(),
+    /** The total paid in (PPF/NPS amount; EPF employee + employer + VPF). */
+    amountMinor: moneyMinor("amount_minor").notNull().default(0),
+    employeeMinor: moneyMinor("employee_minor").notNull().default(0),
+    employerMinor: moneyMinor("employer_minor").notNull().default(0),
+    voluntaryMinor: moneyMinor("voluntary_minor").notNull().default(0),
+    currency: currencyCode(),
+    npsScheme: text("nps_scheme", { enum: NPS_SCHEMES }),
+    unitsScaled: quantityScaled("units_scaled"),
+    /** NAV, scaled by 1e8 (a UnitPrice). */
+    navScaled: quantityScaled("nav_scaled"),
+    source: text("source", { enum: ["MANUAL", "SIP", "BACKFILL", "IMPORT", "WALLET"] }).notNull().default("MANUAL"),
+    /** The SIP due date this row confirms, edits or skips. */
+    sipDueOn: calendarDate("sip_due_on"),
+    /** The leg paid from the user's account (or the whole amount when unfunded). */
+    transactionId: text("transaction_id").references(() => transactions.id),
+    /** The leg credited to equity when a funded row also has an unfunded part (EPF employer share). */
+    equityTransactionId: text("equity_transaction_id").references(() => transactions.id),
+    fromAccountId: text("from_account_id").references(() => ledgerAccounts.id),
+    idempotencyKey: text("idempotency_key").notNull(),
+    deletedAt: deletedAt(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("scheme_contributions_live_key_uq")
+      .on(table.userId, table.idempotencyKey)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index("scheme_contributions_account_idx").on(table.userId, table.accountId, table.financialYear),
+  ],
+);
+
+/**
  * Notified rates for a scheme, per financial year.
  *
  * Per user rather than global, and that is deliberate: the rate is a fact of the
@@ -1672,6 +1796,35 @@ export const schemeRates = sqliteTable(
   },
   (table) => [
     uniqueIndex("scheme_rates_user_scheme_fy_uq").on(table.userId, table.schemeKey, table.financialYear),
+  ],
+);
+
+/**
+ * Official PPF / EPF rates as a dated series (0042, deposit-wallet-sync.md Phase 2
+ * step 2). A newly notified rate is a new row with its `effective_from`, never a
+ * code change; a wrong row is tombstoned, never edited.
+ *
+ * Global, not per user, like `charge_rates` and `tax_rules`: the notified rate is
+ * a fact of the scheme. What a passbook actually credited stays per user —
+ * `scheme_rates` (FY overrides) and INTEREST_CREDIT rows.
+ */
+export const officialSchemeRates = sqliteTable(
+  "official_scheme_rates",
+  {
+    id: text("id").primaryKey(),
+    /** `PPF` or `EPF`. */
+    schemeKey: text("scheme_key", { enum: ["PPF", "EPF"] }).notNull(),
+    effectiveFrom: calendarDate("effective_from").notNull(),
+    rateScaled: rateScaled("rate_scaled").notNull(),
+    declaredOn: calendarDate("declared_on"),
+    sourceNote: text("source_note"),
+    createdAt: createdAt(),
+    deletedAt: deletedAt(),
+  },
+  (table) => [
+    uniqueIndex("official_scheme_rates_live_uq")
+      .on(table.schemeKey, table.effectiveFrom)
+      .where(sql`${table.deletedAt} IS NULL`),
   ],
 );
 

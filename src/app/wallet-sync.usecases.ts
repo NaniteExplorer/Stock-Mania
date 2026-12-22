@@ -159,6 +159,12 @@ export interface WalletSyncDeps {
   pipeline: PullPipelinePort;
   ledger: WalletLedgerPort;
   clock: Clock;
+  /**
+   * Optional: runs after a successful post — turns Wallet transfers into linked
+   * deposit accounts into deposit payments (deposit-wallet-sync.md). Its problems are
+   * reported with the sync's; it never fails the sync.
+   */
+  afterPost?: (userId: UserId) => Promise<{ linked: number; problems: readonly string[] }>;
 }
 
 /* ═══ Stored result ═══════════════════════════════════════════════════ */
@@ -420,7 +426,13 @@ export class SyncWallet {
       const listed = await api.listAccounts();
       const accounts = listed.accounts.map(snapshotOf);
       if (!input.force && !input.applyHeldRemovals && listed.rev && listed.rev === link.lastRev && !(await this.trackedNeedsFill(input.userId, listed.accounts))) {
-        const result = { ...emptyResult(now, accounts), skippedNoChange: true, message: "Nothing changed in Wallet since the last sync." };
+        // Deposit links are still caught up: transfers posted before a deposit was linked.
+        let linkProblems: readonly string[] = [];
+        if (this.deps.afterPost) {
+          try { linkProblems = (await this.deps.afterPost(input.userId)).problems; }
+          catch { linkProblems = ["Wallet payments could not be linked to deposits; they will be tried again on the next sync."]; }
+        }
+        const result = { ...emptyResult(now, accounts), skippedNoChange: true, message: "Nothing changed in Wallet since the last sync.", problems: [...linkProblems].slice(0, 20) };
         await store.finish(input.userId, { lastResult: result, lastSyncAt: now, retryAfter: null });
         return { status: "done", result };
       }
@@ -449,8 +461,14 @@ export class SyncWallet {
         applyHeldRemovals: input.applyHeldRemovals === true,
       });
       const posted = await this.deps.pipeline.execute(input.userId, read.run);
+      let depositProblems: readonly string[] = [];
+      if (posted.ok && this.deps.afterPost) {
+        try { depositProblems = (await this.deps.afterPost(input.userId)).problems; }
+        catch { depositProblems = ["Wallet payments could not be linked to deposits; they will be tried again on the next sync."]; }
+      }
       const problems = [
         ...(read.removalsHeld ? [read.removalsHeld] : []),
+        ...depositProblems,
         ...(trackedProblem ? [trackedProblem] : []),
         ...(posted.ok ? posted.value.problems : [posted.error.message]),
       ];

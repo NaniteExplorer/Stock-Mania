@@ -1,0 +1,177 @@
+{
+  "hypothesis": "Current production behavior cannot satisfy mixed manual/auto early-late control or funded deletion",
+  "database": "experiments/deposit-control-20261221/synthetic-7f43a3e2-eae4-4941-a4f1-d8db758533ce.db",
+  "fixedToday": "2027-02-15",
+  "passed": 27,
+  "total": 27,
+  "observations": [
+    {
+      "name": "auto ON hides manual payment action",
+      "passed": true,
+      "actual": null,
+      "expected": null
+    },
+    {
+      "name": "manual account exposes unpaid installment",
+      "passed": true,
+      "actual": 1,
+      "expected": 1
+    },
+    {
+      "name": "auto assumes two due principal payments",
+      "passed": true,
+      "actual": "2000.00",
+      "expected": "2000.00"
+    },
+    {
+      "name": "auto assumption has no ledger transfer",
+      "passed": true,
+      "actual": "0.00",
+      "expected": "0.00"
+    },
+    {
+      "name": "bulk refuses early future-due ordinal",
+      "passed": true,
+      "actual": false,
+      "expected": false
+    },
+    {
+      "name": "bulk early refusal message",
+      "passed": true,
+      "actual": "Instalment 3 is not due until 2027-03-01.",
+      "expected": "diagnostic"
+    },
+    {
+      "name": "single use case accepts same early ordinal",
+      "passed": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "name": "early money exists in ledger",
+      "passed": true,
+      "actual": "1000.00",
+      "expected": "1000.00"
+    },
+    {
+      "name": "early money omitted from domain current value until due",
+      "passed": true,
+      "actual": "0.00",
+      "expected": "0.00"
+    },
+    {
+      "name": "bulk accepts late actual payment",
+      "passed": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "name": "late event retains actual payment date",
+      "passed": true,
+      "actual": "2027-02-15",
+      "expected": "2027-02-15"
+    },
+    {
+      "name": "late retry succeeds",
+      "passed": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "name": "late retry moves no duplicate money",
+      "passed": true,
+      "actual": "98000.00",
+      "expected": "98000.00"
+    },
+    {
+      "name": "different actual dates produce identical accrued value",
+      "passed": true,
+      "actual": "1008.63",
+      "expected": "1008.63"
+    },
+    {
+      "name": "manual record on auto moves only recorded principal into ledger",
+      "passed": true,
+      "actual": "1000.00",
+      "expected": "1000.00"
+    },
+    {
+      "name": "manual record on auto does not double-count domain principal",
+      "passed": true,
+      "actual": "2000.00",
+      "expected": "2000.00"
+    },
+    {
+      "name": "toggle OFF removes unrecorded past assumptions",
+      "passed": true,
+      "actual": "1000.00",
+      "expected": "1000.00"
+    },
+    {
+      "name": "toggle is account scoped",
+      "passed": true,
+      "actual": 2,
+      "expected": 2
+    },
+    {
+      "name": "funded FD preview refuses transfers",
+      "passed": true,
+      "actual": true,
+      "expected": true
+    },
+    {
+      "name": "funded FD delete refused",
+      "passed": true,
+      "actual": false,
+      "expected": false
+    },
+    {
+      "name": "refused FD delete leaves bank unchanged",
+      "passed": true,
+      "actual": "85000.00",
+      "expected": "85000.00"
+    },
+    {
+      "name": "refused FD delete leaves deposit balance",
+      "passed": true,
+      "actual": "10000.00",
+      "expected": "10000.00"
+    },
+    {
+      "name": "remove payment returns bank money exactly",
+      "passed": true,
+      "actual": "85000.00",
+      "expected": "85000.00"
+    },
+    {
+      "name": "remove payment zeroes deposit ledger",
+      "passed": true,
+      "actual": "0.00",
+      "expected": "0.00"
+    },
+    {
+      "name": "reversal pair still counts as two transfers",
+      "passed": true,
+      "actual": 2,
+      "expected": 2
+    },
+    {
+      "name": "already reversed payment still blocks deletion",
+      "passed": true,
+      "actual": false,
+      "expected": false
+    },
+    {
+      "name": "synthetic ledger remains balanced",
+      "passed": true,
+      "actual": 0,
+      "expected": 0
+    }
+  ],
+  "limitations": [
+    "No production changes",
+    "No funded-delete candidate implementation or failure-injection acceptance proof",
+    "No browser, design or real-bank automation check",
+    "RD only; investment contribution_schedules are a separate subsystem"
+  ]
+}

@@ -47,6 +47,9 @@ import { Quantity } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Account, AccountId, AccountType, AccountTypeName, LegalityRole, countsTowardNetWorth, PostingDirection, legalityRoleOf, oppositeOf } from "@/domain/accounts";
 import type { TaxCategory, TaxableEvent } from "@/domain/tax";
+import type { NewDepositEvent } from "@/domain/deposit-events";
+import type { NewSchemeRow, SipConfig } from "@/domain/scheme-contribution";
+import type { DepositTermsInput } from "@/domain/deposits";
 
 /* ═══ Identity ════════════════════════════════════════════════════════ */
 
@@ -2794,6 +2797,42 @@ export interface AuditOptions {
  */
 export interface SaveBatchOptions extends AuditOptions {
   readonly importRowLinks?: readonly { readonly rowId: string; readonly transactionId: string }[];
+  /**
+   * Deposit lifecycle (slice 2, D1): the `deposit_events` row describing this
+   * batch, written in the same database transaction as its postings so the money
+   * and its lifecycle fact commit (or roll back) together and share the undo unit.
+   */
+  readonly depositEvent?: NewDepositEvent;
+  /** Slice 2b bulk RD instalments: several events, each linking a leg of this batch. */
+  readonly depositEvents?: readonly NewDepositEvent[];
+  /**
+   * Slice 2b repair: live `deposit_events` ids tombstoned in the same database
+   * transaction (removing a paid RD instalment reverses its money and drops its
+   * record together). An id that is no longer live refuses the whole batch.
+   */
+  readonly tombstoneDepositEventIds?: readonly string[];
+  /**
+   * Slice 3: dated PPF/EPF/NPS contribution rows written in the same database
+   * transaction as their legs. A money row must link transactions in this batch;
+   * a SIP_SKIP row links none.
+   */
+  readonly schemeContributions?: readonly NewSchemeRow[];
+  /** Slice 3: live scheme_contributions ids tombstoned in the same transaction (delete/edit). */
+  readonly tombstoneSchemeContributionIds?: readonly string[];
+  /**
+   * Slice 3b: a new deposit opened in the same database transaction as the batch:
+   * the account row, its terms (with the SIP config in `sip_json`) are inserted
+   * before any posting, so the deposit, its SIP and its opening balance commit
+   * together or not at all.
+   */
+  readonly openDeposit?: OpenDepositWrite;
+}
+
+/** Slice 3b: the rows a new deposit needs, written atomically by `saveBatch`. */
+export interface OpenDepositWrite {
+  readonly account: Account;
+  readonly terms: DepositTermsInput;
+  readonly sip: SipConfig | null;
 }
 
 /** What an undo (or redo) did, under its own new request id. */

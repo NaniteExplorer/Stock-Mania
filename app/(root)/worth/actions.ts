@@ -24,4 +24,5 @@ export async function setLineHorizon(formData: FormData): Promise<void> {
   });
   if (!result.ok) throw new Error(result.error.message);
   revalidatePath("/worth");
+  revalidatePath("/deposits");
 }

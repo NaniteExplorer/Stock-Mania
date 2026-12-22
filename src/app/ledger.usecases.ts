@@ -15,7 +15,9 @@ import { AppError, Clock, DomainError, Err, NotFoundError, Ok, Result, UseCase, 
 import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { Account, AccountClosedError, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, SystemAccountCodes, resolveDefaultChart } from "@/domain/accounts";
-import { Charge, Expense, Income, OpeningBalance, Refund, Transaction, TransactionAlreadyReversedError, TransactionId, TransactionKind, TransactionRepository, TransactionSource, Transfer, TombstoneRefusedError, UndoRefusedError, accountRef } from "@/domain/transactions";
+import { Charge, Expense, Income, OpeningBalance, Refund, Transaction, TransactionAlreadyReversedError, TransactionId, TransactionKind, TransactionRepository, TransactionSource, Transfer, TombstoneRefusedError, UndoRefusedError, accountRef, type OpenDepositWrite } from "@/domain/transactions";
+import type { NewDepositEvent } from "@/domain/deposit-events";
+import type { NewSchemeRow } from "@/domain/scheme-contribution";
 /* ═══ SeedChartOfAccounts ═════════════════════════════════════════════ */
 
 export interface SeedChartOfAccountsInput {
@@ -105,6 +107,8 @@ export interface OpenAccountInput {
    */
   openingBalance?: Money | null;
   openingBalanceOn?: CalendarDate;
+  /** Slice 3c: a caller-derived id, so a repeated open hits the primary key. */
+  id?: AccountId;
 }
 
 export interface OpenAccountOutput {
@@ -130,13 +134,21 @@ export class OpenAccount implements UseCase<OpenAccountInput, OpenAccountOutput>
     private readonly clock: Clock,
   ) {}
 
+  /** Slice 3b: what a caller opening an account inside its own atomic batch needs. */
+  async chartFor(userId: UserId): Promise<{ chart: readonly Account[]; now: Date; today: CalendarDate }> {
+    const chart = await this.accounts.list(userId, { includeClosed: true });
+    return { chart, now: this.clock.now(), today: CalendarDate.parse(this.clock.today()) };
+  }
+
   async execute(input: OpenAccountInput): Promise<Result<OpenAccountOutput, AppError>> {
     const prepared = await this.prepare(input);
     if (!prepared.ok) return prepared;
     const account = prepared.value;
     const code = account.code;
 
-    await this.accounts.save(account);
+    // Slice 3c: a caller-derived id must not upsert over an account already opened.
+    if (input.id) await this.accounts.insertNew(account);
+    else await this.accounts.save(account);
     return this.seedOpening(input, account, code);
   }
 
@@ -204,6 +216,7 @@ export class OpenAccount implements UseCase<OpenAccountInput, OpenAccountOutput>
       currency: input.currency ?? Currency.reporting,
       institution: input.institution ?? parent?.institution ?? null,
       accountNumberSuffix: input.accountNumberSuffix ?? null,
+      id: input.id,
     });
     return Ok(account);
   }
@@ -357,13 +370,41 @@ export class RecordTransaction
     userId: UserId,
     inputs: readonly RecordTransactionInput[],
     at: Date,
-    options?: { importRowIds?: readonly (string | null)[] },
+    options?: {
+      importRowIds?: readonly (string | null)[];
+      /**
+       * D1: when true, one refused input refuses the whole batch — nothing is
+       * saved and `requestId` is null. Default false (existing callers: a refused
+       * row does not block the rest).
+       */
+      allOrNothing?: boolean;
+      /**
+       * D1: a deposit lifecycle event built from the new transaction ids (by input
+       * index) and written in the same database transaction as the legs.
+       */
+      depositEvent?: (transactionIds: readonly string[]) => NewDepositEvent;
+      /** Slice 2b: several events (bulk RD instalments), same rules as `depositEvent`. */
+      depositEvents?: (transactionIds: readonly string[]) => readonly NewDepositEvent[];
+      /** Slice 3: scheme contribution rows built from the new ids, same transaction. */
+      schemeContributions?: (transactionIds: readonly string[]) => readonly NewSchemeRow[];
+      /** Slice 3: scheme rows tombstoned in the same transaction. */
+      tombstoneSchemeContributionIds?: readonly string[];
+      /** Slice 3: already-built transactions (reversals) saved first in the same transaction. */
+      prependTransactions?: readonly Transaction[];
+      /**
+       * Slice 3b: a new deposit (account + terms + SIP) inserted in the same
+       * transaction. Its account may be a leg's destination; with no legs it is
+       * still saved.
+       */
+      openDeposit?: OpenDepositWrite;
+    },
   ): Promise<{ results: Result<RecordTransactionOutput, AppError>[]; requestId: string | null }> {
     const results: Result<RecordTransactionOutput, AppError>[] = [];
-    if (inputs.length === 0) return { results, requestId: null };
+    if (inputs.length === 0 && !options?.openDeposit) return { results, requestId: null };
 
     const chart = await this.accounts.list(userId, { includeClosed: true });
     const byId = new Map(chart.map((account) => [account.id.value, account]));
+    if (options?.openDeposit) byId.set(options.openDeposit.account.id.value, options.openDeposit.account);
     const fingerprints = inputs.flatMap((input) => (input.fingerprint ? [input.fingerprint] : []));
     const existing = fingerprints.length > 0
       ? await this.journal.findExistingFingerprints(userId, fingerprints)
@@ -404,8 +445,20 @@ export class RecordTransaction
       results.push(Ok({ transactionId: txn.id, kind: txn.kind, warnings: txn.warnings }));
     });
 
-    if (txns.length === 0) return { results, requestId: null };
-    const { requestId } = await this.journal.saveBatch(userId, txns, at, { importRowLinks: links });
+    if (txns.length === 0 && !(options?.openDeposit && inputs.length === 0)) return { results, requestId: null };
+    if (options?.allOrNothing && results.some((result) => !result.ok)) return { results, requestId: null };
+    const ids = results.map((result) => (result.ok ? result.value.transactionId.value : ""));
+    const depositEvent = options?.depositEvent?.(ids);
+    const depositEvents = options?.depositEvents?.(ids);
+    const schemeContributions = options?.schemeContributions?.(ids);
+    const { requestId } = await this.journal.saveBatch(userId, [...(options?.prependTransactions ?? []), ...txns], at, {
+      importRowLinks: links,
+      depositEvent,
+      depositEvents,
+      schemeContributions,
+      tombstoneSchemeContributionIds: options?.tombstoneSchemeContributionIds,
+      openDeposit: options?.openDeposit,
+    });
     return { results, requestId };
   }
 
@@ -567,6 +620,11 @@ export interface ReverseTransactionInput {
   /** Defaults to the original transaction's date, so the fix lands in the right period. */
   reversedOn?: CalendarDate;
   narration?: string;
+  /**
+   * Slice 2b repair: a deposit event tombstoned in the same database transaction
+   * as the reversal, so the money and its record never disagree.
+   */
+  tombstoneDepositEventId?: string;
 }
 
 export interface ReverseTransactionOutput {
@@ -617,7 +675,18 @@ export class ReverseTransaction
       description: input.narration,
     });
 
-    await this.journal.save(reversal);
+    if (input.tombstoneDepositEventId) {
+      try {
+        await this.journal.saveBatch(input.userId, [reversal], this.clock.now(), {
+          tombstoneDepositEventIds: [input.tombstoneDepositEventId],
+        });
+      } catch (error) {
+        if (error instanceof AppError) return Err(error);
+        throw error;
+      }
+    } else {
+      await this.journal.save(reversal);
+    }
 
     return Ok({ reversalTransactionId: reversal.id });
   }

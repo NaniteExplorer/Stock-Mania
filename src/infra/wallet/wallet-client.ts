@@ -152,6 +152,17 @@ export class HttpWalletApi implements WalletApi {
       const raw = Number(response.headers.get("retry-after"));
       throw new WalletRateLimitedError(Number.isFinite(raw) && raw > 0 ? Math.ceil(raw) : 60);
     }
+    if (response.status === 409) {
+      // Wallet copies a user's data for the API after a key is made; until then it answers 409 init_sync_in_progress.
+      let code = "";
+      try { code = String(obj(await response.json()).code ?? ""); } catch { /* body is optional */ }
+      throw new WalletApiError(
+        code === "init_sync_in_progress" || code === ""
+          ? "Wallet is still preparing your data for syncing. Try again in a little while; nothing in Kosh is lost."
+          : `Wallet refused the request (${code.replace(/[^\w.-]/g, "").slice(0, 60)}). Try again later.`,
+        409,
+      );
+    }
     if (!response.ok) throw new WalletApiError(`Wallet answered HTTP ${response.status}.`, response.status);
     let body: unknown;
     try {

@@ -267,6 +267,48 @@
       "when": 1797446400000,
       "tag": "0037_insurance_wallet_account",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797532800000,
+      "tag": "0038_deposit_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797619200000,
+      "tag": "0039_deposit_auto_debit",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797705600000,
+      "tag": "0040_scheme_contributions",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797792000000,
+      "tag": "0041_deposit_split",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797878400000,
+      "tag": "0042_official_scheme_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797964800000,
+      "tag": "0043_nps_choice",
+      "breakpoints": true
     }
   ]
 }

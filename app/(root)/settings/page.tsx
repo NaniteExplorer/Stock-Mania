@@ -82,11 +82,14 @@ export default async function SettingsPage() {
         />
       </Panel>
 
-      <Panel title="Wallet sync" description="Pull transactions from the Wallet app (BudgetBakers) into the Kosh accounts you choose.">
-        <Suspense fallback={<WalletSyncPanelLoading />}>
-          <WalletSyncPanel />
-        </Suspense>
-      </Panel>
+      {/* Anchor for "Sync from Wallet" on a deposit row (DUI.5). */}
+      <div id="wallet-sync" className="scroll-mt-6">
+        <Panel title="Wallet sync" description="Pull transactions from the Wallet app (BudgetBakers) into the Kosh accounts you choose.">
+          <Suspense fallback={<WalletSyncPanelLoading />}>
+            <WalletSyncPanel />
+          </Suspense>
+        </Panel>
+      </div>
 
       <Banner title="Manual mode is active.">
         <p>

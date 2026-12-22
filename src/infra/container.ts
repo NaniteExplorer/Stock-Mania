@@ -1,8 +1,11 @@
+import { LinkWalletDepositPayments, ListDepositSplits, ListDepositWalletStatus, SetDepositSplit } from "@/app/deposit-wallet-bridge.usecases";
+import { DrizzleDepositWalletBridgeStore } from "@/infra/deposit-wallet-bridge-store";
 import "server-only";
 
 import { cache } from "react";
 import { SystemClock, UserId } from "@/core/kernel";
 import { AccountCode, AccountId, AccountType, SystemAccountCodes } from "@/domain/accounts";
+import { NpsTrustNavSource } from "./nps-nav-source";
 import {
   ConnectWallet,
   DisconnectWallet,
@@ -30,6 +33,7 @@ import {
   DrizzleCardTermsRepository,
   DrizzleCategoryRuleRepository,
   DrizzleDepositRepository,
+  DrizzleDepositEventRepository,
   DrizzleImportRepository,
   DrizzleInstrumentRepository,
   DrizzleInstrumentCatalogRepository,
@@ -55,6 +59,8 @@ import { DrizzleHorizonReader, DrizzleHorizonWriter, DrizzleScheduleReader, Driz
 import { ActOnSchedule, AutoPostDueInstalments, ConfirmInstalment, CreateSchedule, SetHorizon, ViewSchedules, ViewWorth, WorthHistory } from "@/app/investment-plans.usecases";
 import { LoadProjectionAssumptions, SaveProjectionAssumptions, SetDateOfBirth } from "@/app/projection.usecases";
 import { DrizzleOwnerProfileStore, DrizzleProjectionAssumptionStore } from "@/infra/projection-store";
+import { GetNpsProjections, SetNpsPlan, npsPositionsFrom } from "@/app/nps-projection.usecases";
+import { DrizzleNpsPlanStore } from "@/infra/nps-plan-store";
 import { AcquisitionCandidates, AssetAcquisitionFor, LinkAssetAcquisition, RestoreAssetAcquisition, UnlinkAssetAcquisition } from "@/app/asset-acquisition.usecases";
 import { DrizzleAssetAcquisitionRepository, DrizzleAssetAcquisitionWriter } from "@/infra/asset-acquisition-store";
 import { AssertPhysicalValuation, CreatePhysicalAsset, ListPhysicalAssets, RemovePhysicalAsset, ReplacePhysicalModel } from "@/app/physical-asset.usecases";
@@ -110,7 +116,16 @@ import {
 } from "@/app/banking.usecases";
 import {
   BookAccruedInterest,
+  CloseDepositEarly,
+  ClosePpfEarly,
   ComparePayoff,
+  MarkDepositMatured,
+  MarkRdInstalmentMissed,
+  PayRdInstalments,
+  RemoveRdInstalmentRecord,
+  EditDeposit,
+  PayRdInstalment,
+  RenewDeposit,
   ListDeposits,
   ListLoans,
   OpenDeposit,
@@ -118,8 +133,21 @@ import {
   RecordLoanInstalment,
   RecordPrepayment,
   RecordSchemeContribution,
+  RecordSchemeContributions,
+  RecordSchemeInterest,
+  DeleteSchemeContribution,
+  SkipSchemeSip,
+  ConfigureSchemeSip,
+  ListSchemeContributions,
   SetNpsUnits,
+  SetNpsFundManager,
+  ListNpsFundManagers,
   SetSchemeRate,
+  ListSchemeRateRows,
+  SetAccountSchemeRate,
+  ListOfficialRates,
+  AddOfficialRate,
+  RemoveOfficialRate,
   ValueNps,
 } from "@/app/lending.usecases";
 import { CorrectTrade, VoidTrade } from "@/app/trade-corrections.usecases";
@@ -203,6 +231,13 @@ import {
   ZerodhaInstrumentCsvMapping,
 } from "@/infra/instrument-catalog";
 
+/*
+ * One NPS Trust NAV reader per server process, so its six-hour cache outlives a
+ * request (`src/infra/nps-nav-source.ts`).
+ */
+let npsNavSource: NpsTrustNavSource | null = null;
+const npsNavs = () => (npsNavSource ??= new NpsTrustNavSource(new FetchHttpClient()));
+
 /**
  * How an instrument's own identifier vocabulary maps to a provider's.
  *
@@ -247,6 +282,7 @@ export const services = cache(() => {
   const budgets = new DrizzleBudgetRepository(db);
   const cardTerms = new DrizzleCardTermsRepository(db);
   const lending = new DrizzleDepositRepository(db);
+  const depositEvents = new DrizzleDepositEventRepository(db);
   const instruments = new DrizzleInstrumentRepository(db);
   const lots = new DrizzleLotRepository(db);
   // A read model, not a repository: it only ever answers the holding screen.
@@ -390,7 +426,21 @@ export const services = cache(() => {
    */
   const walletStore = new DrizzleWalletLinkStore(db);
   const personalToken = new PersonalTokenProvider(walletStore, new SecretBoxWalletTokens(config.auth().secret));
+  const depositWalletBridge = new LinkWalletDepositPayments(
+    accounts,
+    lending,
+    lending,
+    depositEvents,
+    new DrizzleDepositWalletBridgeStore(db),
+    new RecordSchemeContributions(accounts, lending, lending, journal, record, clock),
+    new DeleteSchemeContribution(accounts, lending, lending, journal, record, clock),
+    clock,
+  );
   const walletDeps: WalletSyncDeps = {
+    afterPost: async (userId) => {
+      const linked = await depositWalletBridge.execute({ userId });
+      return linked.ok ? { linked: linked.value.linked, problems: linked.value.problems } : { linked: 0, problems: [linked.error.message] };
+    },
     store: walletStore,
     // Only personal tokens exist today; an OAuth provider slots in here by kind.
     credentials: () => personalToken,
@@ -815,11 +865,44 @@ export const services = cache(() => {
     },
     lending: {
       openDeposit: new OpenDeposit(openAccount, lending, record),
-      listDeposits: new ListDeposits(accounts, lending, balances),
+      listDeposits: new ListDeposits(accounts, lending, balances, depositEvents, lending, npsNavs()),
+      setNpsFundManager: new SetNpsFundManager(accounts, lending, npsNavs()),
+      listNpsFundManagers: new ListNpsFundManagers(npsNavs()),
+      closeDepositEarly: new CloseDepositEarly(accounts, lending, depositEvents, balances, record, clock),
+      closePpfEarly: new ClosePpfEarly(accounts, lending, depositEvents, balances, record, clock),
+      markDepositMatured: new MarkDepositMatured(accounts, lending, depositEvents, balances, record, clock),
+      renewDeposit: new RenewDeposit(accounts, lending, depositEvents, balances, record, clock, new OpenDeposit(openAccount, lending, record)),
+      payRdInstalment: new PayRdInstalment(accounts, lending, depositEvents, balances, record, clock),
+      markRdInstalmentMissed: new MarkRdInstalmentMissed(accounts, lending, depositEvents, balances, record, clock),
+      payRdInstalments: new PayRdInstalments(accounts, lending, depositEvents, balances, record, clock),
+      removeRdInstalmentRecord: new RemoveRdInstalmentRecord(accounts, lending, depositEvents, balances, record, clock, reverseTransaction),
+      editDeposit: new EditDeposit(accounts, lending, depositEvents),
       valueNps: new ValueNps(accounts, lending),
       bookAccruedInterest: new BookAccruedInterest(accounts, lending, balances, record),
-      recordContribution: new RecordSchemeContribution(accounts, lending, record),
+      recordContribution: new RecordSchemeContribution(new RecordSchemeContributions(accounts, lending, lending, journal, record, clock)),
+      recordContributions: new RecordSchemeContributions(accounts, lending, lending, journal, record, clock),
+      deleteContribution: new DeleteSchemeContribution(accounts, lending, lending, journal, record, clock),
+      linkWalletPayments: depositWalletBridge,
+      setDepositSplit: new SetDepositSplit(accounts, lending, new DrizzleDepositWalletBridgeStore(db)),
+      listDepositSplits: new ListDepositSplits(new DrizzleDepositWalletBridgeStore(db)),
+      listDepositWalletStatus: new ListDepositWalletStatus(accounts, lending, new DrizzleDepositWalletBridgeStore(db), depositWalletBridge, clock),
+      recordSchemeInterest: new RecordSchemeInterest(accounts, lending, lending, journal, record, clock),
+      skipSip: new SkipSchemeSip(accounts, lending, lending, journal, record, clock),
+      configureSip: new ConfigureSchemeSip(accounts, lending, lending, journal, record, clock),
+      listContributions: new ListSchemeContributions(accounts, lending, lending, journal, record, clock),
+      /** NPS choice/allocation/returns and the corpus estimate (nps-projection.md). DOB: container.projection().setDateOfBirth. */
+      setNpsPlan: new SetNpsPlan(new DrizzleNpsPlanStore(db)),
+      npsProjections: new GetNpsProjections(
+        npsPositionsFrom(new ListDeposits(accounts, lending, balances, depositEvents, lending)),
+        new DrizzleNpsPlanStore(db),
+        new DrizzleOwnerProfileStore(db),
+      ),
       setSchemeRate: new SetSchemeRate(lending),
+      listSchemeRateRows: new ListSchemeRateRows(lending),
+      setAccountSchemeRate: new SetAccountSchemeRate(accounts, lending, clock),
+      listOfficialRates: new ListOfficialRates(lending),
+      addOfficialRate: new AddOfficialRate(lending, clock),
+      removeOfficialRate: new RemoveOfficialRate(lending),
       setNpsUnits: new SetNpsUnits(lending),
       openLoan: new OpenLoan(accounts, openAccount, lending, record),
       listLoans: new ListLoans(accounts, lending, balances),

@@ -99,10 +99,13 @@ export const FINANCIAL_PROVIDERS: FinancialProvider[] = [
   { id: "jpmorgan", logo: "/assets/providers/jpmorgan.png", name: "JPMorgan Chase", shortName: "CHASE", aliases: ["chase"], kind: "BANK", country: "US", colors: ["#0B5CAD", "#163B65"], domain: "chase.com" },
   { id: "bank-of-america", name: "Bank of America", shortName: "BOA", aliases: [], kind: "BANK", country: "US", colors: ["#E31837", "#0052A5"], domain: "bankofamerica.com", logo: "/assets/providers/bank-of-america.png" },
   { id: "wells-fargo", name: "Wells Fargo", shortName: "WF", aliases: [], kind: "BANK", country: "US", colors: ["#D71E28", "#B01C24"], domain: "wellsfargo.com", logo: "/assets/providers/wells-fargo.png" },
-  // Retirement / savings schemes (no logo — use the badge)
-  { id: "ppf", name: "Public Provident Fund", shortName: "PPF", aliases: [], kind: "SAVINGS", country: "IN", colors: ["#F59E0B", "#B45309"] },
-  { id: "nps", name: "National Pension System", shortName: "NPS", aliases: ["national pension"], kind: "RETIREMENT", country: "IN", colors: ["#2563EB", "#1D4ED8"] },
-  { id: "epfo", name: "Employees' Provident Fund", shortName: "EPFO", aliases: ["epf", "provident fund"], kind: "RETIREMENT", country: "IN", colors: ["#059669", "#047857"] },
+  // Government schemes and their administrators. Each domain is the body's own
+  // .gov.in / trust site, so the favicon fetched is the government's mark —
+  // not a bank's. EPF is held with EPFO itself (your UAN), not with a bank.
+  { id: "ppf", name: "Public Provident Fund", shortName: "PPF", aliases: ["national savings institute"], kind: "SAVINGS", country: "IN", colors: ["#F59E0B", "#B45309"], domain: "nsiindia.gov.in", logo: "/assets/providers/ppf-nsi.gif" },
+  { id: "india-post", name: "India Post", shortName: "POST", aliases: ["post office", "india post office", "ippb"], kind: "SAVINGS", country: "IN", colors: ["#DA251D", "#9E1B14"], domain: "indiapost.gov.in" },
+  { id: "nps", name: "National Pension System", shortName: "NPS", aliases: ["national pension", "pfrda", "nps trust"], kind: "RETIREMENT", country: "IN", colors: ["#2563EB", "#1D4ED8"], domain: "npstrust.org.in" },
+  { id: "epfo", name: "Employees' Provident Fund Organisation", shortName: "EPFO", aliases: ["epf", "provident fund", "uan", "employees provident fund"], kind: "RETIREMENT", country: "IN", colors: ["#059669", "#047857"], domain: "epfo.gov.in", logo: "/assets/providers/epfo.png" },
   // Insurers — IRDAI register (insurance-catalog.md). Ids prefixed `ins-` so a
   // group's bank and its insurer never share a mark; kept last so existing name
   // resolution is unchanged, and excluded from the loose short-name fallback.
