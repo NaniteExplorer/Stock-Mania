@@ -1302,6 +1302,35 @@ Repairs the independent QA FAIL (`tmp/scoring-independent-review.md`,
 - **10x vs 15x income stays pending, unscored**: its axis status reads "Pending owner decision —
   unscored" (not "Not computable"); no carrier is invented and there is no insurance income score.
 
+### 9f.3 Credit health — supplementary sub-row of Debt *(2026-12-23, plan `credit-health.md`)*
+
+Numbered 9f.3 because 9f.2 already holds the 2026-11-03 QA repair; the brief's "§9f.2" means this section.
+
+- **Placement.** A nested sub-row directly under the Debt pillar row on /standing: label
+  "Credit health · supplementary", value (0.00–1.00 or the em-dash), chevron. No Sidebar item; a
+  plain "Credit health" text link on /cards deep-links to `/standing#credit-health`.
+- **Panel.** Expands inline (disclosure, `aria-expanded`). Eyebrow "CREDIT HEALTH · PART OF DEBT"
+  (caps, tracked 2px, 0.5 opacity). Surface `--pop-surface-1`, square corners, 1px `--pop-line`
+  frame, no shadow. The only raised (plunk) element is the "Add score" CTA.
+- **Score block.** The bureau score in the serif display numeral; directly beside it, always:
+  bureau, band label (or "band not published" — no band table is cited, appendix A), source note and
+  as-of date. No gauge, no colour-coded glow, no celebration, no percentile, no tier.
+- **Signal rows** (flat, divider-separated): Bureau score · Card utilisation · Hard enquiries
+  (display-only: "shown, not scored") · Credit mix (shown, not scored). Each row has a formula
+  info-button (the existing `InfoButton`/popover) stating the formula and its convention, e.g.
+  "Total card balances ÷ total limits. 30% is a convention used by lenders, not a rule."
+  Late payments have **no row and no entry** until owner question Q7 is answered.
+- **Entry dialogs** (shared `components/ui` dialog + form controls): Add score (bureau select,
+  score 300–900, as-of date, source ≤120 chars); Add enquiry (date, lender, note); "This list is
+  complete" statement for enquiries (date, window 12 months). Each form carries the DPDP purpose
+  note: "Used only to compute your credit health on this device's account. No PAN or report number
+  is asked for or stored."
+- **States.** Loading: skeleton rows. Empty: one line "No credit data yet" + raised "Add score".
+  Unknown: em-dash with the reason per signal. Provisional: "Provisional — score is N days old".
+  Refused: utilisation on a non-INR card names the card and says why. Error: inline error line
+  with retry. No raw hex; tokens only. Unknown credit never changes the Debt value or the
+  composite.
+
 ## 9g. Marketing surface — the public home page *(2026-12-11)*
 
 `/` uses the app shell's CRED values (`src/ui/shell/shell.module.css` `.popTokens`) re-declared in the `.marketing` block of `src/ui/tokens.css`: base `#0d0d0d`, surfaces `#121212`/`#161616`, text ramp 0.9/0.7/0.5, gain `#06c270` ▲, loss `#ee4d37` ▼, one accent — the dashboard yellow `#e5fe40` (edge `#7d8c12`) — on the primary CTA, active tab, focus ring and hero chart line only. Fraunces (`--font-pop-display`) for headlines and hero figures, Manrope for UI, mono tabular numerals. 3px plunk on the CTA and hero card only. Live prices come from `GET /api/public/quotes`; every price shows source and "as of HH:MM IST", and a failed source reads "unavailable", never 0. Plan: `_architecture/requirements/landing-cred-markets.md`.

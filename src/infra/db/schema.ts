@@ -3312,3 +3312,79 @@ export const walletTrackedRecords = sqliteTable("insurance_wallet_records", {
   primaryKey({ columns: [table.userId, table.recordId] }),
   index("insurance_wallet_records_account_idx").on(table.userId, table.walletAccountId),
 ]);
+
+/* ═══ Career compensation (class B reference record, D-CC1; migration 0044) ═══ */
+
+/** Owner's job history. Never posts, never counts in net worth (career-compensation-growth.md). */
+export const employments = sqliteTable("employments", {
+  ...p1ReferenceFields(),
+  employerName: text("employer_name").notNull(),
+  institutionId: text("institution_id").references(() => institutions.id, { onDelete: "set null" }),
+  role: text("role").notNull(),
+  team: text("team"),
+  location: text("location"),
+  startedOn: calendarDate("started_on").notNull(),
+  endedOn: calendarDate("ended_on"),
+  endReason: text("end_reason", { enum: ["SWITCH", "LAYOFF", "OTHER"] }),
+  notes: text("notes"),
+}, (t) => [
+  index("employments_user_live_idx").on(t.userId, t.deletedAt, t.startedOn),
+  check("employments_fields_check", sql`length(trim(employer_name)) > 0 AND length(trim(role)) > 0 AND (end_reason IS NULL OR (end_reason IN ('SWITCH','LAYOFF','OTHER') AND ended_on IS NOT NULL)) AND (ended_on IS NULL OR ended_on >= started_on)`),
+  check("employments_dates_check", sql.raw([p1DateRule("started_on"), p1DateRule("ended_on")].map((rule) => `(${rule})`).join(" AND "))),
+]);
+
+/** A dated CTC rate for one employment, plus the owner-entered monthly in-hand figures. */
+export const compensationRevisions = sqliteTable("compensation_revisions", {
+  ...p1ReferenceFields(),
+  employmentId: text("employment_id").notNull().references(() => employments.id, { onDelete: "restrict" }),
+  effectiveOn: calendarDate("effective_on").notNull(),
+  kind: text("kind", { enum: ["JOINING", "APPRAISAL", "PROMOTION", "COUNTER_OFFER", "CORRECTION"] }).notNull(),
+  titleAtRevision: text("title_at_revision"),
+  ctcTotalMinor: moneyMinor("ctc_total_minor"),
+  currency: text("currency").notNull().default("INR"),
+  grossMonthlyMinor: moneyMinor("gross_monthly_minor"),
+  employeePfMinor: moneyMinor("employee_pf_minor"),
+  professionalTaxMinor: moneyMinor("professional_tax_minor"),
+  tdsMinor: moneyMinor("tds_minor"),
+  otherDeductionsMinor: moneyMinor("other_deductions_minor"),
+  netMonthlyMinor: moneyMinor("net_monthly_minor"),
+  notes: text("notes"),
+}, (t) => [
+  index("compensation_revisions_user_idx").on(t.userId, t.employmentId, t.effectiveOn),
+  uniqueIndex("compensation_revisions_live_date_unique").on(t.employmentId, t.effectiveOn).where(sql`${t.deletedAt} IS NULL`),
+  check("compensation_revisions_kind_check", sql`kind IN ('JOINING','APPRAISAL','PROMOTION','COUNTER_OFFER','CORRECTION')`),
+  check("compensation_revisions_currency_check", sql`currency = 'INR'`),
+  check("compensation_revisions_amounts_check", sql.raw(["ctc_total_minor", "gross_monthly_minor", "employee_pf_minor", "professional_tax_minor", "tds_minor", "other_deductions_minor", "net_monthly_minor"].map((c) => `(${c} IS NULL OR (typeof(${c}) = 'integer' AND ${c} >= 0))`).join(" AND "))),
+  check("compensation_revisions_date_check", sql.raw(p1DateRule("effective_on"))),
+]);
+
+/** One CTC breakdown line of a revision. Equity columns are set only for EQUITY_GRANT. */
+export const compensationComponents = sqliteTable("compensation_components", {
+  ...p1ReferenceFields(),
+  revisionId: text("revision_id").notNull().references(() => compensationRevisions.id, { onDelete: "restrict" }),
+  kind: text("kind", { enum: ["BASE", "HRA_ALLOWANCES", "VARIABLE_TARGET", "JOINING_BONUS", "RETENTION_BONUS", "EQUITY_GRANT", "EMPLOYER_PF", "GRATUITY", "BENEFITS", "OTHER"] }).notNull(),
+  label: text("label").notNull(),
+  annualMinor: moneyMinor("annual_minor").notNull(),
+  /** Added by 0047 (schema-integrity: an amount carries its currency). INR only (Q6). */
+  currency: text("currency").notNull().default("INR"),
+  isOneTime: integer("is_one_time", { mode: "boolean" }).notNull().default(false),
+  units: integer("units"),
+  grantValueMinor: moneyMinor("grant_value_minor"),
+  vestingYears: integer("vesting_years"),
+  cliffMonths: integer("cliff_months"),
+  vestingStartOn: calendarDate("vesting_start_on"),
+}, (t) => [
+  index("compensation_components_user_idx").on(t.userId, t.revisionId),
+  uniqueIndex("compensation_components_live_unique").on(t.revisionId, t.kind, t.label).where(sql`${t.deletedAt} IS NULL`),
+  check("compensation_components_fields_check", sql`kind IN ('BASE','HRA_ALLOWANCES','VARIABLE_TARGET','JOINING_BONUS','RETENTION_BONUS','EQUITY_GRANT','EMPLOYER_PF','GRATUITY','BENEFITS','OTHER') AND length(trim(label)) > 0 AND typeof(annual_minor) = 'integer' AND annual_minor >= 0 AND is_one_time IN (0,1)`),
+  check("compensation_components_equity_check", sql`(kind = 'EQUITY_GRANT' AND typeof(grant_value_minor) = 'integer' AND grant_value_minor >= 0 AND typeof(vesting_years) = 'integer' AND vesting_years BETWEEN 1 AND 10 AND typeof(cliff_months) = 'integer' AND cliff_months BETWEEN 0 AND 120 AND vesting_start_on IS NOT NULL AND (units IS NULL OR (typeof(units) = 'integer' AND units >= 0))) OR (kind <> 'EQUITY_GRANT' AND grant_value_minor IS NULL AND vesting_years IS NULL AND cliff_months IS NULL AND vesting_start_on IS NULL AND units IS NULL)`),
+  check("compensation_components_date_check", sql.raw(p1DateRule("vesting_start_on"))),
+]);
+
+/* ═══ Lifetime money journal (class B reference record, D-MJ1; migration 0045) ═══ */
+// Defined in its own module (Phase A); re-exported here so drizzle-kit and the
+// mutation-class spec see it. Its references to this module are lazy callbacks.
+export { moneyJournalEntries } from "../money-journal-table";
+
+/* ═══ Credit health (class B, credit-health.md CH.3; migration 0046) ═══ */
+export { creditAttestations, creditEvents, creditScoreSnapshots } from "../credit-health-table";

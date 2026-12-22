@@ -80,6 +80,11 @@ import { catalogChoices, findCatalogCard, suggestCatalogCardFor } from "@/infra/
 import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
 import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
+import { ChangeCareerRecordState, GetCareerTimeline, SaveEmployment, SaveRevision } from "@/app/compensation.usecases";
+import { DrizzleCompensationRepository, DrizzleCompensationWriter } from "@/infra/compensation-store";
+import { CreateJournalEntry, JournalOverviewQuery, RemoveJournalEntry, RestoreJournalEntry, UpdateJournalEntry } from "@/app/money-journal.usecases";
+import { DrizzleMoneyJournalRepository, DrizzleMoneyJournalWriter } from "@/infra/money-journal-store";
+import { DrizzleCreditHealthReader, DrizzleCreditHealthWriter } from "@/infra/credit-health-store";
 import { DrizzleRebalancingBandReader, DrizzleRebalancingBandWriter, DrizzleTargetAllocationReader, DrizzleTargetAllocationWriter } from "@/infra/target-allocation-store";
 import { DrizzleCpiSeriesReader, DrizzleCpiSeriesWriter } from "@/infra/cpi-series-store";
 import {
@@ -606,6 +611,32 @@ export const services = cache(() => {
         const userId = await currentUserId();
         const writer = new DrizzleTargetAllocationWriter(db, newRequestContext(userId.value, clock));
         return { userId, record: new RecordTargetAllocation(writer), remove: new RemoveTargetAllocation(writer) };
+      },
+    },
+    /** Career compensation reference record (CC-4; never in net worth). Screen: `/earnings/career`. */
+    compensation: {
+      timeline: new GetCareerTimeline(new DrizzleCompensationRepository(db)),
+      writes: async () => {
+        const userId = await currentUserId();
+        const writer = new DrizzleCompensationWriter(db, newRequestContext(userId.value, clock));
+        return { userId, saveEmployment: new SaveEmployment(writer), saveRevision: new SaveRevision(writer), changeState: new ChangeCareerRecordState(writer) };
+      },
+    },
+    /** Lifetime money journal reference record (D-MJ1; never in net worth). Screen: `/earnings/journal`. */
+    moneyJournal: {
+      overview: new JournalOverviewQuery(new DrizzleMoneyJournalRepository(db)),
+      writes: async () => {
+        const userId = await currentUserId();
+        const writer = new DrizzleMoneyJournalWriter(db, newRequestContext(userId.value, clock));
+        return { userId, create: new CreateJournalEntry(writer), update: new UpdateJournalEntry(writer), remove: new RemoveJournalEntry(writer), restore: new RestoreJournalEntry(writer) };
+      },
+    },
+    /** Credit health, supplementary inside Debt (credit-health.md CH.4). Screen: `/standing#credit-health`. */
+    creditHealth: {
+      reader: new DrizzleCreditHealthReader(db),
+      writes: async () => {
+        const userId = await currentUserId();
+        return { userId, writer: new DrizzleCreditHealthWriter(db, newRequestContext(userId.value, clock)) };
       },
     },
     /** The owner's rebalancing band (one per user, no default). Entry screen: `/settings/allocation`. */

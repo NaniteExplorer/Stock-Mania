@@ -46,10 +46,12 @@ const BEFORE = [
   "/settings",
 ];
 // Added after the regroup, each with its reason: /settings/cpi is the owner CPI Urban entry screen.
-const ADDED = ["/settings/cpi", "/settings/allocation", "/worth"]; // worth: owner request 2026-12-13 (Net = Short + Mid − liabilities, Total = Net + Long; moved off Investments)
+const ADDED = ["/settings/cpi", "/settings/allocation", "/worth", "/earnings"]; // earnings: owner request 2026-12-23 (Earnings hub; /income lives on as its Income tab, see MOVED) // worth: owner request 2026-12-13 (Net = Short + Mid − liabilities, Total = Net + Long; moved off Investments)
 // allocation: owner request 2026-11-05 (target + band entry)
+// Moved into a hub tab: still reachable, by redirect, from the old path (earnings-hub.md D-EH1).
+const MOVED: Record<string, string> = { "/income": "/earnings/income" };
 const now = NAV_ITEMS.map((item) => item.href);
-check("every earlier destination is still in the nav", BEFORE.filter((href) => !now.includes(href)).join(", "), "");
+check("every earlier destination is still in the nav", BEFORE.filter((href) => !now.includes(href) && !(href in MOVED)).join(", "), "");
 check("no destination is new or unexplained", now.filter((href) => !BEFORE.includes(href) && !ADDED.includes(href)).join(", "), "");
 checkTrue("/liabilities is retired from the nav", !now.includes("/liabilities"));
 check("no href is listed twice", now.length, new Set(now).size);
@@ -58,6 +60,19 @@ section("every href is a real route");
 
 const routeFile = (href: string) => `app/(root)${href}/page.tsx`;
 check("each href has an app/(root)/<href>/page.tsx", now.filter((href) => !existsSync(routeFile(href))).join(", "), "");
+
+section("Earnings hub: one sidebar entry, old paths redirect into tabs");
+
+{
+  checkDeep("the Earnings group holds exactly the hub", hrefs("Earnings"), ["/earnings"]);
+  checkTrue("Income and Career are no longer loose Planning items", !hrefs("Planning").some((h) => h === "/income" || h === "/career"));
+  const rules = (await nextConfig.redirects?.()) ?? [];
+  for (const [from, to] of [["/income", "/earnings/income"], ["/career", "/earnings/career"], ["/journal", "/earnings/journal"]] as const) {
+    check(`${from} redirects to ${to}`, rules.find((r) => r.source === from)?.destination, to);
+    checkTrue(`${to} is a real route`, existsSync(`app/(root)${to}/page.tsx`));
+  }
+  for (const [from, to] of Object.entries(MOVED)) check(`moved ${from} lands on ${to}`, rules.find((r) => r.source === from)?.destination, to);
+}
 
 section("/liabilities permanently redirects to /loans");
 

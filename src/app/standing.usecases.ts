@@ -38,6 +38,7 @@ import type { LoanStore } from "@/domain/loans";
 import { milestoneStanding } from "@/domain/milestones";
 import { emergencyFundMonths } from "@/domain/reports";
 import type { Measurement } from "@/domain/scoring/composite";
+import { creditHealth, type CardPosition, type CreditHealth, type CreditHealthInput } from "@/domain/scoring/credit-health";
 import { INDICATORS } from "@/domain/scoring/indicators";
 import type { TierHistoryReader } from "@/domain/scoring/tier-history";
 import type { CeilingFacts, Tier } from "@/domain/scoring/tiers";
@@ -60,6 +61,17 @@ export interface StandingSources {
   readonly commitments: Pick<CommitmentRepository, "list">;
   /** Recorded tiers, for demotion hysteresis. Absent means no history: `previous` is null. */
   readonly tierHistory?: TierHistoryReader;
+  /**
+   * Credit-health inputs (credit-health.md CH.4): the owner's recorded scores, events
+   * and statements, plus each open card's limit. Absent: credit health is unknown,
+   * which leaves Debt and the composite exactly as without it (D-CH1).
+   */
+  credit?(userId: UserId, cards: readonly AccountBalance[]): Promise<Omit<CreditHealthInput, "today">>;
+}
+
+/** What `standingSourcesFrom` needs to build the credit source. */
+export interface CreditRecordsReader {
+  records(userId: Pick<UserId, "value">): Promise<Pick<CreditHealthInput, "snapshots" | "events" | "attestations">>;
 }
 
 /** The production sources, built from the container's repositories (the page wires this). */
@@ -71,6 +83,7 @@ export function standingSourcesFrom(repositories: {
   readonly insurance: InsuranceRepository;
   readonly commitments: CommitmentRepository;
   readonly tierHistory?: TierHistoryReader;
+  readonly credit?: CreditRecordsReader;
 }): StandingSources {
   const { accounts, balances, cardTerms, lending } = repositories;
   return {
@@ -78,6 +91,7 @@ export function standingSourcesFrom(repositories: {
     insurance: repositories.insurance,
     commitments: repositories.commitments,
     ...(repositories.tierHistory ? { tierHistory: repositories.tierHistory } : {}),
+    ...(repositories.credit ? { credit: creditSource(repositories.credit, cardTerms) } : {}),
     async liquidAssets(userId, asOf) {
       const open = await accounts.list(userId, { includeClosed: false });
       return totalLiquid(await liquidPositions(open, asOf, balances));
@@ -127,6 +141,8 @@ export interface StandingMeasurementsOutput {
   readonly oldestInput: { readonly name: string; readonly on: CalendarDate } | null;
   /** Scope limits of these measurements, to be shown with them (`STANDING_LIMITATIONS`). */
   readonly limitations: readonly string[];
+  /** The credit-health breakdown for the Debt sub-row, or null when the sources carry no credit reader. */
+  readonly creditHealth?: (CreditHealth & { readonly mix: { readonly cards: number; readonly loans: number } }) | null;
 }
 
 /** Complete months searched for the latest recorded month. */
@@ -176,6 +192,10 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
     const obligations = fixedObligations(debt, commitments, policies, today, currency);
     const health = presenceOf("HEALTH", policies, declarations, today);
 
+    const openCards = sheet.filter((row) => row.type === "LIABILITY" && row.subtype === "CREDIT_CARD" && !row.isClosed);
+    const credit = this.sources.credit ? creditHealth({ today, ...(await this.sources.credit(userId, openCards)) }) : null;
+    const mix = { cards: openCards.length, loans: sheet.filter((row) => row.type === "LIABILITY" && row.subtype !== "CREDIT_CARD" && !row.isClosed && row.balance.isPositive).length };
+
     const results = new Map<string, Dated>([
       ["runway-months", runway(history, liquid)],
       ["savings-rate", savingsStanding(history)],
@@ -186,6 +206,8 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
       ["term-cover-present", termCover(policies, declarations, today)],
       ["independence-multiple", independence(history, sheet, currency)],
     ]);
+    // Undated on purpose: a stale score is marked provisional, it does not move the screen's as-of.
+    if (credit) results.set("credit-health", { measurement: credit.measurement, on: null });
 
     const measurements = new Map(INDICATORS.map((indicator) => [indicator.id, results.get(indicator.id)?.measurement ?? { state: "unknown" as const, reason: "not measured yet" }]));
     const foir = measurements.get("foir-ceiling");
@@ -203,6 +225,7 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
       previous,
       oldestInput,
       limitations: STANDING_LIMITATIONS,
+      creditHealth: credit ? Object.freeze({ ...credit, mix: Object.freeze(mix) }) : null,
     }));
   }
 }
@@ -441,4 +464,23 @@ function independence(history: RecordedHistory, sheet: readonly AccountBalance[]
   });
   if (standing.state === "refused") return unknown(standing.reason);
   return measured(standing.multiple, history.endsOn!);
+}
+
+/* ═══ Credit health source (CH.4) ═════════════════════════════════════ */
+
+function creditSource(reader: CreditRecordsReader, cardTerms: CardTermsRepository): NonNullable<StandingSources["credit"]> {
+  return async (userId, cards) => {
+    const [records, terms] = await Promise.all([reader.records(userId), cardTerms.findManyFor(userId, cards.map((row) => row.accountId))]);
+    const positions: CardPosition[] = cards.map((row) => {
+      const known = terms.get(row.accountId.value);
+      return {
+        accountId: row.accountId.value,
+        name: row.name,
+        currency: row.balance.currency.code,
+        balanceMinor: row.balance.minor,
+        limitMinor: known && known.creditLimit.currency.code === row.balance.currency.code ? known.creditLimit.minor : null,
+      };
+    });
+    return { ...records, cards: positions };
+  };
 }

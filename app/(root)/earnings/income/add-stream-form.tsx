@@ -2,10 +2,10 @@
 
 import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
-import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
-import { Button } from "@/components/ui/button";
+import { Field } from "../../../../components/ui/field";
+import { Input } from "../../../../components/ui/input";
+import { NativeSelect } from "../../../../components/ui/native-select";
+import { Button } from "../../../../components/ui/button";
 import { createIncomeStreamAction } from "./actions";
 import type { ActionState } from "@/ui/action-state";
 import styles from "./income.module.css";

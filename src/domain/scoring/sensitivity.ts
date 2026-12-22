@@ -32,11 +32,14 @@ function withBenchmark(target: Indicator, value: Indicator["alternatives"][numbe
 }
 
 export function sensitivity(measurements: ReadonlyMap<string, Measurement>): Sensitivity {
-  const measured = INDICATORS.filter((i) => {
+  // Coverage is over CORE indicators (credit-health plan, D-CH1 note): a supplementary
+  // indicator must not lower coverage when unknown, or the score would read as less complete.
+  const core = INDICATORS.filter((i) => i.role !== "SUPPLEMENTARY");
+  const measured = core.filter((i) => {
     const m = measurements.get(i.id);
     return m !== undefined && m.state !== "unknown";
   }).length;
-  const coverage = Ratio(measured / INDICATORS.length);
+  const coverage = Ratio(measured / core.length);
 
   const base = composite(measurements);
   if (base.state !== "scored") return Object.freeze({ coverage, range: null });

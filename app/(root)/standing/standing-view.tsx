@@ -8,6 +8,10 @@ import { GuessFirst } from "./guess-first";
 import { PlacementPanel, type PlacementRow } from "./placement-section";
 import { ExternalLink } from "lucide-react";
 import styles from "./standing.module.css";
+import type { ReactNode } from "react";
+
+/** The credit-health sub-row (DESIGN §9f.3), rendered by the page so this view stays free of server actions. */
+export type CreditSlot = ReactNode;
 
 function Value({ value, reasonId }: { value: FigureValue; reasonId: string }) {
   return typeof value === "string" ? <>{value}</> : <UnknownFigure value={value} reasonId={reasonId} />;
@@ -37,7 +41,7 @@ function HowCalculated({ view }: { view: StandingView }) {
   </Panel>;
 }
 
-function Measures({ view }: { view: StandingView }) {
+function Measures({ view, credit }: { view: StandingView; credit?: CreditSlot }) {
   return <>
     <KpiStrip>
       <Kpi label="Coverage" value={view.coverage} detail="Share of indicators measured" />
@@ -45,7 +49,8 @@ function Measures({ view }: { view: StandingView }) {
     </KpiStrip>
     <Panel title="Pillars" description="A pillar with any unknown indicator is unknown; it is never counted as zero.">
       <ul className={styles.list}>
-        {view.pillars.map((p) => <li key={p.pillar}>{p.label}: <span className={styles.figure}><Value value={p.score} reasonId={`pillar-${p.pillar}`} /></span></li>)}
+        {view.pillars.map((p) => <li key={p.pillar}>{p.label}: <span className={styles.figure}><Value value={p.score} reasonId={`pillar-${p.pillar}`} /></span>
+          {p.pillar === "DEBT" && credit}</li>)}
       </ul>
     </Panel>
     <Panel flush title="Indicators" description="Every threshold shows where it comes from.">
@@ -108,7 +113,7 @@ function Pending({ view }: { view: StandingView }) {
   </Banner>;
 }
 
-export function StandingScreen({ view, placement = [] }: { view: StandingView; placement?: readonly PlacementRow[] }) {
+export function StandingScreen({ view, placement = [], credit }: { view: StandingView; placement?: readonly PlacementRow[]; credit?: CreditSlot }) {
   const c = view.composite;
   return <Page>
     <Masthead title="Standing" />
@@ -121,7 +126,7 @@ export function StandingScreen({ view, placement = [] }: { view: StandingView; p
           <p>{c.action}</p>
         </Banner>
         <KpiStrip><Kpi label="Standing score" value={c.hero} detail="Scale 0–100 · refused, not zero" /></KpiStrip>
-        <Measures view={view} />
+        <Measures view={view} credit={credit} />
         {placement.length > 0 && <PlacementPanel rows={placement} revealed={false} />}
       </>
       : <GuessFirst options={view.guessOptions} actual={c.tier}>
@@ -132,7 +137,7 @@ export function StandingScreen({ view, placement = [] }: { view: StandingView; p
         {c.held && <p className={styles.line}>{c.held}</p>}
         {view.change && <p className={styles.line}>{view.change}</p>}
         <HowCalculated view={view} />
-        <Measures view={view} />
+        <Measures view={view} credit={credit} />
         {placement.length > 0 && <PlacementPanel rows={placement} revealed />}
       </GuessFirst>}
   </Page>;

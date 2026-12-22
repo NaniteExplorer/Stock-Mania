@@ -1,0 +1,67 @@
+/**
+ * Parses the journal entry form into domain input. Pure, so it is testable
+ * without a request. Amounts stay strings until `Money.fromRupees`: no float.
+ * A blank optional amount is null (unknown/not stated), never zero.
+ */
+import { z } from "zod";
+import { Currency, Money } from "@/core/money";
+import { CalendarDate } from "@/core/time";
+import { JOURNAL_CATEGORIES, directionOf, type JournalCategory, type JournalEntryInput } from "@/domain/money-journal";
+
+const AMOUNT = /^\d{1,13}(\.\d{1,2})?$/;
+const optionalAmount = z.string().trim().regex(AMOUNT, "Enter an amount like 150000 or 1500.50, or leave it blank.").optional().or(z.literal(""));
+const optionalText = (max: number) => z.string().trim().max(max).optional().or(z.literal(""));
+
+const schema = z.object({
+  occurredOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date."),
+  direction: z.enum(["IN", "OUT"], { message: "Choose money in or money out." }),
+  category: z.enum(JOURNAL_CATEGORIES as [JournalCategory, ...JournalCategory[]], { message: "Choose a category." }),
+  gross: z.string().trim().regex(AMOUNT, "Enter the amount, like 150000 or 1500.50."),
+  title: optionalText(120),
+  counterparty: optionalText(120),
+  note: optionalText(1000),
+  tds: optionalAmount,
+  otherDeductions: optionalAmount,
+  net: optionalAmount,
+  tags: optionalText(400),
+});
+
+export type ParsedJournalForm =
+  | { readonly ok: true; readonly input: JournalEntryInput }
+  | { readonly ok: false; readonly fieldErrors: Record<string, string[]> };
+
+const humanise = (category: JournalCategory) => category.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+export function parseJournalForm(formData: FormData, labels?: Readonly<Record<JournalCategory, string>>): ParsedJournalForm {
+  const raw = Object.fromEntries([...formData.entries()].filter(([, v]) => typeof v === "string"));
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return { ok: false, fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]> };
+  const f = parsed.data;
+  let occurredOn: CalendarDate;
+  try { occurredOn = CalendarDate.parse(f.occurredOn); } catch { return { ok: false, fieldErrors: { occurredOn: ["That date does not exist."] } }; }
+  if (directionOf(f.category) !== f.direction) {
+    return { ok: false, fieldErrors: { category: [f.direction === "IN" ? "Pick a money-in category." : "Pick a money-out category."] } };
+  }
+  const INR = Currency.INR;
+  const money = (value: string | undefined) => (value ? Money.fromRupees(value, INR) : null);
+  return {
+    ok: true,
+    input: {
+      occurredOn,
+      direction: f.direction,
+      category: f.category,
+      // Quick-add needs only date, direction, category and amount; the title defaults to the category.
+      title: f.title || (labels?.[f.category] ?? humanise(f.category)),
+      counterparty: f.counterparty || null,
+      note: f.note || null,
+      gross: Money.fromRupees(f.gross, INR),
+      tds: money(f.tds),
+      otherDeductions: money(f.otherDeductions),
+      net: money(f.net),
+      tags: (f.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
+      postingId: null,
+      incomeStreamId: null,
+      physicalAssetId: null,
+    },
+  };
+}

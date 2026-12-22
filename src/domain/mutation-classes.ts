@@ -37,6 +37,8 @@ export const TABLE_NAMES = Object.freeze([
   "price_divergences", "price_quotes", "projection_assumptions", "projection_cache", "provider_fetch_log", "rebalancing_bands", "recurring_commitments",
   "physical_assets", "physical_asset_valuations", "scheme_rates", "session", "target_allocations", "tax_rules", "tax_settings", "tier_history", "trades", "transactions", "txn_type_legality",
   "user", "verification", "wallet_links", "wallet_account_map", "statement_passwords", "card_product_links", "card_benefit_uses", "insurance_wallet_records", "deposit_events", "scheme_contributions", "official_scheme_rates",
+  "employments", "compensation_revisions", "compensation_components", "money_journal_entries",
+  "credit_score_snapshots", "credit_events", "credit_attestations",
 ] as const);
 
 export type TableName = (typeof TABLE_NAMES)[number];
@@ -92,6 +94,13 @@ export const MUTATION_CLASSES: Readonly<Record<TableName, Classification>> = Obj
   deposit_events: classed("B", "Append-only owner lifecycle facts on a deposit (slice 2), like contribution_schedule_actions; never updated in place, corrected by tombstone; money moves only through linked transactions (A)."),
   scheme_contributions: classed("B", "Append-only dated PPF/EPF/NPS contribution facts (0040, slice 3), like deposit_events; never updated in place, corrected by tombstone plus a reversal of the linked transaction (A)."),
   official_scheme_rates: classed("B", "Official PPF/EPF dated rates (0042): global reference data, seeded, and owner-editable (Official rates editor: create a dated row, tombstone one; a correction is tombstone + insert). B, not C like scheme_rates, because it has owner verbs; never posted."),
+  employments: classed("B", "Career reference record (D-CC1): owner-entered job history; tombstoned, never posted, never in net worth."),
+  compensation_revisions: classed("B", "Career reference record (D-CC1): dated CTC rate and in-hand pay; tombstoned, never posted."),
+  compensation_components: classed("B", "Career reference record (D-CC1): CTC breakdown lines of a revision; replaced by tombstone + insert, never posted."),
+  money_journal_entries: classed("B", "Lifetime money journal (D-MJ1, 0045): owner-entered major money in/out; create, update, tombstone, restore; never posted, never in net worth."),
+  credit_score_snapshots: classed("B", "Owner-entered bureau score (credit-health.md, 0046); create, tombstone, restore; never posted."),
+  credit_events: classed("B", "Owner-entered late payment or hard enquiry (credit-health.md, 0046); display-only facts; tombstoned, never posted."),
+  credit_attestations: classed("B", "Owner statement that an event list is complete (credit-health.md, 0046); tombstoned, never posted."),
   asset_acquisitions: classed("B", "Owner-stated link from an acquisition posting to a physical asset (1.8); a side table so L12 holds. The posting itself is A."),
 
   // C — system (ARCHITECTURE §10)

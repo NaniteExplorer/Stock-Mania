@@ -18,6 +18,6 @@ export async function createIncomeStreamAction(_previous: ActionState | null, fo
   const result = await createIncomeStream.execute({ userId, fields: parsed.fields });
   if (!result.ok) return fail(result.error.userMessage);
 
-  revalidatePath("/income");
+  revalidatePath("/earnings/income");
   return ok(`${parsed.fields.name} added.`);
 }

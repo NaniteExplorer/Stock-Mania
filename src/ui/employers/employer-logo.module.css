@@ -1,0 +1,4 @@
+.logo{display:inline-block;flex:none;background:var(--bg-raised);border:1px solid var(--border-subtle);object-fit:contain;padding:2px}
+.mono{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;background:var(--bg-raised);border:1px solid var(--border-subtle);color:var(--fg-secondary);font-size:10px;font-weight:800;letter-spacing:1px}
+.mono[data-size="20"]{width:20px;height:20px}
+.mono[data-size="32"]{width:32px;height:32px;font-size:12px}

@@ -6,9 +6,9 @@ import { PriceSteps, Recurrence } from "@/core/recurrence";
 import { CalendarDate } from "@/core/time";
 import { Days } from "@/core/units";
 import { IncomeStream, type IncomeReceipt } from "@/domain/income";
-import { buildIncomeView } from "../app/(root)/income/income-model";
-import { parseIncomeForm } from "../app/(root)/income/income-form";
-import { IncomeEmpty, IncomeScreen, OccurrenceCell } from "../app/(root)/income/income-view";
+import { buildIncomeView } from "../app/(root)/earnings/income/income-model";
+import { parseIncomeForm } from "../app/(root)/earnings/income/income-form";
+import { IncomeEmpty, IncomeScreen, OccurrenceCell } from "../app/(root)/earnings/income/income-view";
 import { check, checkTrue, done, section, throws } from "./harness";
 
 // Made-up figures only.
@@ -88,11 +88,11 @@ const badDate = parseIncomeForm(form({ ...base, anchor: "2026-02-30" }));
 checkTrue("impossible date refused", !badDate.ok && !!badDate.fieldErrors.anchor);
 
 section("page and action wiring");
-const page = readFileSync("app/(root)/income/page.tsx", "utf8");
-const action = readFileSync("app/(root)/income/actions.ts", "utf8");
+const page = readFileSync("app/(root)/earnings/income/page.tsx", "utf8");
+const action = readFileSync("app/(root)/earnings/income/actions.ts", "utf8");
 checkTrue("page reads through the income repository", page.includes("repositories.income.list") && page.includes("repositories.income.receipts"));
 checkTrue("action is a server action using manualFinance", action.startsWith('"use server"') && action.includes("manualFinance()") && action.includes("createIncomeStream.execute"));
 checkTrue("owner never comes from the form", !/formData\.get\(["']user/i.test(action));
-checkTrue("error state retries", readFileSync("app/(root)/income/error.tsx", "utf8").includes("retry()"));
+checkTrue("error state retries", readFileSync("app/(root)/earnings/income/error.tsx", "utf8").includes("retry()"));
 
 done();

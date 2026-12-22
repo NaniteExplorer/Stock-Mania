@@ -8,6 +8,10 @@ import { buildStandingView } from "./standing-model";
 import { StandingEmpty, StandingScreen } from "./standing-view";
 import { placementRows } from "./placement-section";
 import { REFERENCE_DISTRIBUTIONS } from "@/domain/scoring/percentile-references";
+import type { CreditRecords } from "@/infra/credit-health-store";
+import { buildCreditPanel } from "./credit-health-model";
+import { composite } from "@/domain/scoring/composite";
+import { CreditHealthSubRow } from "./credit-health-panel";
 
 export const metadata: Metadata = { title: "Standing" };
 
@@ -22,7 +26,7 @@ const GROUP_CODES = new Set(["Assets:Bank", "Assets:Cash", "Assets:Wallets"]);
 export default async function Page() {
   await connection();
   const userId = await currentUserId();
-  const { banking, clock, repositories } = services();
+  const { banking, clock, repositories, creditHealth } = services();
   const today = CalendarDate.parse(clock.today());
 
   const positions = await banking.listCashPositions.execute({ userId, asOf: today, includeClosed: false });
@@ -30,12 +34,24 @@ export default async function Page() {
   if (!positions.value.positions.some((p) => !GROUP_CODES.has(p.asset.account.code.toString()))) return <StandingEmpty />;
 
   // Built here rather than in the container, which another task owns; the sources are the container's repositories.
-  const result = await new StandingMeasurements(standingSourcesFrom(repositories)).execute({ userId, today });
+  // Credit health (CH.4) is supplementary: if its records cannot be read, the rest of the screen still renders and the panel shows the error.
+  let credit: CreditRecords | null = null;
+  let creditError: string | null = null;
+  try {
+    credit = await creditHealth.reader.records(userId);
+  } catch (error) {
+    console.error("credit health records unavailable", error instanceof Error ? error.name : "unknown");
+    creditError = "Credit health could not be loaded.";
+  }
+  const records = credit;
+  const sources = standingSourcesFrom({ ...repositories, ...(records ? { credit: { records: async () => records } } : {}) });
+  const result = await new StandingMeasurements(sources).execute({ userId, today });
   if (!result.ok) throw new Error(result.error.message);
   const { measurements, facts, previous, oldestInput, limitations } = result.value;
+  const creditPanel = buildCreditPanel(result.value.creditHealth ?? null, records, composite(measurements).pillars.find((p) => p.pillar === "DEBT") ?? null);
 
   const card = scoreCard(measurements, facts, previous);
   // Placement (3.8): no owner income/net-worth figure is wired to it yet, and no reference table is transcribed; every scale refuses with its reason.
   const placement = placementRows(REFERENCE_DISTRIBUTIONS, null, null, "Your income and net worth are not yet wired to placement.");
-  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations })} placement={placement} />;
+  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations })} placement={placement} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} />;
 }

@@ -96,12 +96,17 @@ function normalise(indicator: Indicator, value: BenchmarkValue): number {
  */
 export function scorePillar(pillar: Pillar, scores: readonly IndicatorScore[]): PillarScore {
   const mine = scores.filter((score) => score.indicator.pillar === pillar);
-  if (mine.length === 0) return { state: "unknown", pillar, missing: ["no indicator measured"], indicators: mine };
-  const unknown = mine.flatMap((score) => (score.state === "unknown" ? [`${score.indicator.name}: ${score.reason}`] : []));
+  // D-CH1: CORE logic is exactly the pre-supplementary logic, run over CORE only.
+  const core = mine.filter((score) => score.indicator.role !== "SUPPLEMENTARY");
+  if (core.length === 0) return { state: "unknown", pillar, missing: ["no indicator measured"], indicators: mine };
+  const unknown = core.flatMap((score) => (score.state === "unknown" ? [`${score.indicator.name}: ${score.reason}`] : []));
   if (unknown.length > 0) return { state: "unknown", pillar, missing: unknown, indicators: mine };
-  const values = mine.flatMap((score) => (score.state === "scored" ? [score.score] : []));
+  const values = core.flatMap((score) => (score.state === "scored" ? [score.score] : []));
   if (values.length === 0) return { state: "not-applicable", pillar, indicators: mine };
-  return { state: "scored", pillar, score: Ratio(values.reduce<number>((a, b) => a + b, 0) / values.length), indicators: mine };
+  // A supplementary indicator joins only when scored and a CORE sibling is scored.
+  const extra = mine.flatMap((score) => (score.indicator.role === "SUPPLEMENTARY" && score.state === "scored" ? [score.score] : []));
+  const all = [...values, ...extra];
+  return { state: "scored", pillar, score: Ratio(all.reduce<number>((a, b) => a + b, 0) / all.length), indicators: mine };
 }
 
 /** A pillar as shown: its score to two places, or the em-dash when unknown. */

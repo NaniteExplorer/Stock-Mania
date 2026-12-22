@@ -1,0 +1,90 @@
+/**
+ * D-MJ1 / D-MJ2 — the money journal is an island. Proved from the import graph:
+ *
+ * 1. Only the journal's own files (plus the schema re-export and the composition
+ *    root) import any journal module, so net worth, standing, scoring, ratings and
+ *    projections cannot read journal figures or sum them with the ledger.
+ * 2. The journal's modules import nothing that writes to the ledger or computes
+ *    net worth, standing, scoring or projections.
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+import { check, checkTrue, done, section } from "./harness";
+
+const ROOTS = ["src", "app", "components", "lib"];
+const files: string[] = [];
+function walk(dir: string) {
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) { if (name !== "node_modules" && name !== "migrations") walk(path); }
+    else if (/\.(ts|tsx|mts)$/.test(name)) files.push(path.split("\\").join("/"));
+  }
+}
+ROOTS.forEach(walk);
+
+const SPEC = /(?:import|export)\s[^"']*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|require\(\s*["']([^"']+)["']\s*\)/g;
+function specifiers(source: string): string[] {
+  const out: string[] = [];
+  for (const m of source.matchAll(SPEC)) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+}
+/** Resolves `@/x` and relative specifiers to a repo-relative path without extension. */
+function resolve(from: string, spec: string): string {
+  if (spec.startsWith("@/components/")) return spec.slice(2);
+  if (spec.startsWith("@/lib/")) return spec.slice(2);
+  if (spec.startsWith("@/")) return `src/${spec.slice(2)}`;
+  if (spec.startsWith(".")) return posix.normalize(posix.join(posix.dirname(from), spec));
+  return spec;
+}
+const strip = (p: string) => p.replace(/\.(ts|tsx|mts)$/, "").replace(/\/index$/, "");
+
+const isJournalModule = (p: string) =>
+  /^src\/domain\/money-journal$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
+  || p.startsWith("app/(root)/earnings/journal/")
+  // Earnings hub Overview (earnings-hub.md D-EH2) reads journal figures, so it is held to the same island rules.
+  || /^src\/domain\/earnings-overview$/.test(p) || /^app\/\(root\)\/earnings\/[^/]+$/.test(p);
+const MAY_IMPORT_JOURNAL = (file: string) =>
+  isJournalModule(strip(file))
+  || file === "src/infra/db/schema.ts"          // re-exports the table so drizzle-kit sees it
+  || file === "src/infra/container.ts";         // composition root only
+
+section("nobody outside the journal imports it");
+const offenders: string[] = [];
+for (const file of files) {
+  if (MAY_IMPORT_JOURNAL(file)) continue;
+  for (const spec of specifiers(readFileSync(file, "utf8"))) {
+    if (isJournalModule(strip(resolve(file, spec)))) offenders.push(`${file} → ${spec}`);
+  }
+}
+check("no outside importer", offenders.join("\n"), "");
+
+section("container exposes the journal only as its own service");
+const container = readFileSync("src/infra/container.ts", "utf8");
+const containerJournalLines = container.split("\n").filter((line) => /money-?journal/i.test(line) && /import/.test(line));
+checkTrue("container imports at most the wiring/store/use cases", containerJournalLines.every((line) => /money-journal-(wiring|store)|money-journal\.usecases/.test(line)));
+
+section("journal modules import nothing that posts or scores");
+const FORBIDDEN = [
+  /^src\/domain\/(scoring|projection)(\/|$)/, /^src\/domain\/(transactions|portfolio|risk|milestones|horizon|balance-health|reports)$/,
+  /^src\/app\/(standing|standing-tier|daily-standing|projection|ledger|reports|nps-projection|banking)\.usecases$/,
+  /^src\/infra\/(repositories|manual-finance-writes|projection-store|tier-history-store|standing-snapshot-users)$/,
+  /^app\/\(root\)\/(dashboard|worth|standing|projection)(\/|$)/,
+];
+const leaks: string[] = [];
+for (const file of files.filter((f) => isJournalModule(strip(f)))) {
+  for (const spec of specifiers(readFileSync(file, "utf8"))) {
+    const target = strip(resolve(file, spec));
+    if (FORBIDDEN.some((re) => re.test(target))) leaks.push(`${file} → ${spec}`);
+  }
+}
+check("no forbidden dependency", leaks.join("\n"), "");
+checkTrue("the scan actually saw the journal files", files.filter((f) => isJournalModule(strip(f))).length >= 8);
+
+section("the store never writes ledger tables");
+const store = readFileSync("src/infra/money-journal-store.ts", "utf8");
+checkTrue("no insert/update on postings, transactions or accounts", !/\.(insert|update|delete)\(\s*(postings|transactions|ledgerAccounts)\b/.test(store));
+checkTrue("every journal write touches no ledger account", (store.match(/touchedAccountIds: \[\]/g) ?? []).length === 4);
+
+done();

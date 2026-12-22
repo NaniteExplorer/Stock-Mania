@@ -52,7 +52,8 @@ export default async function Page() {
     <PageShell>
       <Masthead title="Credit cards" hero={cards.length > 0 ? totals.owed : undefined} />
       <p className="text-sm text-(--fg-secondary)">
-        A card balance is money you owe, so it lowers your net worth.
+        A card balance is money you owe, so it lowers your net worth.{" "}
+        <Link href="/standing#credit-health" className="underline underline-offset-2 text-(--fg)">Credit health</Link>
       </p>
 
       {cards.length > 0 && (

@@ -1,0 +1,15 @@
+.hub{display:flex;flex-direction:column}
+.tabs{padding-top:var(--gap-screen)}
+.scope{margin:0;font-size:var(--fs-lab);letter-spacing:var(--ls-lab);text-transform:var(--tt-lab);font-weight:var(--fw-lab);color:var(--col-lab)}
+.toggles{display:flex;flex-wrap:wrap;gap:12px var(--gap-block)}
+.formula{font-size:11px;line-height:15px;color:var(--fg-secondary)}
+.figure{font-family:var(--fig-face);font-variant-numeric:var(--fig-vn);color:var(--fg)}
+.muted{font-size:var(--fs-sec);color:var(--fg-secondary)}
+.timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.timeline li{display:grid;grid-template-columns:minmax(120px,180px) 1fr;gap:4px var(--gap-block);padding:12px 0;border-top:1px solid var(--border-subtle)}
+.timeline li:first-child{border-top:0}
+.when{font-size:var(--fs-sec);color:var(--fg-secondary);font-variant-numeric:tabular-nums}
+.employer{font-weight:600;color:var(--fg)}
+.roles{display:block;font-size:var(--fs-sec);color:var(--fg-secondary)}
+.links{display:flex;flex-wrap:wrap;gap:12px}
+.who{display:flex;align-items:center;gap:12px}

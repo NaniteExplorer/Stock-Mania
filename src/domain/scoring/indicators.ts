@@ -45,8 +45,18 @@ export type Benchmark =
   | { readonly direction: "PRESENT" }
   | { readonly direction: "OWN_BAND" };
 
+/**
+ * CORE indicators decide whether a pillar is known. A SUPPLEMENTARY indicator
+ * (credit health, D-CH1 in `_architecture/requirements/credit-health.md`) joins
+ * its pillar's mean only when it is scored and a CORE sibling is scored; unknown,
+ * it drops out silently and never refuses the pillar or the composite.
+ */
+export type IndicatorRole = "CORE" | "SUPPLEMENTARY";
+
 export interface Indicator {
   readonly id: string;
+  /** Absent means CORE (so pre-existing literals stay valid); `indicator()` always fills it. */
+  readonly role?: IndicatorRole;
   readonly pillar: Pillar;
   readonly name: string;
   /** The formula in words, as shown on screen: "Liquid assets ÷ average monthly outgo". */
@@ -61,7 +71,8 @@ export interface Indicator {
 }
 
 /** The runtime half of "an uncited indicator does not compile": empty strings are refused too. */
-export function indicator(definition: Indicator): Indicator {
+export function indicator(input: Indicator): Indicator {
+  const definition: Indicator = { ...input, role: input.role ?? "CORE" };
   const texts = Object.values(definition.citation).filter((value): value is string => typeof value === "string");
   if (texts.some((text) => !text.trim())) {
     throw new RangeError(`Indicator ${definition.id} has an empty citation field; every field must be filled.`);
@@ -166,6 +177,22 @@ export const INDICATORS: readonly Indicator[] = Object.freeze([
       published: "2022",
     },
     alternatives: [Count(25), Count(33)],
+  }),
+  indicator({
+    id: "credit-health",
+    role: "SUPPLEMENTARY",
+    pillar: "DEBT",
+    name: "Credit health",
+    // Computed in credit-health.ts: the mean of the scored signals (bureau score,
+    // card utilisation). Enquiries are display-only; late payments are display-only (Q7, 2026-12-23).
+    formula: "Mean of the scored signals: bureau score position in its 300–900 range against 750, and aggregate card utilisation against 30%",
+    benchmark: { direction: "AT_LEAST", value: Ratio(1), unit: "fraction" },
+    citation: {
+      kind: "CONVENTION",
+      title: "750 score and 30% utilisation — lender conventions, not rules",
+      usedBy: "Indian lender and bureau consumer-education convention; supplementary inside Debt, never refuses the score",
+    },
+    alternatives: [],
   }),
 ]);
 

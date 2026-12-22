@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { Kpi, KpiStrip, Masthead, MastFigure, Page, Panel, Section } from "../../../components/ui/page-shell";
-import { UnknownFigure } from "../../../components/ui/data-cell";
-import { Banner } from "../../../components/ui/banner";
-import { Button } from "../../../components/ui/button";
+import { Kpi, KpiStrip, Masthead, MastFigure, Page, Panel, Section } from "../../../../components/ui/page-shell";
+import { UnknownFigure } from "../../../../components/ui/data-cell";
+import { Banner } from "../../../../components/ui/banner";
+import { Button } from "../../../../components/ui/button";
 import type { FigureValue } from "@/core/format";
 import { countFigure, type CellView, type IncomeView, type StreamView } from "./income-model";
 import styles from "./income.module.css";

@@ -59,7 +59,15 @@ const nextConfig: NextConfig = {
   // clients and cannot be combined with `permanent`. See
   // node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/redirects.md
   async redirects() {
-    return [{ source: "/liabilities", destination: "/loans", permanent: true }];
+    return [
+      { source: "/liabilities", destination: "/loans", permanent: true },
+      // Earnings hub (earnings-hub.md D-EH1): Income, Career and Journal are tabs of
+      // /earnings now. The old paths keep working (query strings pass through). 307,
+      // not 308, so the hub's shape can still change without poisoning caches.
+      { source: "/income", destination: "/earnings/income", permanent: false },
+      { source: "/career", destination: "/earnings/career", permanent: false },
+      { source: "/journal", destination: "/earnings/journal", permanent: false },
+    ];
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

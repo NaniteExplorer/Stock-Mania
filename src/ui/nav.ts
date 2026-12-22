@@ -49,6 +49,9 @@ import {
  * shows it under the Debt label, hidden when unknown. Blended rate and Monthly outgo
  * remain a recorded follow-up.
  *
+ * "Earnings" holds the single Earnings hub entry (owner request 2026-12-23,
+ * earnings-hub.md); Income and Career moved from Planning into its tabs.
+ *
  * "Planning" is not placed by §9c; it holds the newer screens unchanged so that
  * no destination was dropped by the regroup.
  */
@@ -94,9 +97,16 @@ export const NAV_GROUPS = [
     ],
   },
   {
+    label: "Earnings",
+    items: [
+      // One hub, four URL tabs: Overview, Career, Journal, Income (earnings-hub.md D-EH1).
+      // /income, /career and /journal redirect into their tabs (next.config.ts).
+      { href: "/earnings", label: "Earnings", icon: Banknote },
+    ],
+  },
+  {
     label: "Planning",
     items: [
-      { href: "/income", label: "Income", icon: Banknote },
       { href: "/insurance", label: "Insurance", icon: ShieldCheck },
       { href: "/commitments", label: "Commitments", icon: Repeat },
       { href: "/projection", label: "Projection", icon: TrendingUp },
