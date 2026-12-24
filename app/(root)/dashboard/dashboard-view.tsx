@@ -8,15 +8,15 @@ import { NO_MOVES, TOGGLE_LABEL, type DashboardMode, type DashboardView, type Fl
 import styles from "./dashboard.module.css";
 import { axisLabel, monthLabel, niceTicks, type ChartBar } from "./worth-chart-model";
 
-/** One serif figure (Net worth only; Total lives on /worth), the health word beside (mockup: Dashboard.dc.html hero). */
+/** One serif figure — Net worth (owner, 2026-12-24, reversing Q1) — Total worth secondary, the health word beside (mockup: Dashboard.dc.html hero). */
 export function DashboardHero({ view }: { view: DashboardView }) {
   return <section className={styles.hero} aria-label="Net worth">
     <div>
       <p className={styles.eyebrow}>Net worth</p>
       <p className={styles.heroFigure}>{view.net}</p>
       <p className={styles.heroSub}>
-        {view.change !== null && <><FigureText value={view.change} tone="change" /> this month · </>}
-        <Link href="/worth" className={styles.heroLink}>Total worth and the breakdown →</Link>
+        {view.change !== null && <><FigureText value={view.change} tone="change" /> since {view.changeSince} · </>}
+        Total worth {view.total} · <Link href="/worth" className={styles.heroLink}>Short, Mid and Long →</Link>
       </p>
     </div>
     <div className={styles.healthHead}>
@@ -134,7 +134,7 @@ export function FullAnalytics({ view, children }: { view: DashboardView; childre
 }
 
 /**
- * Net worth over time, dashboard edition: one quiet line, a flat tint below it,
+ * Total worth over time, dashboard edition: one quiet line, a flat tint below it,
  * hairline gridlines with labels on the right, the lime dot on today. Short / Mid /
  * Long detail lives on /worth.
  */

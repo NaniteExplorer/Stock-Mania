@@ -11,6 +11,7 @@ import { FigureCell, TextCell, UnknownCell } from "../../../components/ui/data-c
 import { Banner } from "../../../components/ui/banner";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import NetWorthChart from "./net-worth-chart";
+import { reconciliationNotes, reconciliationRows } from "./reconciliation-model";
 
 export const metadata: Metadata = { title: "History" };
 
@@ -44,7 +45,7 @@ export default async function Page({
 
   const today = todayInIST();
   const financialYear = FinancialYear.containing(today);
-  const { reports, repositories } = services();
+  const { reports, repositories, plans } = services();
 
   /*
    * The user's own circumstances, from `/settings`.
@@ -64,7 +65,7 @@ export default async function Page({
     },
   };
 
-  const [series, flows, tax] = await Promise.all([
+  const [series, flows, tax, worth] = await Promise.all([
     reports.netWorthSeries.execute({ userId, months, asOf: today }),
     repositories.balances.monthlyFlows(
       userId,
@@ -75,8 +76,12 @@ export default async function Page({
       financialYear,
       settings: taxSettings.settings,
     }),
+    // Today's Book → Total line (owner Q2, 2026-12-24): past points stay at book.
+    plans.worth.execute({ userId, asOf: today }),
   ]);
   if (!series.ok) throw new Error(series.error.message);
+  if (!worth.ok) throw new Error(worth.error.message);
+  const reconciliation = worth.value.reconciliation;
 
   const points = series.value.series;
   const flowByMonth = new Map(flows.map((flow) => [flow.month, flow]));
@@ -90,7 +95,7 @@ export default async function Page({
         side={<span className="text-xs text-(--fg-secondary)">{financialYear.label}</span>}
       />
       <p className="text-sm text-(--fg-secondary)">
-        Every month comes from your recorded transactions. A backdated entry updates its month and every month after it.
+        Every month comes from your recorded transactions, at book value: holdings at what they cost, not at market. A backdated entry updates its month and every month after it.
       </p>
 
       <KpiStrip>
@@ -98,7 +103,7 @@ export default async function Page({
         <Kpi label="Expenses" value={rupee(totalExpense)} detail={`Last ${months} months`} />
         <Kpi label="Saved" value={rupee(totalIncome.minus(totalExpense))} detail="Income less expenses" />
         <Kpi
-          label="Net worth change"
+          label="Book net worth change"
           value={
             points.length > 1
               ? rupee(points[points.length - 1].netWorth.minus(points[0].netWorth))
@@ -130,13 +135,32 @@ export default async function Page({
         />
       )}
 
+      <Panel title="Book to Total worth, today" description="Why this page's book figure differs from Total worth on the Dashboard and Worth.">
+        <Table aria-label="Book net worth to Total worth" density="compact">
+          <TableCaption className="sr-only">Each difference between book net worth and Total worth today</TableCaption>
+          <TableBody>
+            {reconciliationRows(reconciliation).map((row) => (
+              <TableRow key={row.label}>
+                <TextCell>{row.label}</TextCell>
+                <TableCell className="text-right tabular-nums">{row.value}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {reconciliationNotes(reconciliation).length > 0 && (
+          <ul className="mt-3 space-y-1 text-xs text-(--fg-muted)">
+            {reconciliationNotes(reconciliation).map((note) => <li key={note}>{note}</li>)}
+          </ul>
+        )}
+      </Panel>
+
       {points.length === 0 ? (
         <Banner title="No history yet"><p>Record a month of activity and it will appear here.</p></Banner>
       ) : (
         <Panel title="Month by month" flush>
-          <Table aria-label="Month-end net worth">
+          <Table aria-label="Month-end book net worth">
             <TableCaption className="sr-only">
-              Month-end net worth with the income and expenses of each month
+              Month-end book net worth with the income and expenses of each month
             </TableCaption>
             <TableHeader>
               <TableRow>
@@ -146,7 +170,7 @@ export default async function Page({
                 <TableHead className="text-right">Saved</TableHead>
                 <TableHead className="text-right">Assets</TableHead>
                 <TableHead className="text-right">Liabilities</TableHead>
-                <TableHead className="text-right">Net worth</TableHead>
+                <TableHead className="text-right">Book net worth</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

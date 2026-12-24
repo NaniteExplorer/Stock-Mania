@@ -15,6 +15,21 @@ export interface WalletLastResultView {
   /** Removals the safety guard held back; > 0 shows "Apply held removals". */
   heldRemovals: number;
   message: string | null;
+  /**
+   * The revision is being retried after a partial failure, or its retries ran
+   * out (wallet-sync-partial-retry). Null: nothing is being retried.
+   */
+  retry: WalletRetryView | null;
+  /** Problems only the owner can resolve; they never hold a sync back. */
+  needsAttention: string[];
+}
+
+export interface WalletRetryView {
+  attempts: number;
+  maxAttempts: number;
+  gaveUp: boolean;
+  /** Redacted, at most 20. */
+  reasons: string[];
 }
 
 export interface WalletAccountView {

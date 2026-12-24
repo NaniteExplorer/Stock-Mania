@@ -868,6 +868,107 @@ export function fingerprintOf(input: {
   ].join("|");
 }
 
+/* ═══ Import batch reconciliation (import-batch-reconciliation D1/D3) ═══ */
+
+/** The fingerprint a staged row would post under in `accountId`. */
+export function stagedRowFingerprint(accountId: AccountId, row: StagedRow): string {
+  return fingerprintOf({
+    accountId,
+    date: row.date,
+    amount: row.amount,
+    direction: row.direction,
+    description: row.description,
+    occurrence: row.occurrence,
+  });
+}
+
+/**
+ * A staged row recognised as already in the ledger: `MATCHED` with pass 0 (the
+ * fingerprint itself, the strongest claim, never a guess) linked to a live
+ * transaction. Distinct from "looks familiar" (`MATCHED`, passes 1-3), which is
+ * a suggestion the owner decides (D1: no new status, no migration).
+ */
+export function isRecognisedDuplicate(row: Pick<StagedRow, "status" | "matchPass" | "matchedTransactionId">): boolean {
+  return row.status === "MATCHED" && row.matchPass === 0 && row.matchedTransactionId !== null;
+}
+
+/** Waiting to be added: unreviewed, or confirmed with no transaction behind it. */
+export function isWaitingRow(row: Pick<StagedRow, "status" | "matchedTransactionId">): boolean {
+  return row.status === "PARSED" || row.status === "DRAFT" || (row.status === "CONFIRMED" && row.matchedTransactionId === null);
+}
+
+export interface BatchReconciliation {
+  readonly patches: readonly { rowId: string; patch: RowStatusPatch }[];
+  /** The rows as they read once the patches apply. */
+  readonly rows: readonly StagedRow[];
+  readonly status: "COMPLETED" | "PARTIAL";
+  readonly rowsImported: number;
+  readonly rowsDuplicate: number;
+}
+
+/**
+ * Reconciles a batch's staged rows against the live ledger (D3). Pure.
+ *
+ * - A row linked to a transaction that was since removed needs review again:
+ *   back to `PARSED` — unless another live transaction has its fingerprint, in
+ *   which case it is relinked as recognised.
+ * - A waiting row (or an unlinked `MATCHED` row) whose fingerprint has a live
+ *   transaction is recognised: `MATCHED`, pass 0, linked.
+ * - Skipped (`REJECTED`) and draft rows are the owner's and stay as they are.
+ *
+ * Status: `COMPLETED` when nothing is waiting, otherwise `PARTIAL`.
+ */
+export function planBatchReconciliation(
+  accountId: AccountId,
+  rows: readonly StagedRow[],
+  liveTransactionIds: ReadonlySet<string>,
+  liveByFingerprint: ReadonlyMap<string, string>,
+): BatchReconciliation {
+  const patches: { rowId: string; patch: RowStatusPatch }[] = [];
+  const after: StagedRow[] = [];
+  const recognise = (row: StagedRow, transactionId: string): StagedRow => {
+    const patch: RowStatusPatch = { status: "MATCHED", matchedTransactionId: transactionId, matchPass: Ordinal(0) };
+    patches.push({ rowId: row.id, patch });
+    return { ...row, status: "MATCHED", matchedTransactionId: transactionId, matchPass: Ordinal(0) };
+  };
+  for (const row of rows) {
+    if (row.status === "REJECTED" || row.status === "DRAFT") {
+      after.push(row);
+      continue;
+    }
+    const livePrint = liveByFingerprint.get(stagedRowFingerprint(accountId, row)) ?? null;
+    const linkedLive = row.matchedTransactionId !== null && liveTransactionIds.has(row.matchedTransactionId);
+    if (row.matchedTransactionId !== null && !linkedLive) {
+      if (livePrint) after.push(recognise(row, livePrint));
+      else {
+        const patch: RowStatusPatch = { status: "PARSED", matchedTransactionId: null, matchPass: null };
+        patches.push({ rowId: row.id, patch });
+        after.push({ ...row, status: "PARSED", matchedTransactionId: null, matchPass: null });
+      }
+      continue;
+    }
+    if (row.matchedTransactionId === null && livePrint && (isWaitingRow(row) || row.status === "MATCHED")) {
+      after.push(recognise(row, livePrint));
+      continue;
+    }
+    if (row.status === "MATCHED" && row.matchedTransactionId === null) {
+      // Flagged at staging because the fingerprint existed; that transaction is gone.
+      const patch: RowStatusPatch = { status: "PARSED", matchedTransactionId: null, matchPass: null };
+      patches.push({ rowId: row.id, patch });
+      after.push({ ...row, status: "PARSED", matchedTransactionId: null, matchPass: null });
+      continue;
+    }
+    after.push(row);
+  }
+  return {
+    patches,
+    rows: after,
+    status: after.some(isWaitingRow) ? "PARTIAL" : "COMPLETED",
+    rowsImported: after.filter((row) => row.status === "CONFIRMED" && row.matchedTransactionId !== null).length,
+    rowsDuplicate: after.filter((row) => row.status === "MATCHED").length,
+  };
+}
+
 /* ═══ Reconciliation ══════════════════════════════════════════════════ */
 
 export interface ReconciliationInput {
@@ -1301,12 +1402,19 @@ export interface ImportBatchStats {
   readonly lastDate: string | null;
 }
 
-/** One coverage cell: rows imported into an account for one month of a year. */
+/**
+ * One coverage cell for an account and month of a year (import-batch-reconciliation D5).
+ * `rows` counts only staged rows linked to a live transaction — what is really
+ * in the ledger. `staged` is rows still waiting (not added, not skipped) and
+ * `skipped` rows the owner rejected; neither counts as covered.
+ */
 export interface ImportCoverageCell {
   readonly accountId: string;
   /** 1–12. */
   readonly month: Ordinal;
   readonly rows: Count;
+  readonly staged: Count;
+  readonly skipped: Count;
 }
 
 /**
@@ -1401,6 +1509,95 @@ export interface ImportRepository {
    * bank-statement batches. One aggregate query; months with no rows are absent.
    */
   coverage(userId: UserId, year: Ordinal): Promise<readonly ImportCoverageCell[]>;
+
+  /**
+   * The newest open (not posted to completion, not undone, not hidden) pull
+   * batch for one account whose file hash starts with `fileHashPrefix`
+   * (`pull:<externalIdPrefix>:`). A re-run of the same pull source appends to it
+   * instead of staging a second copy of rows it is still holding.
+   */
+  findOpenPullBatch(
+    userId: UserId,
+    accountId: AccountId,
+    fileHashPrefix: string,
+  ): Promise<ImportBatchRecord | null>;
+
+  /**
+   * Rows staged by one pull source for one account whose `externalId` is in
+   * `externalIds`, across every live (not undone, not hidden) batch with that
+   * file-hash prefix. Chunked set query: what a re-run must not stage again.
+   */
+  findPullRowsByExternalIds(
+    userId: UserId,
+    accountId: AccountId,
+    fileHashPrefix: string,
+    externalIds: readonly string[],
+  ): Promise<readonly StagedRow[]>;
+
+  /**
+   * Live (not tombstoned) transactions by fingerprint, fingerprint → transaction
+   * id. Chunked set query; what "already recorded" means before posting
+   * (import-batch-reconciliation D2).
+   */
+  liveTransactionsByFingerprint(
+    userId: UserId,
+    fingerprints: readonly string[],
+  ): Promise<ReadonlyMap<string, string>>;
+
+  /** Which of these transaction ids are live. Chunked set query (D3). */
+  liveTransactionIds(userId: UserId, ids: readonly string[]): Promise<ReadonlySet<string>>;
+
+  /**
+   * Other live batches with a row linked to a transaction this batch created —
+   * what must reconcile after this batch is undone (D3).
+   */
+  batchesLinkedToBatchTransactions(userId: UserId, batchId: string): Promise<readonly string[]>;
+
+  /**
+   * Writes a reconciliation (D3) in one audited database transaction: the row
+   * patches and the batch outcome. Callers only call this when something changed.
+   */
+  applyReconciliation(
+    userId: UserId,
+    batchId: string,
+    patches: readonly { rowId: string; patch: RowStatusPatch }[],
+    outcome: {
+      status: ImportBatchStatus;
+      rowsImported: Count;
+      rowsDuplicate: Count;
+      /** Set when the batch completes; omitted keeps the stored value. */
+      completedAt?: Date;
+    },
+  ): Promise<void>;
+
+  /**
+   * Unposted rows (`PARSED`, `MATCHED` unlinked or `CONFIRMED` without a
+   * transaction) in the user's *other* pending (`PARTIAL`) batches for one
+   * account, with their batch's name and staging date — for the cross-batch
+   * overlap warning (D4). One query.
+   */
+  unpostedRowsInOtherPendingBatches(
+    userId: UserId,
+    accountId: AccountId,
+    excludeBatchId: string,
+  ): Promise<readonly { batchId: string; fileName: string; stagedOn: string; row: StagedRow }[]>;
+
+  /** The highest row index in a batch, or -1 when it has none. */
+  maxRowIndex(userId: UserId, batchId: string): Promise<number>;
+
+  /**
+   * Appends staged rows to an existing batch, in one audited database
+   * transaction: the rows, the batch counters (`rowsRead`, `rowsDuplicate`), the
+   * batch back to `PARTIAL`, and any `supersede` rows (an older unposted copy of
+   * an entry the source has since changed, in any of the user's batches) marked
+   * `REJECTED` with `reason`.
+   */
+  appendRows(
+    userId: UserId,
+    batchId: string,
+    rows: readonly StagedRow[],
+    supersede?: { readonly rowIds: readonly string[]; readonly reason: string },
+  ): Promise<void>;
 
   /** Hides an import batch and its staged rows after it has been undone. */
   softDeleteBatch(userId: UserId, batchId: string, at: Date): Promise<void>;

@@ -25,3 +25,42 @@
 .link{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
 .link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+/* Graphics (display-only bars; every bar has its exact figure printed beside it). In = --c1, spends = --c2, matching the chart series order. */
+.eyebrow{font-size:var(--fs-lab);letter-spacing:var(--ls-lab);text-transform:var(--tt-lab);font-weight:var(--fw-lab);color:var(--col-lab)}
+.bar{display:block;width:100%;height:6px}
+.barTrack{fill:var(--bg-subtle)}
+.fillIn{fill:var(--c1)}
+.fillOut{fill:var(--c2)}
+.fillMuted{fill:var(--fg-muted)}
+.spark{display:block;width:100%;max-width:120px;height:24px;margin-bottom:6px}
+.split{display:flex;flex-direction:column;gap:12px;padding:var(--pad-panel);background:var(--bg-surface);border:1px solid var(--border-subtle)}
+.split .bar{height:12px}
+.splitHead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px}
+.splitRatio{font-family:var(--fig-face);font-variant-numeric:var(--fig-vn);font-size:var(--fs-kpi);color:var(--fg)}
+.splitRatio .meta{display:inline;font-family:var(--font-sans)}
+.legend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 20px;font-size:var(--fs-sec);color:var(--fg-secondary);font-variant-numeric:tabular-nums}
+.legend>li{display:inline-flex;align-items:center;gap:8px}
+.swatchIn,.swatchOut,.swatchTrack{display:inline-block;width:10px;height:10px}
+.swatchIn{background:var(--c1)}
+.swatchOut{background:var(--c2)}
+.swatchTrack{background:var(--bg-subtle);border:1px solid var(--border)}
+.fy{display:flex;flex-direction:column;gap:16px;margin-bottom:16px}
+.fyList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.fyRow{display:grid;grid-template-columns:minmax(96px,140px) 1fr;gap:16px;align-items:center;padding:12px 0;border-top:1px solid var(--border-subtle)}
+.fyRow:first-child{border-top:0}
+.fyLabel{font-size:var(--fs-lab);letter-spacing:var(--ls-lab);text-transform:var(--tt-lab);font-weight:var(--fw-lab);color:var(--fg)}
+.fyBars{display:flex;flex-direction:column;gap:6px}
+.fyLine{display:grid;grid-template-columns:1fr 88px;gap:12px;align-items:center}
+.fyLine .bar{height:10px}
+.fyVal{font-family:var(--fig-face);font-variant-numeric:var(--fig-vn);color:var(--fg);text-align:right;white-space:nowrap}
+.ranked{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.catRow,.rankRow{padding:12px 0;border-top:1px solid var(--border-subtle)}
+.catRow:first-child,.rankRow:first-child{border-top:0}
+.catRow{display:flex;flex-direction:column;gap:8px;color:var(--fg)}
+.catRow .meta,.rankRow .meta{display:inline}
+.rankRow{display:grid;grid-template-columns:32px 1fr;gap:12px;align-items:start}
+.rank{font-family:var(--fig-face);font-variant-numeric:var(--fig-vn);font-size:var(--fs-kpi);line-height:1;color:var(--fg-muted)}
+.rankBody{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rankTop{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.entryMeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px;font-size:var(--fs-sec);color:var(--fg-secondary)}
+@media (max-width:640px){.fyRow{grid-template-columns:1fr}.fyLine{grid-template-columns:1fr 76px}}

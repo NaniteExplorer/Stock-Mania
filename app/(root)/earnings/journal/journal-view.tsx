@@ -9,7 +9,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { UnknownFigure } from "@/components/ui/data-cell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { FigureValue } from "@/core/format";
-import { JournalFyChart } from "./journal-chart";
+import { Bar, JournalFyChart, Spark } from "./journal-chart";
 import { RemoveEntryButton, RestoreEntryButton } from "./entry-buttons";
 import { NOT_IN_NET_WORTH, UNRECORDED_NOTE, filterHref, type JournalSearch, type JournalView } from "./journal-model";
 import styles from "./journal.module.css";
@@ -60,6 +60,15 @@ function Filters({ view, search }: { view: JournalView; search: JournalSearch })
   </div>;
 }
 
+type CategoryView = JournalView["inCategories"][number];
+
+function CategoryRow({ c, tone }: { c: CategoryView; tone: "in" | "out" }) {
+  return <li className={styles.catRow}>
+    <span className={styles.rankTop}><span>{c.label}<span className={styles.meta}> · {c.count} {c.count === 1 ? "entry" : "entries"}</span></span><span className={styles.figure}>{c.total}</span></span>
+    <Bar percent={c.bar} tone={tone} />
+  </li>;
+}
+
 function EntriesTable({ view }: { view: JournalView }) {
   return <Table density="compact">
     <TableCaption>Journal entries, newest first. {NOT_IN_NET_WORTH}.</TableCaption>
@@ -67,10 +76,10 @@ function EntriesTable({ view }: { view: JournalView }) {
       <TableHead>Date</TableHead><TableHead>Entry</TableHead><TableHead align="right">Amount</TableHead><TableHead>Ledger</TableHead><TableHead><span className={styles.sr}>Actions</span></TableHead>
     </TableRow></TableHeader>
     <TableBody>{view.rows.map((r) => <TableRow key={r.id}>
-      <TableCell><span className={styles.date}>{r.on}</span><span className={styles.meta}>{r.fy}</span></TableCell>
+      <TableCell><time dateTime={r.iso} className={styles.date}>{r.on}</time><span className={styles.meta}>{r.fy}</span></TableCell>
       <TableCell>
         <span className={styles.title}>{r.title}</span>
-        <span className={styles.meta}>{r.direction === "IN" ? "Money in" : "Major spend"} · {r.category}{r.counterparty ? ` · ${r.counterparty}` : ""}</span>
+        <span className={styles.entryMeta}><StatusBadge tone={r.direction === "IN" ? "gain" : "neutral"}>{r.direction === "IN" ? "In" : "Spend"}</StatusBadge>{r.category}{r.counterparty ? ` · ${r.counterparty}` : ""}</span>
         {r.tags.length > 0 && <span className={styles.meta}>{r.tags.map((t) => `#${t}`).join(" ")}</span>}
       </TableCell>
       <TableCell data-align="right">
@@ -87,17 +96,29 @@ function EntriesTable({ view }: { view: JournalView }) {
 export function JournalScreen({ view, search, form }: { view: JournalView; search: JournalSearch; form: ReactNode }) {
   const l = view.lifetime;
   return <Page>
-    <Masthead title="Money journal" subtitle={<>{NOT_IN_NET_WORTH}. Your own record of major money in and major spends, kept beside the ledger.</>} hero={l.receivedNet} side={<>
-      <MastFigure label="Lifetime received (in-hand)" value={l.receivedNet} />
+    <Masthead title="Money journal" subtitle={<>{NOT_IN_NET_WORTH}. Lifetime in-hand money in{l.span ? `, ${l.span}` : ""}.</>} hero={l.receivedNet} side={<>
+      <MastFigure label="Major spends" value={l.spentFull} />
+      <MastFigure label="Left after major spends" value={l.left} />
       <MastFigure label="Recorded" value={l.entries} />
     </>} />
-    <Scope />
+    <section className={styles.split} aria-label="Money in against major spends">
+      <div className={styles.splitHead}>
+        <span className={styles.eyebrow}>Where the money in went</span>
+        <span className={styles.splitRatio}><Fig value={l.ratio} /> <span className={styles.meta}>major-spend ratio</span></span>
+      </div>
+      <Bar percent={l.spentBar} tone="out" />
+      <ul className={styles.legend}>
+        <li><span className={styles.swatchOut} aria-hidden="true" />Major spends {l.spentFull}</li>
+        <li><span className={styles.swatchTrack} aria-hidden="true" />Left {l.left}</li>
+      </ul>
+      <Scope />
+    </section>
     <KpiStrip>
-      <Kpi label="Received, gross" value={l.receivedGross} detail={l.span || "No entries yet"} />
+      <Kpi label="Received, gross" value={l.receivedGross} detail="Before TDS and deductions" />
       <Kpi label="TDS deducted" value={l.receivedTds} detail={`Other deductions ${l.otherDeductions}`} />
-      <Kpi label="Earned in-hand" value={l.earnedNet} detail="Excludes refunds, asset sales and PF withdrawals" info="Money in that was earned. Refunds and reimbursements, asset sales and PF withdrawals return or convert money you already had, so they are left out." />
-      <Kpi label="Major spends" value={l.spent} detail="Entries marked as major spends only" />
-      <Kpi label="Major-spend ratio" value={l.ratio} detail={view.ratioFormula} info={`${view.ratioFormula}. This is not a savings rate: everyday spending is not in the journal.`} />
+      <Kpi label="Earned in-hand" value={l.earnedNet} detail={<><Spark values={view.years.map((y) => y.earnedBar)} tone="in" />Per financial year</>} info="Money in that was earned. Refunds and reimbursements, asset sales and PF withdrawals return or convert money you already had, so they are left out." />
+      <Kpi label="Major spends" value={l.spent} detail={<><Spark values={view.years.map((y) => y.spentBar)} tone="out" />Per financial year</>} info="Entries marked as major spends only. Investments such as SIPs and FDs are not spends." />
+      <Kpi label="Major-spend ratio" value={l.ratio} detail="Of earned in-hand" info={`${view.ratioFormula}. This is not a savings rate: everyday spending is not in the journal.`} />
     </KpiStrip>
     {l.netGaps > 0 && <Banner tone="warning" title={`${l.netGaps} ${l.netGaps === 1 ? "entry has" : "entries have"} a stated in-hand amount that differs from gross less deductions`}><p>Both figures are kept. Lifetime in-hand uses the amount you stated.</p></Banner>}
 
@@ -133,20 +154,27 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
     <Section heading="By category" />
     <Columns>{[
       <Panel key="in" title="Money in by category" description={NOT_IN_NET_WORTH}>
-        {view.inCategories.length === 0 ? <p className={styles.empty}>No money in recorded.</p> : <ol className={styles.bars}>
-          {view.inCategories.map((c) => <li key={c.key}><span>{c.label}<span className={styles.meta}> · {c.count}</span></span><span className={styles.figure}>{c.total}</span></li>)}
+        {view.inCategories.length === 0 ? <p className={styles.empty}>No money in recorded.</p> : <ol className={styles.ranked}>
+          {view.inCategories.map((c) => <CategoryRow key={c.key} c={c} tone="in" />)}
         </ol>}
       </Panel>,
       <Panel key="out" title="Major spends by category" description={NOT_IN_NET_WORTH}>
-        {view.outCategories.length === 0 ? <p className={styles.empty}>No major spends recorded.</p> : <ol className={styles.bars}>
-          {view.outCategories.map((c) => <li key={c.key}><span>{c.label}<span className={styles.meta}> · {c.count}</span></span><span className={styles.figure}>{c.total}</span></li>)}
+        {view.outCategories.length === 0 ? <p className={styles.empty}>No major spends recorded.</p> : <ol className={styles.ranked}>
+          {view.outCategories.map((c) => <CategoryRow key={c.key} c={c} tone="out" />)}
         </ol>}
       </Panel>,
     ] as const}</Columns>
 
     <Panel title="Top spends" description={`The ten largest major spends. ${NOT_IN_NET_WORTH}.`}>
-      {view.topSpends.length === 0 ? <p className={styles.empty}>No major spends recorded.</p> : <ol className={styles.bars}>
-        {view.topSpends.map((s) => <li key={s.id}><span>{s.title}<span className={styles.meta}> · {s.category} · {s.on}</span></span><span className={styles.figure}>{s.amount}</span></li>)}
+      {view.topSpends.length === 0 ? <p className={styles.empty}>No major spends recorded.</p> : <ol className={styles.ranked}>
+        {view.topSpends.map((s, i) => <li key={s.id} className={styles.rankRow}>
+          <span className={styles.rank} aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+          <span className={styles.rankBody}>
+            <span className={styles.rankTop}><span className={styles.title}>{s.title}</span><span className={styles.figure}>{s.amount}</span></span>
+            <Bar percent={s.bar} tone="out" />
+            <span className={styles.meta}>{s.category} · {s.on}</span>
+          </span>
+        </li>)}
       </ol>}
     </Panel>
 

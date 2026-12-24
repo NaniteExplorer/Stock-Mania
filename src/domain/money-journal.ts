@@ -25,7 +25,7 @@ export const IN_CATEGORIES = [
 ] as const;
 export const OUT_CATEGORIES = [
   "GADGET_ELECTRONICS", "EDUCATION", "HEALTH_FITNESS", "TRAVEL", "VEHICLE", "PROPERTY_HOME", "FURNITURE_APPLIANCE",
-  "JEWELLERY_GOLD", "WEDDING_EVENT", "MEDICAL", "GIFT_GIVEN", "LOAN_REPAYMENT_LUMP", "TAX_PAID", "OTHER_OUT",
+  "JEWELLERY_GOLD", "WEDDING_EVENT", "MEDICAL", "GIFT_GIVEN", "LOAN_REPAYMENT_LUMP", "TAX_PAID", "FAMILY_SUPPORT", "OTHER_OUT",
 ] as const;
 
 export type JournalDirection = "IN" | "OUT";
@@ -45,7 +45,7 @@ export const CATEGORY_LABELS: Readonly<Record<JournalCategory, string>> = Object
   GADGET_ELECTRONICS: "Gadgets & electronics", EDUCATION: "Education", HEALTH_FITNESS: "Health & fitness", TRAVEL: "Travel",
   VEHICLE: "Vehicle", PROPERTY_HOME: "Property & home", FURNITURE_APPLIANCE: "Furniture & appliances",
   JEWELLERY_GOLD: "Jewellery & gold", WEDDING_EVENT: "Wedding & events", MEDICAL: "Medical", GIFT_GIVEN: "Gift given",
-  LOAN_REPAYMENT_LUMP: "Lump-sum loan repayment", TAX_PAID: "Tax paid", OTHER_OUT: "Other major spend",
+  LOAN_REPAYMENT_LUMP: "Lump-sum loan repayment", TAX_PAID: "Tax paid", FAMILY_SUPPORT: "Family support", OTHER_OUT: "Other major spend",
 });
 
 const IN_SET: ReadonlySet<string> = new Set(IN_CATEGORIES);

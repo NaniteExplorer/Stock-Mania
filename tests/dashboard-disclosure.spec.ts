@@ -46,7 +46,7 @@ const view = buildDashboardView(base);
 check("net = short + mid − near liabilities", view.net, "₹17,00,000");
 check("total adds long", view.total, "₹41,00,000");
 const hero = strip(render(h(DashboardHero, { view })));
-checkTrue("hero names Net worth and links to Worth for Total", hero.includes("Net worth") && hero.includes("Total worth") && !hero.includes("₹41,00,000"));
+checkTrue("hero leads with Net worth, Total secondary (owner reversed Q1, 2026-12-24)", hero.includes("Net worth") && hero.includes("₹17,00,000") && hero.includes("Total worth ₹41,00,000"));
 
 section("health: a refused composite stays refused — no invented score");
 check("word", view.health.word, "Unscored");

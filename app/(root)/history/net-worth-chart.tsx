@@ -15,18 +15,18 @@ export default function NetWorthChart({ points }: { points: readonly NetWorthCha
 
   return (
     <Chart
-      title="Net worth over time"
+      title="Book net worth over time"
       subtitle="Month-end value from everything you’ve recorded"
-      series={[{ id: "netWorth", label: "Net worth" }]}
+      series={[{ id: "netWorth", label: "Book net worth" }]}
       className="mb-6"
       tableView={() => (
         <table className="w-full text-sm">
-          <thead><tr><th className="px-3 py-2 text-left">Month</th><th className="px-3 py-2 text-right">Net worth (paise)</th></tr></thead>
+          <thead><tr><th className="px-3 py-2 text-left">Month</th><th className="px-3 py-2 text-right">Book net worth (paise)</th></tr></thead>
           <tbody>{points.map((point) => <tr key={point.month}><td className="px-3 py-2">{point.month}</td><td className="tnum px-3 py-2 text-right">{point.netWorthMinor}</td></tr>)}</tbody>
         </table>
       )}
     >
-      <LineSeries data={data} series={[{ id: "netWorth", label: "Net worth" }]} area />
+      <LineSeries data={data} series={[{ id: "netWorth", label: "Book net worth" }]} area />
     </Chart>
   );
 }

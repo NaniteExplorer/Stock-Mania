@@ -292,3 +292,112 @@ function dayBefore(date: string): string {
   const at = Date.parse(`${date}T00:00:00Z`);
   return new Date(at - 86_400_000).toISOString().slice(0, 10);
 }
+
+/* ═══ Partial-failure retry (wallet-sync-partial-retry.md) ═══════════════ */
+
+/**
+ * How many runs of one Wallet revision may end with retryable problems before
+ * the revision is recorded as done anyway ("gave up"). The scheduler interval
+ * is the backoff between attempts; there is no extra timer (D3, D8).
+ */
+export const MAX_REV_ATTEMPTS = 3;
+
+/**
+ * Retry state for one Wallet revision, stored inside `wallet_links.last_result`
+ * (JSON) so no migration is needed (D1). `lastRev` keeps meaning "last revision
+ * fully done"; while this is held and not `gaveUp`, the revision is retried.
+ */
+export interface WalletRevRetry {
+  readonly rev: string;
+  readonly attempts: number;
+  readonly firstFailedAt: string;
+  readonly lastFailedAt: string;
+  readonly gaveUp: boolean;
+  /** The retryable problems of the latest attempt, already redacted, at most 20. */
+  readonly reasons: readonly string[];
+}
+
+/** Problems split by who can resolve them (D2). Pure. */
+export interface ClassifiedWalletProblems {
+  /** May be transient: holds the revision for a bounded retry. */
+  readonly retryable: readonly string[];
+  /** Only the owner can resolve these: never hold the revision; shown as "needs your attention". */
+  readonly needsUser: readonly string[];
+  /** Retried on their own path (deposit links): never hold the revision. */
+  readonly deferred: readonly string[];
+}
+
+/**
+ * Classifies one run's problems from structured flags only — never by message
+ * text (an "already recorded" duplicate is not a problem once import posting
+ * recognises it, and a message can change wording). Unknown pipeline problems
+ * default to retryable, bounded by {@link MAX_REV_ATTEMPTS}.
+ */
+export function classifyWalletProblems(input: {
+  readonly pipelineOk: boolean;
+  readonly pipelineError: string | null;
+  readonly pipelineProblems: readonly string[];
+  /** The subset of `pipelineProblems` the pipeline flagged as needing the owner. */
+  readonly pipelineNeedsUser: readonly string[];
+  readonly trackedProblem: string | null;
+  readonly removalsHeld: string | null;
+  readonly depositProblems: readonly string[];
+}): ClassifiedWalletProblems {
+  const needsUser: string[] = [];
+  const retryable: string[] = [];
+  if (input.removalsHeld) needsUser.push(input.removalsHeld);
+  if (input.trackedProblem) retryable.push(input.trackedProblem);
+  if (!input.pipelineOk) retryable.push(input.pipelineError ?? "Wallet entries could not be added.");
+  else {
+    const flagged = [...input.pipelineNeedsUser];
+    for (const problem of input.pipelineProblems) {
+      const at = flagged.indexOf(problem);
+      if (at >= 0) {
+        flagged.splice(at, 1);
+        needsUser.push(problem);
+      } else retryable.push(problem);
+    }
+  }
+  return { retryable, needsUser, deferred: [...input.depositProblems] };
+}
+
+/**
+ * The retry state after a run of `rev` (D3). `null` when nothing retryable is
+ * left. Attempts count up for the same revision and reset for a new one; a run
+ * after a give-up (only a forced "Retry now" reaches one) starts over.
+ */
+export function nextRetryState(
+  previous: WalletRevRetry | null | undefined,
+  rev: string,
+  retryable: readonly string[],
+  now: Date,
+): WalletRevRetry | null {
+  if (retryable.length === 0) return null;
+  const continuing = previous && previous.rev === rev && !previous.gaveUp ? previous : null;
+  const attempts = (continuing?.attempts ?? 0) + 1;
+  return {
+    rev,
+    attempts,
+    firstFailedAt: continuing?.firstFailedAt ?? now.toISOString(),
+    lastFailedAt: now.toISOString(),
+    gaveUp: attempts >= MAX_REV_ATTEMPTS,
+    reasons: retryable.slice(0, 20),
+  };
+}
+
+/** Reads a stored retry state defensively: an old or malformed `last_result` has none. */
+export function storedRetry(lastResult: unknown): WalletRevRetry | null {
+  if (!lastResult || typeof lastResult !== "object") return null;
+  const retry = (lastResult as { retry?: unknown }).retry;
+  if (!retry || typeof retry !== "object") return null;
+  const r = retry as Partial<WalletRevRetry>;
+  if (typeof r.rev !== "string" || typeof r.attempts !== "number" || typeof r.gaveUp !== "boolean") return null;
+  return {
+    rev: r.rev,
+    attempts: r.attempts,
+    firstFailedAt: typeof r.firstFailedAt === "string" ? r.firstFailedAt : "",
+    lastFailedAt: typeof r.lastFailedAt === "string" ? r.lastFailedAt : "",
+    gaveUp: r.gaveUp,
+    reasons: Array.isArray(r.reasons) ? r.reasons.filter((x): x is string => typeof x === "string") : [],
+  };
+}

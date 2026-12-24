@@ -14,7 +14,7 @@ import { revalidatePath } from "next/cache";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { fail, ok, type ActionState } from "@/ui/action-state";
 import type { WalletIntervalHours, WalletSettingsView } from "@/ui/wallet/wallet-settings-view";
-import { WALLET_INTERVALS } from "@/app/wallet-sync.usecases";
+import { MAX_REV_ATTEMPTS, WALLET_INTERVALS } from "@/app/wallet-sync.usecases";
 
 const PATH = "/settings";
 const field = (form: FormData, name: string): string => {
@@ -47,6 +47,10 @@ export async function getWalletSettings(): Promise<WalletSettingsView> {
           skippedNoChange: last.skippedNoChange,
           heldRemovals: last.heldRemovals ?? 0,
           message: last.message ?? (last.problems.length > 0 ? last.problems[0] : null),
+          retry: last.retry
+            ? { attempts: last.retry.attempts, maxAttempts: MAX_REV_ATTEMPTS, gaveUp: last.retry.gaveUp, reasons: [...last.retry.reasons] }
+            : null,
+          needsAttention: Array.isArray(last.needsAttention) ? last.needsAttention : [],
         }
       : null,
     accounts: data.accounts.map((account) => ({

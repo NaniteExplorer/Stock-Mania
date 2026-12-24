@@ -162,9 +162,13 @@ async function main() {
   section("coverage — accounts × months, undone batches excluded");
   const cells = await repo.coverage(userId, Ordinal(2025));
   const cell = (account: AccountId, month: number) => cells.find((c) => c.accountId === account.value && c.month === month)?.rows ?? 0;
+  const staged = (account: AccountId, month: number) => cells.find((c) => c.accountId === account.value && c.month === month)?.staged ?? 0;
+  // 2026-12-24 (import-batch-reconciliation D5): only rows linked to a LIVE transaction are covered.
+  // "txn-x" is not a transaction, so every seeded row is still waiting ("staged"), none covered.
   // Salary month 01 comes from i = 0 (UNDONE), 12, 24, 36, 48 → 4 live batches × 3 rows.
-  check("salary January rows (undone excluded)", cell(salary, 1), 12);
-  check("spend February rows", cell(spend, 2), 15);
+  check("salary January covered rows (none live-linked)", cell(salary, 1), 0);
+  check("salary January staged rows (undone excluded)", staged(salary, 1), 12);
+  check("spend February staged rows", staged(spend, 2), 15);
   check("salary never has February (odd i only)", cell(salary, 2), 0);
   check("another year is empty", (await repo.coverage(userId, Ordinal(2024))).length, 0);
 

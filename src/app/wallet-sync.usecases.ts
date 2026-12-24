@@ -12,7 +12,9 @@
  */
 import { AppError, Clock, Err, Ok, Result, UserId, ValidationError } from "@/core/kernel";
 import type { PullSourceRun, SourceEntryQuery } from "@/domain/banking";
-import type { WalletAccount, WalletRecord } from "@/domain/wallet-sync";
+import type { WalletAccount, WalletRecord, WalletRevRetry } from "@/domain/wallet-sync";
+import { classifyWalletProblems, nextRetryState, storedRetry } from "@/domain/wallet-sync";
+export { MAX_REV_ATTEMPTS, classifyWalletProblems, nextRetryState } from "@/domain/wallet-sync";
 
 /* ═══ Ports ═══════════════════════════════════════════════════════════ */
 
@@ -117,7 +119,7 @@ export interface PullPipelinePort {
   execute(
     userId: UserId,
     run: PullSourceRun,
-  ): Promise<Result<{ removed: number; refused: number; posted: number; parked: number; held: number; problems: string[] }, AppError>>;
+  ): Promise<Result<{ removed: number; refused: number; posted: number; parked: number; held: number; problems: string[]; needsUser?: string[] }, AppError>>;
 }
 
 export interface WalletLedgerPort {
@@ -194,6 +196,14 @@ export interface WalletSyncResult {
   problems: string[];
   message: string | null;
   accounts: WalletAccountSnapshot[];
+  /**
+   * Retry state of the revision when this run ended with retryable problems
+   * (wallet-sync-partial-retry D1/D3). Absent or null: nothing is being retried.
+   * Carried forward by runs that do not re-attempt (skip, thrown error).
+   */
+  retry?: WalletRevRetry | null;
+  /** Problems only the owner can resolve; they never hold the revision. */
+  needsAttention?: string[];
 }
 
 export const WALLET_INTERVALS = [0, 6, 12, 24, 168] as const;
@@ -425,14 +435,21 @@ export class SyncWallet {
       const api = this.deps.api(async () => (token = await provider.getAccessToken(input.userId)));
       const listed = await api.listAccounts();
       const accounts = listed.accounts.map(snapshotOf);
-      if (!input.force && !input.applyHeldRemovals && listed.rev && listed.rev === link.lastRev && !(await this.trackedNeedsFill(input.userId, listed.accounts))) {
+      const previousRetry = storedRetry(link.lastResult);
+      // A revision held for retry is not "unchanged" (D4); lastRev differing already defeats the skip.
+      const retryHeld = previousRetry !== null && previousRetry.rev === listed.rev && !previousRetry.gaveUp;
+      if (!input.force && !input.applyHeldRemovals && listed.rev && listed.rev === link.lastRev && !retryHeld && !(await this.trackedNeedsFill(input.userId, listed.accounts))) {
         // Deposit links are still caught up: transfers posted before a deposit was linked.
         let linkProblems: readonly string[] = [];
         if (this.deps.afterPost) {
           try { linkProblems = (await this.deps.afterPost(input.userId)).problems; }
           catch { linkProblems = ["Wallet payments could not be linked to deposits; they will be tried again on the next sync."]; }
         }
-        const result = { ...emptyResult(now, accounts), skippedNoChange: true, message: "Nothing changed in Wallet since the last sync.", problems: [...linkProblems].slice(0, 20) };
+        const result = {
+          ...emptyResult(now, accounts), skippedNoChange: true, message: "Nothing changed in Wallet since the last sync.", problems: [...linkProblems].slice(0, 20),
+          // A give-up stays visible until a new revision or a successful retry clears it.
+          ...(previousRetry && previousRetry.rev === listed.rev ? { retry: previousRetry } : {}),
+        };
         await store.finish(input.userId, { lastResult: result, lastSyncAt: now, retryAfter: null });
         return { status: "done", result };
       }
@@ -472,6 +489,18 @@ export class SyncWallet {
         ...(trackedProblem ? [trackedProblem] : []),
         ...(posted.ok ? posted.value.problems : [posted.error.message]),
       ];
+      const classified = classifyWalletProblems({
+        pipelineOk: posted.ok,
+        pipelineError: posted.ok ? null : posted.error.message,
+        pipelineProblems: posted.ok ? posted.value.problems : [],
+        pipelineNeedsUser: posted.ok ? posted.value.needsUser ?? [] : [],
+        trackedProblem,
+        removalsHeld: read.removalsHeld ?? null,
+        depositProblems,
+      });
+      const retry = nextRetryState(previousRetry, listed.rev ?? "", classified.retryable.map((problem) => redact(problem, token)), now);
+      // The revision is done once nothing retryable is left, or its retries are used up (D3).
+      const revDone = retry === null || retry.gaveUp;
       const result: WalletSyncResult = {
         ok: posted.ok && problems.length === 0,
         at: now.toISOString(),
@@ -488,13 +517,15 @@ export class SyncWallet {
           ? problems.length === 0 ? null : read.removalsHeld ?? `${problems.length} problem(s); see details.`
           : redact(posted.error.message, token),
         accounts,
+        retry,
+        needsAttention: classified.needsUser.slice(0, 20).map((problem) => redact(problem, token)),
       };
       await store.finish(input.userId, {
         lastResult: result,
         lastSyncAt: now,
         retryAfter: null,
-        // A failed pipeline must not mark this rev as done.
-        ...(posted.ok ? { lastRev: listed.rev } : {}),
+        // Retryable problems hold the rev for the next scheduled run, at most MAX_REV_ATTEMPTS times.
+        ...(revDone ? { lastRev: listed.rev } : {}),
       });
       return { status: "done", result };
     } catch (error) {
@@ -504,7 +535,9 @@ export class SyncWallet {
       const message = code === 401 || code === 403
         ? "Wallet refused the saved token. Connect again."
         : redact(error instanceof Error ? error.message : "Wallet sync failed.", token);
-      const result = { ...emptyResult(now, carried), ok: false, message };
+      // A thrown run is not an attempt: the stored retry state is carried forward unchanged (D6).
+      const carriedRetry = storedRetry(link.lastResult);
+      const result = { ...emptyResult(now, carried), ok: false, message, ...(carriedRetry ? { retry: carriedRetry } : {}) };
       await store.finish(input.userId, { lastResult: result, ...(retryAt ? { retryAfter: retryAt } : {}) });
       return retryAt ? { status: "rate-limited", retryAt: retryAt.toISOString() } : { status: "done", result };
     }
@@ -533,22 +566,28 @@ export class SyncDueWalletUsers {
     private readonly maxUsers = 10,
   ) {}
 
-  async execute(): Promise<{ due: number; ran: number; failed: number; rateLimited: number }> {
+  async execute(): Promise<{ due: number; ran: number; failed: number; rateLimited: number; held: number; gaveUp: number }> {
     const due = dueWalletUsers(await this.deps.store.withAutoSync(), this.deps.clock.now());
     let ran = 0;
     let failed = 0;
     let rateLimited = 0;
+    let held = 0;
+    let gaveUp = 0;
     for (const userId of due.slice(0, this.maxUsers)) {
       try {
         const outcome = await this.sync.execute({ userId: UserId.from(userId), force: false });
         ran += 1;
         if (outcome.status === "rate-limited") rateLimited += 1;
         if (outcome.status === "done" && !outcome.result.ok) failed += 1;
+        if (outcome.status === "done" && outcome.result.retry && !outcome.result.skippedNoChange) {
+          if (outcome.result.retry.gaveUp) gaveUp += 1;
+          else held += 1;
+        }
       } catch {
         failed += 1;
       }
     }
-    return { due: due.length, ran, failed, rateLimited };
+    return { due: due.length, ran, failed, rateLimited, held, gaveUp };
   }
 }
 

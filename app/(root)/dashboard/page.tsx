@@ -15,7 +15,7 @@ import { StandingMeasurements, standingSourcesFrom } from "@/app/standing.usecas
 import { scoreCard } from "@/domain/scoring/score-card";
 import { NetWorthAgeSection } from "./net-worth-age-section";
 import { NetWorthAgeLoading } from "./net-worth-age-view";
-import { buildDashboardView, parseMode, toggleHref } from "./dashboard-model";
+import { buildDashboardView, parseMode, toggleHref, worthChange } from "./dashboard-model";
 import { chartBars, chartHref, parseRange, RANGE_SPAN, RANGES, type WorthRange } from "./worth-chart-model";
 import type { WorthPoint } from "@/app/investment-plans.usecases";
 import { DashboardHero, DisclosureToggle, FullAnalytics, InsightRow, NextMoves, PillarList, NetWorthTrend } from "./dashboard-view";
@@ -25,7 +25,8 @@ export const metadata: Metadata = { title: "Net Worth" };
 /**
  * The dashboard.
  *
- * Net worth and Total worth come from the horizon breakdown (`plans.worth`), derived
+ * The headline is Net worth (owner, 2026-12-24, reversing Q1); headline, change and trend all
+ * read one series (`plans.worthHistory`). Net worth and Total worth come from the horizon breakdown (`plans.worth`), derived
  * from postings at request time and stored nowhere. The figure that makes the books
  * checkable is on this page too: **B02**, the accounting identity, evaluated on the
  * same balances. When it holds, the balance sheet and the income statement are the
@@ -49,6 +50,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const today = todayInIST();
   const { reports, repositories, plans } = services();
+  // Started once and shared: the headline and readiness read the same measure, at no extra cost.
+  const worthCall = plans.worth.execute({ userId, asOf: today });
 
   const [statements, series, personal, pendingRows, worth, history, measured, flows] = await Promise.all([
     reports.statements.execute({
@@ -59,10 +62,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     reports.netWorthSeries.execute({ userId, months: 12, asOf: today }),
     reports.personal.execute({ userId, asOf: today }),
     repositories.imports.pendingRowCounts(userId),
-    plans.worth.execute({ userId, asOf: today }),
+    worthCall,
     plans.worthHistory.execute({ userId, asOf: today, months: RANGE_SPAN[range].months, step: RANGE_SPAN[range].step }),
     // Built here, as /standing does: the sources are the container's repositories.
-    new StandingMeasurements(standingSourcesFrom(repositories)).execute({ userId, today }),
+    new StandingMeasurements(standingSourcesFrom({ ...repositories, worth: () => worthCall })).execute({ userId, today }),
     repositories.balances.monthlyFlows(userId, DateRange.of(today.startOfMonth().plusMonths(-11), today)),
   ]);
   if (!statements.ok) throw new Error(statements.error.message);
@@ -73,9 +76,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (!measured.ok) throw new Error(measured.error.message);
 
   const sheet = statements.value.balanceSheet;
+  // Book month-ends: only for B03 and "Peak book net worth", both labelled book.
   const points = series.value.series;
-  const previous = points.length > 1 ? points[points.length - 2] : null;
-  const change = previous ? sheet.netWorth.minus(previous.netWorth) : null;
+  // Headline, change and trend: one series, Net worth (worth-basis-consistency.md step 5).
+  const { change, since: changeSince } = worthChange(history.value);
   /*
    * Rows staged by an import and never posted.
    *
@@ -98,13 +102,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     { label: "Expenses", value: <FigureText value={income.expenses.total} /> },
     { label: "Saved", value: <FigureText value={income.net} tone="change" />, rule: true },
     { label: "Savings rate", value: <span className="tabular-nums">{income.savingsRate ? `${income.savingsRate.toFixed(1)}%` : "—"}</span> },
-    { label: "Peak net worth", value: peak.isZero ? "—" : <FigureText value={peak} /> },
+    { label: "Peak book net worth", value: peak.isZero ? "—" : <FigureText value={peak} /> },
   ];
   const card = scoreCard(measured.value.measurements, measured.value.facts, measured.value.previous);
   const view = buildDashboardView({
     breakdown: worth.value.breakdown,
     card,
     change,
+    changeSince,
     savingsRate: income.savingsRate,
     runwayMonths: personal.value.runwayMonths === null ? null : Number(personal.value.runwayMonths),
     liquid: personal.value.liquidNetWorth,
@@ -209,7 +214,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
         <p className="mt-3 text-xs text-(--fg-muted)">
           {series.value.continuityHolds
-            ? "Net worth is continuous month to month (B03): every change is explained by the movements in that month."
+            ? "Book net worth is continuous month to month (B03): every change is explained by the movements in that month."
             : "A month's net worth does not follow from the previous one — usually a backdated entry that a cached figure has not caught up with."}
         </p>
       </Panel>

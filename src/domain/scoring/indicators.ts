@@ -167,8 +167,9 @@ export const INDICATORS: readonly Indicator[] = Object.freeze([
     id: "independence-multiple",
     pillar: "RETIREMENT",
     name: "Retirement funding",
-    // Owner decision 2026-11-03 (MEMORY.md): measured on total net worth, not on retirement accounts.
-    formula: "Total net worth (every asset less every liability) ÷ trailing-12-month expenses",
+    // MEMORY.md 2026-12-13 (horizon-based worth; supersedes 2026-11-03): readiness reads Total worth,
+    // holdings at market, through the shared worth measure. Switched from book on 2026-12-24.
+    formula: "Total worth (Short + Mid + Long − all liabilities, holdings at market) ÷ trailing-12-month expenses",
     benchmark: { direction: "AT_LEAST", value: Count(33), unit: "× annual expenses" },
     citation: {
       kind: "PRIMARY",

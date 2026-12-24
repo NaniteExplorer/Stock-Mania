@@ -20,7 +20,8 @@ import {
   contributed, instalments, nextInstalment, scheduleState,
   type Instalment, type ScheduleState,
 } from "@/domain/contribution-schedule";
-import { defaultHorizon, worth, type Horizon, type WorthBreakdown, type WorthItem } from "@/domain/horizon";
+import { defaultHorizon, reconcile, worth, type Horizon, type WorthBreakdown, type WorthReconciliation } from "@/domain/horizon";
+import type { AccountBalance } from "@/domain/transactions";
 import type { BalanceQuery } from "@/domain/transactions";
 import type { ValuePortfolio } from "@/app/investing.usecases";
 import type { ScheduleAction, ScheduleTerms } from "@/domain/contribution-schedule";
@@ -93,6 +94,13 @@ export interface WorthOutput {
   readonly breakdown: WorthBreakdown;
   readonly lines: readonly WorthLine[];
   readonly atCostCount: number;
+  /**
+   * Book net worth: ledger assets − liabilities, holdings at cost, Transfers in
+   * Transit left out (`countsTowardNetWorth`). The only figure Total is compared with.
+   */
+  readonly book: Money;
+  /** Book → Total: valuation gap, unclassified, at-cost and at-book items, residual. */
+  readonly reconciliation: WorthReconciliation;
 }
 
 const SKIP = new Set(["OPENING", "ADJUSTMENT"]);
@@ -143,25 +151,9 @@ export class ViewWorth implements UseCase<WorthInput, WorthOutput> {
     const holdingAccounts = new Set(owned.map((i) => i.assetAccountId.value));
     if (!valued.ok) return valued;
 
-    const lines: WorthLine[] = [];
-    for (const row of rows) {
-      if (row.type !== "ASSET" && row.type !== "LIABILITY") continue;
-      // A paid-off card stays listed at zero so every card shows in one place.
-      if (SKIP.has(row.subtype ?? "") || !countsTowardNetWorth(row.code)) continue;
-      if (row.balance.isZero && row.subtype !== "CREDIT_CARD") continue;
-      const brokerCash = row.subtype === "BROKERAGE";
-      if (brokerCash && holdingAccounts.has(row.accountId.value)) continue;
-      // A negative asset (overdrawn) is owed; a negative liability is money back.
-      const flipped = row.balance.isNegative;
-      const side = (row.type === "ASSET") !== flipped ? "ASSET" : "LIABILITY";
-      const chosen = accountChoice.get(row.accountId.value) ?? null;
-      const fallback = accountDefault(row.subtype, side);
-      lines.push({
-        id: row.accountId.value, kind: "ACCOUNT", name: brokerCash ? `${row.name} · cash` : row.name, side,
-        group: brokerCash ? "BROKER CASH" : row.subtype ?? "OTHER", value: row.balance.abs(),
-        horizon: chosen ?? fallback, source: chosen ? "OWNER" : fallback ? "DEFAULT" : "NONE", atCost: false,
-      });
-    }
+    const accounts = accountWorthLines(rows, accountChoice, holdingAccounts);
+    const lines: WorthLine[] = [...accounts.lines];
+    let holdingsAtMarket = Money.zero(accounts.book.currency);
     for (const p of valued.value.valued) {
       const value = p.reportingMarketValue ?? p.reportingCostBasis;
       if (value === null || value.isZero) continue;
@@ -171,16 +163,75 @@ export class ViewWorth implements UseCase<WorthInput, WorthOutput> {
         value: value.abs(), horizon: chosen ?? defaultHorizon({ kind: "MARKET" }),
         source: chosen ? "OWNER" : "DEFAULT", atCost: p.reportingMarketValue === null,
       });
+      holdingsAtMarket = holdingsAtMarket.plus(value.abs());
     }
 
-    const items: WorthItem[] = lines.map((l) => ({ side: l.side, horizon: l.horizon, value: l.value }));
+    const breakdown = worth(lines.map((l) => ({ side: l.side, horizon: l.horizon, value: l.value })), lines[0]?.value.currency ?? Money.zero().currency);
+    const atCost = lines.filter((l) => l.atCost);
+    const atBook = lines.filter((l) => l.kind === "ACCOUNT" && l.side === "ASSET" && PHYSICAL.has(l.group));
+    const zero = Money.zero(breakdown.total.currency);
     return Ok({
       asOf: input.asOf,
-      breakdown: worth(items, lines[0]?.value.currency ?? Money.zero().currency),
+      breakdown,
       lines: lines.sort((a, b) => b.value.compareTo(a.value)),
-      atCostCount: lines.filter((l) => l.atCost).length,
+      atCostCount: atCost.length,
+      book: accounts.book,
+      reconciliation: reconcile(breakdown, {
+        book: accounts.book,
+        holdingsAtBook: accounts.holdingsAtBook,
+        holdingsAtMarket,
+        atCost: atCost.reduce((sum, l) => sum.plus(l.value), zero),
+        atCostCount: atCost.length,
+        atBook: atBook.reduce((sum, l) => sum.plus(l.value), zero),
+        atBookCount: atBook.length,
+      }),
     });
   }
+}
+
+/** Physical assets: carried at book on Worth (asserted valuations are not applied — owner Q3, 2026-12-24). */
+const PHYSICAL = new Set(["REAL_ESTATE", "VEHICLE", "PRECIOUS_METAL"]);
+
+/**
+ * The account rows of the worth view, plus book net worth and the book value of
+ * the brokerage accounts whose holdings are valued at market instead. Pure: the
+ * one place an account row becomes a worth line, shared by `ViewWorth` and by
+ * readiness when it has no holdings source (tests).
+ */
+export function accountWorthLines(
+  rows: readonly AccountBalance[],
+  accountChoice: ReadonlyMap<string, Horizon> = new Map(),
+  holdingAccounts: ReadonlySet<string> = new Set(),
+): { lines: WorthLine[]; book: Money; holdingsAtBook: Money } {
+  const currency = rows.find((r) => r.type === "ASSET" || r.type === "LIABILITY")?.balance.currency;
+  let book = Money.zero(currency);
+  let holdingsAtBook = Money.zero(currency);
+  const lines: WorthLine[] = [];
+  for (const row of rows) {
+    if (row.type !== "ASSET" && row.type !== "LIABILITY") continue;
+    if (!countsTowardNetWorth(row.code)) continue;
+    // A zero balance adds nothing (and may be in another currency).
+    if (!row.balance.isZero) book = row.type === "ASSET" ? book.plus(row.balance) : book.minus(row.balance);
+    // A paid-off card stays listed at zero so every card shows in one place.
+    if (SKIP.has(row.subtype ?? "")) continue;
+    if (row.balance.isZero && row.subtype !== "CREDIT_CARD") continue;
+    const brokerCash = row.subtype === "BROKERAGE";
+    if (brokerCash && holdingAccounts.has(row.accountId.value)) {
+      holdingsAtBook = row.type === "ASSET" ? holdingsAtBook.plus(row.balance) : holdingsAtBook.minus(row.balance);
+      continue;
+    }
+    // A negative asset (overdrawn) is owed; a negative liability is money back.
+    const flipped = row.balance.isNegative;
+    const side = (row.type === "ASSET") !== flipped ? "ASSET" : "LIABILITY";
+    const chosen = accountChoice.get(row.accountId.value) ?? null;
+    const fallback = accountDefault(row.subtype, side);
+    lines.push({
+      id: row.accountId.value, kind: "ACCOUNT", name: brokerCash ? `${row.name} · cash` : row.name, side,
+      group: brokerCash ? "BROKER CASH" : row.subtype ?? "OTHER", value: row.balance.abs(),
+      horizon: chosen ?? fallback, source: chosen ? "OWNER" : fallback ? "DEFAULT" : "NONE", atCost: false,
+    });
+  }
+  return { lines, book, holdingsAtBook };
 }
 
 export interface SetHorizonInput {

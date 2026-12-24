@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { Trash2, Undo2 } from "lucide-react";
 import { AccountType, DEFAULT_CHART } from "@/domain/accounts";
+import { isRecognisedDuplicate } from "@/domain/banking";
 import { count } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "../../../../components/ui/page-shell";
 import { Banner } from "../../../../components/ui/banner";
@@ -18,6 +19,7 @@ import {
   undoBatchAction,
 } from "../actions";
 import ReviewTable, { type AccountOption, type ReviewRow } from "./review-table";
+import { batchSummary } from "./summary";
 
 export const metadata: Metadata = { title: "Review import" };
 
@@ -39,15 +41,34 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
 
   const { batchId } = await params;
   const userId = await currentUserId();
-  const { repositories } = services();
+  const { repositories, banking } = services();
 
-  const batch = await repositories.imports.findBatch(userId, batchId);
-  if (!batch) notFound();
+  const stored = await repositories.imports.findBatch(userId, batchId);
+  if (!stored) notFound();
+
+  /*
+   * The batch as it stands against the live ledger (import-batch-reconciliation
+   * D3): rows whose transaction was removed need review again, rows already
+   * recorded elsewhere are recognised. Rendered from the plan; the audited write
+   * (only when something changed) runs after the response, because a mutation
+   * must not be a side effect of rendering (node_modules/next/dist/docs/01-app/
+   * 02-guides/data-security.md, "Avoiding side-effects during rendering";
+   * 03-api-reference/04-functions/after.md).
+   */
+  const planned = await banking.reconcileBatch.plan({ userId, batchId });
+  const reconciliation = planned.ok ? planned.value : null;
+  if (reconciliation?.changed) {
+    after(async () => {
+      await banking.reconcileBatch.execute({ userId, batchId }).catch(() => undefined);
+    });
+  }
+  const batch = reconciliation ? { ...stored, status: reconciliation.status } : stored;
 
   const [rows, accounts] = await Promise.all([
-    repositories.imports.listRows(userId, batchId),
+    reconciliation ? Promise.resolve(reconciliation.rows) : repositories.imports.listRows(userId, batchId),
     repositories.accounts.list(userId, { includeClosed: true }),
   ]);
+  const overlap = await banking.batchOverlap.execute({ userId, batchId, rows });
 
   const byId = new Map(accounts.map((account) => [account.id.value, account]));
   const intoAccount = batch.accountId ? byId.get(batch.accountId.value) : undefined;
@@ -98,7 +119,21 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
-  const reviewRows: ReviewRow[] = rows.map((row) => ({
+  const reviewRows: ReviewRow[] = rows.map((row) => {
+    const recognised = isRecognisedDuplicate(row);
+    const posted = row.status === "CONFIRMED" && row.matchedTransactionId !== null;
+    const also = overlap.get(row.id);
+    // One plain reason per row that is not going in on "Add all", so nothing is blocked silently.
+    const note = recognised
+      ? "Already in your transactions, so it is not added again."
+      : also
+        ? `Also in batch ${also.fileName} (staged ${also.stagedOn}). Keep one copy.`
+        : row.status === "MATCHED"
+          ? "Looks like a transaction you already have. Confirm it to add it anyway, or skip it."
+          : row.status === "PARSED" && !row.proposedAccountId && !posted
+            ? "Pick an account or category; otherwise Add all puts it in Uncategorised."
+            : null;
+    return {
     id: row.id,
     date: row.date.toISO(),
     description: row.description,
@@ -108,7 +143,9 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
     amountMinor: row.amount.minor.toString(),
     direction: row.direction,
     status: row.status,
-    posted: row.status === "CONFIRMED" && row.matchedTransactionId !== null,
+    posted,
+    recognised,
+    note,
     proposedAccountId: row.proposedAccountId?.value ?? null,
     proposedLabel: row.proposedAccountId
       ? (byId.get(row.proposedAccountId.value)?.code.toString() ?? null)
@@ -117,12 +154,14 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
     rejectedReason: row.rejectedReason,
     balanceAfter: row.balanceAfter ? formatMoney(row.balanceAfter) : null,
     raw: row.raw,
-  }));
+    };
+  });
 
   const counts = {
     ready: reviewRows.filter((row) => row.status === "PARSED" && row.proposedAccountId).length,
     needsChoice: reviewRows.filter((row) => row.status === "PARSED" && !row.proposedAccountId).length,
-    flagged: reviewRows.filter((row) => row.status === "MATCHED").length,
+    flagged: reviewRows.filter((row) => row.status === "MATCHED" && !row.recognised).length,
+    recorded: reviewRows.filter((row) => row.recognised).length,
     confirmed: reviewRows.filter((row) => row.status === "CONFIRMED" && !row.posted).length,
     posted: reviewRows.filter((row) => row.posted).length,
     rejected: reviewRows.filter((row) => row.status === "REJECTED").length,
@@ -145,9 +184,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
         }
       />
       <p className="text-sm text-(--fg-secondary)">
-        {intoAccount
-          ? `Into ${intoAccount.displayName}. Nothing here is in your transactions yet — confirm what is real, skip what you already have, then add them.`
-          : "Nothing here is in your transactions yet. Confirm what is real, skip what you already have, then add them."}
+        {batchSummary({ ...counts, toAdd, into: intoAccount?.displayName ?? null })}
       </p>
 
       <KpiStrip>
@@ -156,6 +193,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
         <Kpi label="Look familiar" value={count(counts.flagged)} detail="Possible duplicates" />
         <Kpi label="Confirmed" value={count(counts.confirmed)} detail="Waiting to be added" />
         <Kpi label="Added" value={count(counts.posted)} detail="In your transactions" />
+        <Kpi label="Already recorded" value={count(counts.recorded)} detail="Found in your transactions" />
         <Kpi label="Skipped" value={count(counts.rejected)} detail="Kept as evidence" />
       </KpiStrip>
 
@@ -292,6 +330,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
             * account ends on the printed closing balance; "Looks familiar" rows
             * stay held. Refused server-side if the running balance breaks.
             */}
+          {toAdd > 0 && (
           <ActionForm
             action={postAllRowsAction}
             fields={{ batchId, decision: "CONFIRM" }}
@@ -314,10 +353,13 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
               Add all {count(toAdd, toAdd === 1 ? "row" : "rows")}
             </SubmitButton>
           </ActionForm>
+          )}
           <p className="basis-full text-xs text-(--fg-muted)">
-            {continuity.breaks.length > 0
-              ? "The running balance breaks, so adding every row at once is off. Check the rows above and confirm them one by one."
-              : "Unclear rows go to Uncategorised and own-account transfers to Transfers in transit; categorise them later. Rows that look familiar stay held."}
+            {toAdd === 0
+              ? "Nothing here is waiting to be added."
+              : continuity.breaks.length > 0
+                ? "The running balance breaks, so adding every row at once is off. Check the rows above and confirm them one by one."
+                : "Unclear rows go to Uncategorised and own-account transfers to Transfers in transit; categorise them later. Rows that look familiar stay held."}
           </p>
 
           <div className="ml-auto flex flex-wrap items-center gap-3">

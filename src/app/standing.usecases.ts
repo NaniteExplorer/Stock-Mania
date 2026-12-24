@@ -26,6 +26,7 @@
  */
 
 import { AppError, Ok, Result, UseCase, UserId } from "@/core/kernel";
+import { rupee } from "@/core/format";
 import { Currency, Money } from "@/core/money";
 import { compareFractions, exactRatio, moneyRatio } from "@/core/ratio";
 import { CalendarDate, DateRange } from "@/core/time";
@@ -43,6 +44,8 @@ import { INDICATORS } from "@/domain/scoring/indicators";
 import type { TierHistoryReader } from "@/domain/scoring/tier-history";
 import type { CeilingFacts, Tier } from "@/domain/scoring/tiers";
 import type { AccountBalance, BalanceQuery, MonthlyFlow } from "@/domain/transactions";
+import { worth as worthOf } from "@/domain/horizon";
+import { accountWorthLines, type WorthOutput } from "@/app/investment-plans.usecases";
 
 /* ═══ Ports ═══════════════════════════════════════════════════════════ */
 
@@ -67,6 +70,13 @@ export interface StandingSources {
    * which leaves Debt and the composite exactly as without it (D-CH1).
    */
   credit?(userId: UserId, cards: readonly AccountBalance[]): Promise<Omit<CreditHealthInput, "today">>;
+  /**
+   * The shared worth measure (`ViewWorth`): Total worth, holdings at market, owner
+   * horizons. Retirement funding reads Total from it (MEMORY 2026-12-13). Production
+   * always wires it (`standingSourcesFrom`); when absent (specs) Total is taken from
+   * the account rows alone with default horizons, through the same line rules.
+   */
+  worth?(userId: UserId, asOf: CalendarDate): Promise<Result<Pick<WorthOutput, "breakdown" | "reconciliation">, AppError>>;
 }
 
 /** What `standingSourcesFrom` needs to build the credit source. */
@@ -84,6 +94,8 @@ export function standingSourcesFrom(repositories: {
   readonly commitments: CommitmentRepository;
   readonly tierHistory?: TierHistoryReader;
   readonly credit?: CreditRecordsReader;
+  /** The shared worth measure (`services().plans.worth`), or an already-started call to it. */
+  readonly worth: NonNullable<StandingSources["worth"]> | { execute(input: { userId: UserId; asOf: CalendarDate }): Promise<Result<WorthOutput, AppError>> };
 }): StandingSources {
   const { accounts, balances, cardTerms, lending } = repositories;
   return {
@@ -92,6 +104,9 @@ export function standingSourcesFrom(repositories: {
     commitments: repositories.commitments,
     ...(repositories.tierHistory ? { tierHistory: repositories.tierHistory } : {}),
     ...(repositories.credit ? { credit: creditSource(repositories.credit, cardTerms) } : {}),
+    worth: typeof repositories.worth === "function"
+      ? repositories.worth
+      : ((measure) => (userId: UserId, asOf: CalendarDate) => measure.execute({ userId, asOf }))(repositories.worth),
     async liquidAssets(userId, asOf) {
       const open = await accounts.list(userId, { includeClosed: false });
       return totalLiquid(await liquidPositions(open, asOf, balances));
@@ -142,8 +157,30 @@ export interface StandingMeasurementsOutput {
   /** Scope limits of these measurements, to be shown with them (`STANDING_LIMITATIONS`). */
   readonly limitations: readonly string[];
   /** The credit-health breakdown for the Debt sub-row, or null when the sources carry no credit reader. */
+  /** Method changes to announce, each for {@link METHOD_NOTE_DAYS} days from its date. */
+  readonly methodChanges?: readonly MethodChange[];
   readonly creditHealth?: (CreditHealth & { readonly mix: { readonly cards: number; readonly loans: number } }) | null;
 }
+
+/** A dated change of how an indicator is measured, shown as text with the score. */
+export interface MethodChange {
+  readonly on: CalendarDate;
+  readonly indicatorId: string;
+  readonly text: string;
+}
+
+/**
+ * Method changes (owner Q5, 2026-12-24): tier history is kept as recorded and is
+ * not recomputed; this dated marker explains a level move across the switch.
+ */
+export const METHOD_CHANGES: readonly MethodChange[] = Object.freeze([
+  Object.freeze({
+    on: CalendarDate.parse("2026-12-24"),
+    indicatorId: "independence-multiple",
+    text: "Retirement funding is now measured on Total worth — Short, Mid and Long less all liabilities, with holdings at market value — instead of ledger book value. Levels recorded before this date used the old method and are kept as recorded.",
+  }),
+]);
+export const METHOD_NOTE_DAYS = 90;
 
 /** Complete months searched for the latest recorded month. */
 export const LOOKBACK_MONTHS = 48;
@@ -168,6 +205,35 @@ const unknown = (reason: string): Dated => ({ measurement: { state: "unknown", r
 
 export class StandingMeasurements implements UseCase<StandingMeasurementsInput, StandingMeasurementsOutput> {
   constructor(private readonly sources: StandingSources) {}
+
+  /**
+   * Total worth for retirement funding, or null when a foreign-currency balance
+   * already makes it unknown (no conversion is made). Unclassified assets are left
+   * out and stated as a limitation, never guessed (owner Q4, 2026-12-24).
+   */
+  private async totalWorth(userId: UserId, today: CalendarDate, sheet: readonly AccountBalance[], currency: Currency): Promise<{ basis: TotalWorth | null; notes: string[] }> {
+    const notes: string[] = [];
+    const held = sheet.filter((row) => (row.type === "ASSET" || row.type === "LIABILITY") && !row.balance.isZero && countsTowardNetWorth(row.code));
+    if (held.some((row) => row.balance.currency.code !== currency.code)) return { basis: null, notes };
+    let total: Money, unclassified: Money, unclassifiedCount: number, atCostCount = 0;
+    if (this.sources.worth) {
+      const measured = await this.sources.worth(userId, today);
+      if (!measured.ok) return { basis: { refused: `Total worth could not be measured: ${measured.error.message}` }, notes };
+      ({ total, unclassified, unclassifiedCount } = measured.value.breakdown);
+      atCostCount = measured.value.reconciliation.atCostCount;
+    } else {
+      const lines = accountWorthLines(sheet).lines;
+      ({ total, unclassified, unclassifiedCount } = worthOf(lines.map((l) => ({ side: l.side, horizon: l.horizon, value: l.value })), currency));
+    }
+    if (total.currency.code !== currency.code) return { basis: { refused: `Total worth is not in ${currency.code}, and no conversion is made.` }, notes };
+    if (unclassifiedCount > 0) {
+      notes.push(`Retirement funding leaves out ${unclassifiedCount} ${unclassifiedCount === 1 ? "asset" : "assets"} with no horizon chosen (${rupee(unclassified, 0)}). Choose a horizon on Worth to count ${unclassifiedCount === 1 ? "it" : "them"}.`);
+    }
+    if (atCostCount > 0) {
+      notes.push(`${atCostCount} ${atCostCount === 1 ? "holding has" : "holdings have"} no price and ${atCostCount === 1 ? "is" : "are"} counted at cost in Total worth.`);
+    }
+    return { basis: { total }, notes };
+  }
 
   async execute({ userId, today }: StandingMeasurementsInput): Promise<Result<StandingMeasurementsOutput, AppError>> {
     const currency = Currency.reporting;
@@ -196,6 +262,7 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
     const credit = this.sources.credit ? creditHealth({ today, ...(await this.sources.credit(userId, openCards)) }) : null;
     const mix = { cards: openCards.length, loans: sheet.filter((row) => row.type === "LIABILITY" && row.subtype !== "CREDIT_CARD" && !row.isClosed && row.balance.isPositive).length };
 
+    const totalWorth = await this.totalWorth(userId, today, sheet, currency);
     const results = new Map<string, Dated>([
       ["runway-months", runway(history, liquid)],
       ["savings-rate", savingsStanding(history)],
@@ -204,7 +271,7 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
       ["income-stability", incomeStability(history)],
       ["health-cover-present", cover("HEALTH", policies, declarations, today)],
       ["term-cover-present", termCover(policies, declarations, today)],
-      ["independence-multiple", independence(history, sheet, currency)],
+      ["independence-multiple", independence(history, sheet, currency, totalWorth.basis)],
     ]);
     // Undated on purpose: a stale score is marked provisional, it does not move the screen's as-of.
     if (credit) results.set("credit-health", { measurement: credit.measurement, on: null });
@@ -224,7 +291,8 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
       }),
       previous,
       oldestInput,
-      limitations: STANDING_LIMITATIONS,
+      limitations: Object.freeze([...STANDING_LIMITATIONS, ...totalWorth.notes]),
+      methodChanges: Object.freeze(METHOD_CHANGES.filter((change) => !today.isBefore(change.on) && !today.isAfter(change.on.plusDays(METHOD_NOTE_DAYS)))),
       creditHealth: credit ? Object.freeze({ ...credit, mix: Object.freeze(mix) }) : null,
     }));
   }
@@ -440,25 +508,28 @@ function termCover(policies: readonly InsurancePolicy[], declarations: readonly 
   return dated;
 }
 
+type TotalWorth = { readonly total: Money } | { readonly refused: string };
+
 /**
- * Total net worth ÷ trailing-12-month expenses, via `milestoneStanding` (owner
- * decision 2026-11-03: total net worth, not retirement accounts). Net worth is
- * every asset less every liability on the ledger balance sheet today, leaving out
- * Transfers in Transit (user decision 2026-12-12, `countsTowardNetWorth`). An asset
- * or liability with a balance in another currency makes it **unknown, naming
- * the account** — no conversion is made and nothing is silently left out.
+ * Retirement funding: **Total worth** ÷ trailing-12-month expenses, via
+ * `milestoneStanding`. Total worth is Short + Mid + Long − all liabilities,
+ * holdings at market, from the shared worth measure (`ViewWorth`) — owner decision
+ * MEMORY 2026-12-13, which supersedes the 2026-11-03 "total net worth on the
+ * ledger" reading; switched from book on 2026-12-24 (worth-basis-consistency.md).
+ * Transfers in Transit stays out (`countsTowardNetWorth`). An asset or liability
+ * with a balance in another currency makes it **unknown, naming the account** —
+ * no conversion is made and nothing is silently left out. Assets with no horizon
+ * are left out of Total and stated as a limitation.
  */
-function independence(history: RecordedHistory, sheet: readonly AccountBalance[], currency: Currency): Dated {
+function independence(history: RecordedHistory, sheet: readonly AccountBalance[], currency: Currency, basis: TotalWorth | null): Dated {
   if (history.refused !== null) return unknown(history.refused);
-  const held = sheet.filter((row) => (row.type === "ASSET" || row.type === "LIABILITY") && !row.balance.isZero && countsTowardNetWorth(row.code));
-  const foreign = held.filter((row) => row.balance.currency.code !== currency.code);
-  if (foreign.length > 0) {
-    return unknown(`Net worth cannot be totalled: ${foreign.map((row) => row.name).join(", ")} ${foreign.length === 1 ? "is" : "are"} not in ${currency.code}, and no conversion is made.`);
+  if (basis === null) {
+    const foreign = sheet.filter((row) => (row.type === "ASSET" || row.type === "LIABILITY") && !row.balance.isZero && countsTowardNetWorth(row.code) && row.balance.currency.code !== currency.code);
+    return unknown(`Total worth cannot be totalled: ${foreign.map((row) => row.name).join(", ")} ${foreign.length === 1 ? "is" : "are"} not in ${currency.code}, and no conversion is made.`);
   }
-  const assets = sum(held.filter((row) => row.type === "ASSET").map((row) => row.balance), currency);
-  const liabilities = sum(held.filter((row) => row.type === "LIABILITY").map((row) => row.balance), currency);
+  if ("refused" in basis) return unknown(basis.refused);
   const year = lastN(history, Math.min(12, history.months.length));
-  const standing = milestoneStanding(assets.minus(liabilities), {
+  const standing = milestoneStanding(basis.total, {
     months: Count(year.length),
     trailingTwelveMonths: sum(year.map((month) => month.expense), currency),
   });

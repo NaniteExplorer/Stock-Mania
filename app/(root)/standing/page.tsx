@@ -26,7 +26,7 @@ const GROUP_CODES = new Set(["Assets:Bank", "Assets:Cash", "Assets:Wallets"]);
 export default async function Page() {
   await connection();
   const userId = await currentUserId();
-  const { banking, clock, repositories, creditHealth } = services();
+  const { banking, clock, repositories, creditHealth, plans } = services();
   const today = CalendarDate.parse(clock.today());
 
   const positions = await banking.listCashPositions.execute({ userId, asOf: today, includeClosed: false });
@@ -44,14 +44,14 @@ export default async function Page() {
     creditError = "Credit health could not be loaded.";
   }
   const records = credit;
-  const sources = standingSourcesFrom({ ...repositories, ...(records ? { credit: { records: async () => records } } : {}) });
+  const sources = standingSourcesFrom({ ...repositories, worth: plans.worth, ...(records ? { credit: { records: async () => records } } : {}) });
   const result = await new StandingMeasurements(sources).execute({ userId, today });
   if (!result.ok) throw new Error(result.error.message);
-  const { measurements, facts, previous, oldestInput, limitations } = result.value;
+  const { measurements, facts, previous, oldestInput, limitations, methodChanges } = result.value;
   const creditPanel = buildCreditPanel(result.value.creditHealth ?? null, records, composite(measurements).pillars.find((p) => p.pillar === "DEBT") ?? null);
 
   const card = scoreCard(measurements, facts, previous);
   // Placement (3.8): no owner income/net-worth figure is wired to it yet, and no reference table is transcribed; every scale refuses with its reason.
   const placement = placementRows(REFERENCE_DISTRIBUTIONS, null, null, "Your income and net worth are not yet wired to placement.");
-  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations })} placement={placement} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} />;
+  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations, methodChanges })} placement={placement} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} />;
 }

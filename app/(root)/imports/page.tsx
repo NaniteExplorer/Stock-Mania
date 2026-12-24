@@ -96,7 +96,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       institution: account.institution,
     }));
 
+  // Covered = rows really in your transactions; staged rows waiting in review are shown apart (D5).
   const covered = new Map(cells.map((c) => [`${c.accountId}:${c.month}`, c.rows]));
+  const waiting = new Map(cells.map((c) => [`${c.accountId}:${c.month}`, c.staged]));
   const gridAccounts = cashAccounts.filter(
     (account) => !account.isClosed || cells.some((c) => c.accountId === account.id.value),
   );
@@ -173,6 +175,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
                       {MONTHS.map((label, index) => {
                         const month = index + 1;
                         const rows = covered.get(`${account.id.value}:${month}`) ?? 0;
+                        const staged = waiting.get(`${account.id.value}:${month}`) ?? 0;
+                        const state = rows > 0 ? "on" : staged > 0 ? "pending" : "off";
                         const key = `${year}-${String(month).padStart(2, "0")}`;
                         if (isFuture(month)) {
                           return <td key={label}><span className={css.cellFuture} aria-label={`${label} ${year}: not yet`}>·</span></td>;
@@ -182,11 +186,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
                           <td key={label}>
                             <Link
                               href={`${href({ account: account.id.value, month: key, page: undefined, status: undefined, q: undefined })}#log`}
-                              className={`${css.cell} ${rows > 0 ? css.cellOn : css.cellOff} ${selected ? css.cellSelected : ""}`}
-                              aria-label={`${account.displayName}, ${label} ${year}: ${rows > 0 ? `imported, ${count(rows, rows === 1 ? "transaction" : "transactions")}` : "missing"}`}
+                              className={`${css.cell} ${state === "on" ? css.cellOn : state === "pending" ? css.cellPending : css.cellOff} ${selected ? css.cellSelected : ""}`}
+                              aria-label={`${account.displayName}, ${label} ${year}: ${
+                                state === "on"
+                                  ? `imported, ${count(rows, rows === 1 ? "transaction" : "transactions")}${staged > 0 ? `, ${count(staged)} more waiting in review` : ""}`
+                                  : state === "pending"
+                                    ? `staged, not added: ${count(staged, staged === 1 ? "row" : "rows")} waiting in review`
+                                    : "missing"
+                              }`}
                               aria-current={selected ? "true" : undefined}
                             >
-                              <span aria-hidden>{rows > 0 ? "■" : "□"}</span>
+                              <span aria-hidden>{state === "on" ? "■" : state === "pending" ? "◩" : "□"}</span>
                             </Link>
                           </td>
                         );
@@ -198,6 +208,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
             </div>
             <p className={css.legend}>
               <span><span aria-hidden className={css.cellOn}>■</span> Imported</span>
+              <span><span aria-hidden className={css.cellPending}>◩</span> Staged, not added</span>
               <span><span aria-hidden className={css.cellOff}>□</span> Missing</span>
               <span><span aria-hidden className={css.cellFuture}>·</span> Not yet</span>
             </p>

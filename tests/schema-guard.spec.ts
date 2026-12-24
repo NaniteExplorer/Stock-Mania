@@ -43,6 +43,11 @@ section("A03 — nothing is hard-deleted");
  *                     nothing and tombstoning it would mean filtering it out of
  *                     every lookup forever.
  *
+ *   wallet/tracked-records.ts  deletes from `insurance_wallet_records`, a class C
+ *                     cache of Wallet insurance records (0037): replaced whole
+ *                     each sync in one transaction, never posted, re-fetched
+ *                     from Wallet on the next run (wallet-sync-partial-retry 7).
+ *
  *   tier-history-store.ts  `dailyWriteQueues.delete(db)` removes an in-memory
  *                     Map entry (a per-database write queue), not a table row.
  *                     The `db` here is the Map key; no row is deleted.
@@ -52,6 +57,7 @@ section("A03 — nothing is hard-deleted");
 const DELETE_ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "src/infra/unit-of-work.ts": ["projectionCache"],
   "src/infra/tier-history-store.ts": ["db"],
+  "src/infra/wallet/tracked-records.ts": ["walletTrackedRecords"],
 };
 
 const offenders: string[] = [];

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Kpi, KpiStrip, Masthead, Page, Panel, Section } from "@/components/ui/page-shell";
 import { Banner } from "@/components/ui/banner";
@@ -30,7 +31,7 @@ export function OverviewEmpty() {
   </Page>;
 }
 
-export function OverviewScreen({ view }: { view: OverviewView }) {
+export function OverviewScreen({ view, flow }: { view: OverviewView; flow?: ReactNode }) {
   const q = view.query;
   const k = view.kpis;
   return <Page>
@@ -78,6 +79,8 @@ export function OverviewScreen({ view }: { view: OverviewView }) {
         </Panel>
         <p className={styles.formula}>{view.receivedFormula}. Realisation = received ÷ promised × 100.</p>
       </>}
+
+    {flow}
 
     <Section heading="Employers and roles" actions={<Link href="/earnings/career">Open Career</Link>} />
     <Panel title="Timeline">

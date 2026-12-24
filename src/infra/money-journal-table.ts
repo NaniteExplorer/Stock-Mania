@@ -13,7 +13,7 @@ import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-cor
 import { incomeStreams, physicalAssets, postings, users } from "./db/schema";
 
 const IN = ["SALARY", "BONUS", "VARIABLE_PAY", "ARREARS", "LEAVE_ENCASHMENT", "ESOP_RSU_SALE", "JOINING_RETENTION_BONUS", "FREELANCE", "GRATUITY", "PF_WITHDRAWAL", "REFUND_REIMBURSEMENT", "GIFT", "INTEREST_DIVIDEND", "ASSET_SALE", "OTHER_IN"] as const;
-const OUT = ["GADGET_ELECTRONICS", "EDUCATION", "HEALTH_FITNESS", "TRAVEL", "VEHICLE", "PROPERTY_HOME", "FURNITURE_APPLIANCE", "JEWELLERY_GOLD", "WEDDING_EVENT", "MEDICAL", "GIFT_GIVEN", "LOAN_REPAYMENT_LUMP", "TAX_PAID", "OTHER_OUT"] as const;
+const OUT = ["GADGET_ELECTRONICS", "EDUCATION", "HEALTH_FITNESS", "TRAVEL", "VEHICLE", "PROPERTY_HOME", "FURNITURE_APPLIANCE", "JEWELLERY_GOLD", "WEDDING_EVENT", "MEDICAL", "GIFT_GIVEN", "LOAN_REPAYMENT_LUMP", "TAX_PAID", "FAMILY_SUPPORT", "OTHER_OUT"] as const;
 export const MONEY_JOURNAL_CATEGORY_VALUES = [...IN, ...OUT] as const;
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(",");
 const nonNegativeInt = (column: string) => `(${column} IS NULL OR (typeof(${column}) = 'integer' AND ${column} >= 0))`;

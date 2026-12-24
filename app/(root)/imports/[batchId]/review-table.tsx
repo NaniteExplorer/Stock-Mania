@@ -65,6 +65,10 @@ export interface ReviewRow {
   status: "DRAFT" | "PARSED" | "MATCHED" | "CONFIRMED" | "REJECTED";
   /** True once this row's transaction is actually in the ledger. */
   posted: boolean;
+  /** Recognised as already in the ledger (a transaction with this exact fingerprint exists). */
+  recognised: boolean;
+  /** Why this row is not going in on "Add all", in plain words; null when it is. */
+  note: string | null;
   proposedAccountId: string | null;
   proposedLabel: string | null;
   intent: "SPEND" | "RECEIPT" | "TRANSFER" | "INVESTMENT";
@@ -73,7 +77,7 @@ export interface ReviewRow {
   raw: string;
 }
 
-type Lens = "all" | "ready" | "choice" | "familiar" | "confirmed" | "skipped" | "posted";
+type Lens = "all" | "ready" | "choice" | "familiar" | "confirmed" | "skipped" | "posted" | "recorded";
 
 const LENSES: { key: Lens; label: string }[] = [
   { key: "all", label: "All" },
@@ -82,6 +86,7 @@ const LENSES: { key: Lens; label: string }[] = [
   { key: "familiar", label: "Looks familiar" },
   { key: "confirmed", label: "Confirmed" },
   { key: "posted", label: "Added" },
+  { key: "recorded", label: "Already recorded" },
   { key: "skipped", label: "Skipped" },
 ];
 
@@ -94,7 +99,9 @@ function matchesLens(row: ReviewRow, lens: Lens): boolean {
     case "choice":
       return row.status === "PARSED" && row.proposedAccountId === null;
     case "familiar":
-      return row.status === "MATCHED";
+      return row.status === "MATCHED" && !row.recognised;
+    case "recorded":
+      return row.recognised;
     case "confirmed":
       return row.status === "CONFIRMED" && !row.posted;
     case "posted":
@@ -117,7 +124,7 @@ function statusLabel(row: ReviewRow): string {
     case "PARSED":
       return row.proposedAccountId ? "Ready" : "Needs choice";
     case "MATCHED":
-      return "Looks familiar";
+      return row.recognised ? "Already recorded" : "Looks familiar";
     case "CONFIRMED":
       return "Confirmed";
     case "REJECTED":
@@ -449,7 +456,7 @@ export default function ReviewTable({
                         </button>
                       </TableCell>
                       <TableCell className="whitespace-normal!">
-                        {row.posted ? (
+                        {row.posted || row.recognised ? (
                           <span className="text-(--fg-secondary)">{row.proposedLabel ?? "—"}</span>
                         ) : decided ? (
                           <div className="flex flex-wrap items-center gap-2">
@@ -496,7 +503,7 @@ export default function ReviewTable({
                           </ActionForm>
                         )}
 
-                        {!row.posted && !decided && transfersFirst && (
+                        {!row.posted && !row.recognised && !decided && transfersFirst && (
                           newFor === row.id ? (
                             <div className="mt-2 rounded-xl border border-(--border) bg-(--bg-canvas)/40 p-3">
                               <NewAccountForm
@@ -535,6 +542,9 @@ export default function ReviewTable({
                         </span>
                         {row.rejectedReason && (
                           <p className="text-xs text-(--fg-muted)">{row.rejectedReason}</p>
+                        )}
+                        {row.note && (
+                          <p className="text-xs text-(--fg-muted)">{row.note}</p>
                         )}
                       </TableCell>
                     </TableRow>

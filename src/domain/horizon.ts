@@ -122,3 +122,62 @@ export function worth(items: readonly WorthItem[], currency?: Money["currency"])
     short, mid, long, nearLiabilities, longLiabilities, net, total, unclassified, unclassifiedCount,
   });
 }
+
+/**
+ * Book ↔ Total reconciliation (worth-basis-consistency.md, owner 2026-12-24).
+ *
+ * Two named figures exist and only these two are ever compared:
+ *
+ *   **Total worth** — horizon-classified, holdings at market (`worth().total`).
+ *   **Book net worth** — ledger assets − liabilities, holdings at cost.
+ *
+ * Net worth leaves LONG out by definition, so it is never set against book.
+ * The parts sum exactly: `total = book + valuation − unclassified + residual`.
+ * `residual` is whatever the named parts do not explain (rows the worth view
+ * skips); it is stated, never hidden in another part.
+ */
+export interface WorthReconciliation {
+  readonly total: Money;
+  readonly book: Money;
+  /** Holdings at market − the same holdings at book (unrealised gain or loss). */
+  readonly valuation: Money;
+  /** Assets with no horizon chosen: in book, left out of Total. */
+  readonly unclassified: Money;
+  readonly unclassifiedCount: number;
+  /** Holdings with no price, counted at cost (inside Total; no valuation gap). Informational. */
+  readonly atCost: Money;
+  readonly atCostCount: number;
+  /** Physical assets carried at book value (no market valuation is applied). Informational. */
+  readonly atBook: Money;
+  readonly atBookCount: number;
+  /** total − (book + valuation − unclassified). Zero when every difference is named. */
+  readonly residual: Money;
+}
+
+export interface ReconcileInput {
+  readonly book: Money;
+  readonly holdingsAtBook: Money;
+  readonly holdingsAtMarket: Money;
+  readonly atCost?: Money;
+  readonly atCostCount?: number;
+  readonly atBook?: Money;
+  readonly atBookCount?: number;
+}
+
+export function reconcile(breakdown: WorthBreakdown, input: ReconcileInput): WorthReconciliation {
+  const valuation = input.holdingsAtMarket.minus(input.holdingsAtBook);
+  const residual = breakdown.total.minus(input.book.plus(valuation).minus(breakdown.unclassified));
+  const zero = Money.zero(breakdown.total.currency);
+  return Object.freeze({
+    total: breakdown.total,
+    book: input.book,
+    valuation,
+    unclassified: breakdown.unclassified,
+    unclassifiedCount: breakdown.unclassifiedCount,
+    atCost: input.atCost ?? zero,
+    atCostCount: input.atCostCount ?? 0,
+    atBook: input.atBook ?? zero,
+    atBookCount: input.atBookCount ?? 0,
+    residual,
+  });
+}

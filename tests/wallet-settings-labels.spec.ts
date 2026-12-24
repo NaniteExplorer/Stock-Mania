@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { intervalLabel, mismatchLabel, relativeTime, resultSummary, istTime } from "../app/(root)/settings/wallet/labels";
+import { intervalLabel, mismatchLabel, partialFailureTitle, relativeTime, resultSummary, istTime } from "../app/(root)/settings/wallet/labels";
 assert.equal(intervalLabel(0), "Off");
 assert.equal(intervalLabel(24), "Every 24 h");
 assert.equal(intervalLabel(168), "Weekly");
@@ -12,9 +12,15 @@ assert.equal(relativeTime("2026-12-12T09:59:30Z", now), "just now");
 assert.equal(relativeTime("2026-12-12T07:00:00Z", now), "3 hours ago");
 assert.equal(relativeTime("2026-12-13T07:00:00Z", now), "just now", "future clamps");
 assert.match(istTime("2026-12-12T03:35:00Z"), /9:05.*IST$/i);
-const base = { ok: true, created: 2, replaced: 1, removed: 0, skippedUnmapped: 0, skippedNoChange: false, heldRemovals: 0, message: null };
+const base = { ok: true, created: 2, replaced: 1, removed: 0, skippedUnmapped: 0, skippedNoChange: false, heldRemovals: 0, message: null, retry: null, needsAttention: [] as string[] };
 assert.equal(resultSummary(base), "2 added · 1 updated · 0 removed");
 assert.equal(resultSummary({ ...base, skippedUnmapped: 1 }), "2 added · 1 updated · 0 removed · 1 record skipped (unmapped account)");
 assert.equal(resultSummary({ ...base, skippedNoChange: true }), "Nothing changed since the last sync.");
 assert.equal(resultSummary({ ...base, ok: false, message: "Token rejected" }), "Token rejected");
+// Partial-failure states (wallet-sync-partial-retry step 5): plain words, no internal codes.
+assert.equal(partialFailureTitle(base), null);
+const retrying = { attempts: 1, maxAttempts: 3, gaveUp: false, reasons: ["Bank: refused"] };
+assert.equal(partialFailureTitle({ ...base, ok: false, retry: retrying }), "Sync incomplete. Kosh will try again on the next sync (attempt 1 of 3).");
+assert.equal(partialFailureTitle({ ...base, ok: false, retry: { ...retrying, attempts: 3, gaveUp: true } }), "Some entries still failed after 3 tries. Kosh has stopped retrying them.");
+assert.equal(partialFailureTitle({ ...base, ok: false, needsAttention: ["Bank: No category or counter-account chosen."] }), "Some entries need your attention.");
 console.log("ALL PASS");

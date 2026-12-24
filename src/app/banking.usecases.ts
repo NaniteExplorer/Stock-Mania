@@ -46,6 +46,10 @@ import {
   StatementMovement,
   coverageGap,
   fingerprintOf,
+  isRecognisedDuplicate,
+  planBatchReconciliation,
+  stagedRowFingerprint,
+  type BatchReconciliation,
   impliedOpeningBalance,
   normalizeNarration,
   reconcile,
@@ -383,6 +387,18 @@ export interface StageStatementImportInput {
    * coffee is never held as "looks like" last week's ₹50 coffee.
    */
   mutableSource?: { readonly externalIdPrefix: string };
+  /**
+   * Set by a pull source re-run (import-batch-reconciliation D0): the rows are
+   * appended to this open batch instead of staging a new one. The caller has
+   * already dropped rows the source still holds staged and given the rest row
+   * indexes after the batch's last.
+   */
+  appendTo?: { readonly batchId: string };
+  /**
+   * Older unposted copies of entries the pull source has since changed (D0),
+   * marked `REJECTED` in an audited write alongside the staging.
+   */
+  supersedeRowIds?: readonly string[];
 }
 
 export interface StageStatementImportOutput {
@@ -430,6 +446,27 @@ export class StageStatementImport
      */
     private readonly balances?: BalanceQuery,
   ) {}
+
+  /**
+   * What a pull-source re-run needs from the import store (D0): the newest open
+   * batch to append to (with its last row index) and every row it already
+   * staged for these external ids in any live batch. Exposed here so
+   * {@link PostPullSource} reaches the store through the use case it already
+   * holds rather than a second wiring.
+   */
+  async pullStagingState(
+    userId: UserId,
+    accountId: AccountId,
+    fileHashPrefix: string,
+    externalIds: readonly string[],
+  ): Promise<{ open: { batchId: string; maxRowIndex: number } | null; staged: readonly StagedRow[] }> {
+    const batch = await this.imports.findOpenPullBatch(userId, accountId, fileHashPrefix);
+    const staged = await this.imports.findPullRowsByExternalIds(userId, accountId, fileHashPrefix, externalIds);
+    return {
+      open: batch ? { batchId: batch.id, maxRowIndex: await this.imports.maxRowIndex(userId, batch.id) } : null,
+      staged,
+    };
+  }
 
   /** Refuse a proven wrong destination before matching or writing any rows. */
   private async identityConflict(input: StageStatementImportInput, account: Account): Promise<string | null> {
@@ -631,7 +668,7 @@ export class StageStatementImport
 
     // I02: the same bytes are a no-op, and saying so is better than staging 200
     // rows the user then has to reject one by one.
-    const seen = input.allowReimport
+    const seen = input.allowReimport || input.appendTo
       ? null
       : await this.imports.findBatchByFileHash(input.userId, input.fileHash);
     if (seen) {
@@ -654,7 +691,7 @@ export class StageStatementImport
     }
 
     const context = await this.categoriserContext(input.userId);
-    const batchId = newUuid();
+    const batchId = input.appendTo?.batchId ?? newUuid();
 
     /*
      * What has already been imported into this account, so the new statement can
@@ -812,7 +849,13 @@ export class StageStatementImport
       ),
     };
 
-    await this.imports.createBatch(input.userId, batch, staged);
+    const supersede = { rowIds: input.supersedeRowIds ?? [], reason: SUPERSEDED_REASON };
+    if (input.appendTo) {
+      await this.imports.appendRows(input.userId, batchId, staged, supersede);
+    } else {
+      await this.imports.createBatch(input.userId, batch, staged);
+      if (supersede.rowIds.length > 0) await this.imports.appendRows(input.userId, batchId, [], supersede);
+    }
 
     return Ok({
       batchId,
@@ -1270,8 +1313,20 @@ export interface PostAllRowsOutput {
   uncategorised: number;
   /** "Looks familiar" rows, left held for the user to decide. */
   held: number;
-  problems: readonly { rowId: string; reason: string }[];
+  problems: readonly ImportRowProblem[];
   reconciliation?: ReconciliationReport;
+}
+
+/**
+ * One row that could not be posted. `needsUser` marks a reason only the owner
+ * can resolve (no category chosen); anything else may be transient, so a pull
+ * source retries it a bounded number of times (wallet-sync-partial-retry D2).
+ * Callers classify by this flag, never by the message text.
+ */
+export interface ImportRowProblem {
+  readonly rowId: string;
+  readonly reason: string;
+  readonly needsUser?: boolean;
 }
 
 /**
@@ -1354,7 +1409,9 @@ export class PostAllRows implements UseCase<PostAllRowsInput, PostAllRowsOutput>
     const posted = await this.postBatch.execute({ userId: input.userId, batchId: input.batchId });
     if (!posted.ok) return posted;
 
-    const held = (await this.imports.listRows(input.userId, input.batchId, { statuses: ["MATCHED"] })).length;
+    // Recognised duplicates (already in the ledger) are not "held"; only "looks familiar" rows are.
+    const held = (await this.imports.listRows(input.userId, input.batchId, { statuses: ["MATCHED"] }))
+      .filter((row) => !isRecognisedDuplicate(row)).length;
 
     return Ok({
       posted: posted.value.posted,
@@ -1408,7 +1465,7 @@ export interface PostImportBatchOutput {
   posted: number;
   skipped: number;
   failed: number;
-  problems: readonly { rowId: string; reason: string }[];
+  problems: readonly ImportRowProblem[];
   /**
    * The ledger's own balance against the one the statement printed, once the
    * rows are in.
@@ -1472,7 +1529,7 @@ export class PostImportBatch
       statuses: ["CONFIRMED"],
     });
 
-    const problems: { rowId: string; reason: string }[] = [];
+    const problems: ImportRowProblem[] = [];
     /*
      * Everything this run posts goes through one `executeMany` (12h): the
      * accounts read once, the fingerprints in one query, the transactions and
@@ -1518,15 +1575,28 @@ export class PostImportBatch
       problemRowIds.push(firstRow.id);
     }
 
+    /*
+     * Already recorded (import-batch-reconciliation D2): a row whose fingerprint
+     * already has a live transaction — from an overlapping statement, an earlier
+     * copy of this file, or a pull — is not posted again and is not a problem.
+     * One set lookup before posting; the reconciliation below links it as
+     * recognised. The ledger's own refusal stays the race backstop.
+     */
+    const alreadyRecorded = await this.imports.liveTransactionsByFingerprint(
+      input.userId,
+      rows.filter((row) => !row.matchedTransactionId).map((row) => stagedRowFingerprint(account.id, row)),
+    );
+
     for (const row of rows) {
       // Already posted by an earlier run of this use case — a batch may be posted
       // twice if the first attempt failed part way, and re-posting must not
       // duplicate.
       if (row.matchedTransactionId) continue;
+      if (alreadyRecorded.has(stagedRowFingerprint(account.id, row))) continue;
 
       const sides = PostImportBatch.sidesFor(row, account);
       if (!sides) {
-        problems.push({ rowId: row.id, reason: "No category or counter-account chosen." });
+        problems.push({ rowId: row.id, reason: "No category or counter-account chosen.", needsUser: true });
         continue;
       }
 
@@ -1560,20 +1630,23 @@ export class PostImportBatch
       importRowIds: inputRowIds,
     });
     let posted = 0;
+    const refused: { index: number; reason: string }[] = [];
     results.forEach((result, index) => {
-      if (!result.ok) problems.push({ rowId: problemRowIds[index], reason: result.error.message });
+      if (!result.ok) refused.push({ index, reason: result.error.message });
       else if (inputRowIds[index] !== null) posted += 1;
     });
-
-    const afterRows = await this.imports.listRows(input.userId, input.batchId);
-    const stillPending = afterRows.some(
-      (row) =>
-        row.status === "PARSED" ||
-        (row.status === "CONFIRMED" && !row.matchedTransactionId),
+    // Race backstop: a refusal whose fingerprint is now live was recorded by a
+    // concurrent run, so it is recognised by the reconciliation, not a problem.
+    const racedLive = await this.imports.liveTransactionsByFingerprint(
+      input.userId,
+      refused.flatMap(({ index }) => (inputRowIds[index] !== null && inputs[index].fingerprint ? [inputs[index].fingerprint as string] : [])),
     );
-    const importedRows = afterRows.filter(
-      (row) => row.status === "CONFIRMED" && row.matchedTransactionId,
-    ).length;
+    let openingRefused = false;
+    for (const { index, reason } of refused) {
+      if (inputRowIds[index] === null) openingRefused = true;
+      else if (inputs[index].fingerprint && racedLive.has(inputs[index].fingerprint as string)) continue;
+      problems.push({ rowId: problemRowIds[index], reason });
+    }
 
     /*
      * `rowsFailed` is deliberately *not* written here.
@@ -1586,11 +1659,13 @@ export class PostImportBatch
      * counted as remaining, so nothing is lost by leaving the column alone; the
      * problems themselves are returned to the caller for display.
      */
-    await this.imports.setBatchOutcome(input.userId, input.batchId, {
-      status: problems.length === 0 && !stillPending ? "COMPLETED" : "PARTIAL",
-      rowsImported: Count(importedRows),
-      completedAt: problems.length === 0 && !stillPending ? this.clock.now() : undefined,
+    const reconciled = await new ReconcileBatch(this.imports, this.clock).execute({
+      userId: input.userId,
+      batchId: input.batchId,
+      // A refused opening balance leaves the account short even when every row went in.
+      forcePartial: openingRefused,
     });
+    const afterRows = reconciled.ok && reconciled.value ? reconciled.value.rows : await this.imports.listRows(input.userId, input.batchId);
 
     return Ok({
       posted,
@@ -1671,6 +1746,106 @@ export class PostImportBatch
 
 }
 
+/* ═══ ReconcileBatch ══════════════════════════════════════════════════ */
+
+/**
+ * Brings a batch's rows and status in line with the live ledger
+ * (import-batch-reconciliation D3): rows whose transaction was removed need
+ * review again, rows already recorded are linked as recognised, and the status
+ * and counters are recomputed. Writes only when something changed, as one
+ * audited write. Undone and failed batches are left as the evidence they are.
+ *
+ * Set-based: the rows, one lookup of linked ids, one of fingerprints (each
+ * chunked) — the same handful of queries for 3 rows or 3,000.
+ */
+export class ReconcileBatch {
+  constructor(
+    private readonly imports: ImportRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  /** The reconciliation without writing it — what a page renders from. Null for a batch it leaves alone. */
+  async plan(input: { userId: UserId; batchId: string; forcePartial?: boolean }): Promise<
+    Result<(BatchReconciliation & { changed: boolean; batch: ImportBatchRecord }) | null, AppError>
+  > {
+    const batch = await this.imports.findBatch(input.userId, input.batchId);
+    if (!batch) return Err(new NotFoundError("Import batch", input.batchId));
+    if (!batch.accountId || (batch.status !== "PARTIAL" && batch.status !== "COMPLETED")) return Ok(null);
+    const accountId = batch.accountId;
+    const rows = await this.imports.listRows(input.userId, input.batchId);
+    const considered = rows.filter((row) => row.status !== "REJECTED" && row.status !== "DRAFT");
+    const [liveIds, liveByFingerprint] = await Promise.all([
+      this.imports.liveTransactionIds(
+        input.userId,
+        considered.flatMap((row) => (row.matchedTransactionId ? [row.matchedTransactionId] : [])),
+      ),
+      this.imports.liveTransactionsByFingerprint(
+        input.userId,
+        considered.map((row) => stagedRowFingerprint(accountId, row)),
+      ),
+    ]);
+    const planned = planBatchReconciliation(accountId, rows, liveIds, liveByFingerprint);
+    const status = input.forcePartial ? "PARTIAL" : planned.status;
+    const changed =
+      planned.patches.length > 0 ||
+      status !== batch.status ||
+      planned.rowsImported !== batch.rowsImported ||
+      planned.rowsDuplicate !== batch.rowsDuplicate;
+    return Ok({ ...planned, status, changed, batch });
+  }
+
+  async execute(input: { userId: UserId; batchId: string; forcePartial?: boolean }): Promise<
+    Result<(BatchReconciliation & { changed: boolean }) | null, AppError>
+  > {
+    const planned = await this.plan(input);
+    if (!planned.ok || !planned.value) return planned;
+    const value = planned.value;
+    if (value.changed) {
+      await this.imports.applyReconciliation(input.userId, input.batchId, value.patches, {
+        status: value.status,
+        rowsImported: Count(value.rowsImported),
+        rowsDuplicate: Count(value.rowsDuplicate),
+        completedAt: value.status === "COMPLETED" && value.batch.status !== "COMPLETED" ? this.clock.now() : undefined,
+      });
+    }
+    return Ok(value);
+  }
+}
+
+/* ═══ FindBatchOverlap ════════════════════════════════════════════════ */
+
+/**
+ * Rows of a pending batch that are also waiting in another pending batch for
+ * the same account (import-batch-reconciliation D4): the same statement staged
+ * twice. A read-time warning, not a block — the owner chooses which copy to
+ * keep. Row id → the other batch's name and staging date.
+ */
+export class FindBatchOverlap {
+  constructor(private readonly imports: ImportRepository) {}
+
+  async execute(input: { userId: UserId; batchId: string; rows: readonly StagedRow[] }): Promise<
+    ReadonlyMap<string, { batchId: string; fileName: string; stagedOn: string }>
+  > {
+    const batch = await this.imports.findBatch(input.userId, input.batchId);
+    const out = new Map<string, { batchId: string; fileName: string; stagedOn: string }>();
+    if (!batch?.accountId || batch.status !== "PARTIAL") return out;
+    const accountId = batch.accountId;
+    const waiting = input.rows.filter((row) => row.status === "PARSED" || (row.status === "CONFIRMED" && !row.matchedTransactionId) || (row.status === "MATCHED" && !row.matchedTransactionId));
+    if (waiting.length === 0) return out;
+    const others = await this.imports.unpostedRowsInOtherPendingBatches(input.userId, accountId, input.batchId);
+    const byPrint = new Map<string, { batchId: string; fileName: string; stagedOn: string }>();
+    for (const other of others) {
+      const print = stagedRowFingerprint(accountId, other.row);
+      if (!byPrint.has(print)) byPrint.set(print, { batchId: other.batchId, fileName: other.fileName, stagedOn: other.stagedOn });
+    }
+    for (const row of waiting) {
+      const hit = byPrint.get(stagedRowFingerprint(accountId, row));
+      if (hit) out.set(row.id, hit);
+    }
+    return out;
+  }
+}
+
 /* ═══ UndoImport ══════════════════════════════════════════════════════ */
 
 /**
@@ -1696,12 +1871,17 @@ export class UndoImport
     if (batch.status === "UNDONE") return Ok({ reversed: 0 });
 
     const at = this.clock.now();
+    // Read before the tombstones land: rows elsewhere recognised against this batch's transactions.
+    const linked = await this.imports.batchesLinkedToBatchTransactions(input.userId, input.batchId);
     const reversed = await this.journal.softDeleteByImportBatch(input.userId, input.batchId, at);
     await this.imports.setBatchOutcome(input.userId, input.batchId, {
       status: "UNDONE",
       rowsImported: Count(0),
       completedAt: at,
     });
+    // Those rows need review again (import-batch-reconciliation D3).
+    const reconcile = new ReconcileBatch(this.imports, this.clock);
+    for (const batchId of linked) await reconcile.execute({ userId: input.userId, batchId });
 
     return Ok({ reversed });
   }
@@ -2988,6 +3168,13 @@ export interface PostPullSourceOutput {
   /** "Looks familiar" rows held for review, e.g. already present from a statement import. */
   held: number;
   problems: string[];
+  /**
+   * The subset of `problems` (same text) that only the owner can resolve: a
+   * refused removal, the held replacement run, a missing category, a refused
+   * "add all". Everything else in `problems` may be transient. Structured so a
+   * caller never classifies by message text (wallet-sync-partial-retry D2).
+   */
+  needsUser: string[];
 }
 
 /**
@@ -3013,7 +3200,11 @@ export class PostPullSource {
 
   async execute(userId: UserId, run: PullSourceRun): Promise<Result<PostPullSourceOutput, AppError>> {
     const out: PostPullSourceOutput = {
-      removed: 0, refused: 0, posted: 0, parked: 0, uncategorised: 0, held: 0, problems: [],
+      removed: 0, refused: 0, posted: 0, parked: 0, uncategorised: 0, held: 0, problems: [], needsUser: [],
+    };
+    const needsUser = (message: string) => {
+      out.problems.push(message);
+      out.needsUser.push(message);
     };
     if (!run.capabilities.mutable && run.remove.length > 0) {
       return Err(new ValidationError("Only a mutable source may remove what it posted."));
@@ -3042,7 +3233,7 @@ export class PostPullSource {
           if (refused.has(entry.transactionId)) {
             blocked.add(entry.externalId);
             out.refused += 1;
-            out.problems.push(`${error.message} (${entry.externalId})`);
+            needsUser(`${error.message} (${entry.externalId})`);
           }
         }
         pending = pending.filter((entry) => !refused.has(entry.transactionId));
@@ -3052,41 +3243,122 @@ export class PostPullSource {
     // A transfer can change its external ID when its previously unmapped mirror is linked.
     // Refusing any old removal must suppress the entire replacement run, including new keys.
     if (out.refused > 0 || pending.length > 0) {
-      out.problems.push("New source entries were held because an earlier entry could not be removed. Resolve it before syncing again.");
+      needsUser("New source entries were held because an earlier entry could not be removed. Resolve it before syncing again.");
       out.held += run.batches.reduce((sum, batch) => sum + batch.statement.rows.length, 0);
       return Ok(out);
     }
     for (const batch of run.batches) {
-      const rows = batch.statement.rows.filter((row) => !row.externalId || !blocked.has(row.externalId));
-      if (rows.length === 0) continue;
-      const staged = await this.stage.execute({
+      const incoming = batch.statement.rows.filter((row) => !row.externalId || !blocked.has(row.externalId));
+      if (incoming.length === 0) continue;
+      /*
+       * Idempotent re-run (import-batch-reconciliation D0). A row that failed to
+       * post, or is held as "looks familiar", has no live ledger entry, so the
+       * source plans it again on every run. Rather than stage a fresh batch with
+       * a second copy each time, the newest open batch for this account is
+       * reused: rows it already holds unchanged are dropped, a changed entry
+       * replaces its unposted older copy, and only new rows are appended.
+       */
+      const state = await this.stage.pullStagingState(
         userId,
-        accountId: batch.accountId,
-        fileName: batch.label,
-        fileHash: `pull:${prefix}:${newUuid()}`,
-        statement: { rows, problems: batch.statement.problems },
-        allowReimport: true,
-        mutableSource: run.capabilities.mutable ? { externalIdPrefix: prefix } : undefined,
-      });
-      if (!staged.ok) {
-        out.problems.push(`${batch.label}: ${staged.error.message}`);
-        continue;
+        batch.accountId,
+        `pull:${prefix}:`,
+        incoming.flatMap((row) => (row.externalId ? [row.externalId] : [])),
+      );
+      const plan = PostPullSource.planAppend(batch.accountId, state.staged, incoming, state.open?.maxRowIndex ?? -1);
+      let batchId: string;
+      if (plan.rows.length === 0 && plan.supersede.length === 0) {
+        // Nothing new: retry the open batch's waiting rows, if there is one.
+        if (!state.open) continue;
+        batchId = state.open.batchId;
+      } else {
+        const staged = await this.stage.execute({
+          userId,
+          accountId: batch.accountId,
+          fileName: batch.label,
+          fileHash: `pull:${prefix}:${newUuid()}`,
+          statement: { rows: plan.rows, problems: batch.statement.problems },
+          allowReimport: true,
+          mutableSource: run.capabilities.mutable ? { externalIdPrefix: prefix } : undefined,
+          appendTo: state.open ? { batchId: state.open.batchId } : undefined,
+          supersedeRowIds: plan.supersede,
+        });
+        if (!staged.ok) {
+          out.problems.push(`${batch.label}: ${staged.error.message}`);
+          continue;
+        }
+        batchId = staged.value.batchId;
       }
       try {
-        const posted = await this.postAll.execute({ userId, batchId: staged.value.batchId, decision: "CONFIRM" });
+        const posted = await this.postAll.execute({ userId, batchId, decision: "CONFIRM" });
         if (!posted.ok) {
-          out.problems.push(`${batch.label}: ${posted.error.message}`);
+          // A validation refusal (e.g. a broken running balance) will refuse again until the owner acts.
+          if (posted.error instanceof ValidationError) needsUser(`${batch.label}: ${posted.error.message}`);
+          else out.problems.push(`${batch.label}: ${posted.error.message}`);
           continue;
         }
         out.posted += posted.value.posted;
         out.parked += posted.value.parked;
         out.uncategorised += posted.value.uncategorised;
         out.held += posted.value.held;
-        out.problems.push(...posted.value.problems.map((problem) => `${batch.label}: ${problem.reason}`));
+        for (const problem of posted.value.problems) {
+          const message = `${batch.label}: ${problem.reason}`;
+          if (problem.needsUser) needsUser(message);
+          else out.problems.push(message);
+        }
       } catch (error) {
         out.problems.push(`${batch.label}: ${error instanceof Error ? error.message : "posting failed"}`);
       }
     }
     return Ok(out);
   }
+
+  /**
+   * Which incoming rows a re-run appends to an open pull batch (D0).
+   *
+   * Keyed by the source's `externalId`. A held copy that is still waiting
+   * (anything but a row already posted) with the same fingerprint means "already
+   * staged": dropped. A waiting copy with a different fingerprint is an entry
+   * the source edited: the old copy is superseded and the new one appended. A
+   * copy that was posted (its transaction since removed by the source) does not
+   * block a re-post. Appended rows get row indexes after the batch's last, so
+   * the batch's `(batch_id, row_index)` uniqueness holds (a new batch starts
+   * at 0, `maxRowIndex` -1). `held` is every live staged row for these ids, in
+   * any of the source's batches, so a COMPLETED batch still holding a
+   * "looks familiar" row also stops a second copy.
+   */
+  static planAppend(
+    accountId: AccountId,
+    held: readonly StagedRow[],
+    incoming: readonly StatementMovement[],
+    maxRowIndex: number,
+  ): { rows: StatementMovement[]; supersede: string[] } {
+    const fingerprint = (row: Pick<StatementMovement, "date" | "amount" | "direction" | "description" | "occurrence">) =>
+      fingerprintOf({ accountId, date: row.date, amount: row.amount, direction: row.direction, description: row.description, occurrence: row.occurrence });
+    const waiting = new Map<string, StagedRow[]>();
+    for (const row of held) {
+      if (!row.externalId) continue;
+      const posted = row.status === "CONFIRMED" && row.matchedTransactionId !== null;
+      if (posted) continue;
+      if (row.status === "REJECTED" && row.rejectedReason === SUPERSEDED_REASON) continue;
+      waiting.set(row.externalId, [...(waiting.get(row.externalId) ?? []), row]);
+    }
+    let next = maxRowIndex + 1;
+    const rows: StatementMovement[] = [];
+    const supersede: string[] = [];
+    for (const row of incoming) {
+      const copies = row.externalId ? waiting.get(row.externalId) ?? [] : [];
+      if (copies.length > 0) {
+        const print = fingerprint(row);
+        if (copies.some((copy) => fingerprint(copy) === print)) continue;
+        // A copy the user rejected stays rejected; only unposted waiting copies are replaced.
+        supersede.push(...copies.filter((copy) => copy.status !== "REJECTED").map((copy) => copy.id));
+      }
+      rows.push({ ...row, rowIndex: Ordinal(next) });
+      next += 1;
+    }
+    return { rows, supersede };
+  }
 }
+
+/** Why an older unposted pull row was retired when the source re-sent it changed. */
+export const SUPERSEDED_REASON = "Replaced by a newer version of this entry from the source.";

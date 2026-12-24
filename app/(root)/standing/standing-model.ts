@@ -107,6 +107,8 @@ export interface StandingView {
   readonly provisional: readonly string[];
   /** What the measurements knowingly leave out (e.g. foreign cash), stated as limitations. */
   readonly limitations: readonly string[];
+  /** Dated method changes, each a sentence of text (never colour alone). Empty outside the notice window. */
+  readonly methodNotes: readonly string[];
   readonly pillars: readonly PillarRow[];
   readonly indicators: readonly IndicatorRow[];
   /** One neutral sentence when the tier moved since it was last shown, else null. */
@@ -174,9 +176,11 @@ export interface StandingInput {
   readonly today: CalendarDate;
   /** The measurements' stated scope limits (`StandingMeasurementsOutput.limitations`). */
   readonly limitations?: readonly string[];
+  /** `StandingMeasurementsOutput.methodChanges`. */
+  readonly methodChanges?: readonly { readonly on: CalendarDate; readonly text: string }[];
 }
 
-export function buildStandingView({ card, measurements, previous, oldestInput, today, limitations = [] }: StandingInput): StandingView {
+export function buildStandingView({ card, measurements, previous, oldestInput, today, limitations = [], methodChanges = [] }: StandingInput): StandingView {
   const c = card.composite;
   const composite: Composite = c.state === "scored" && card.tier !== null
     ? {
@@ -217,7 +221,9 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
 
   const tierNow = card.tier?.tier ?? null;
   const change = previous !== null && tierNow !== null && previous !== tierNow
-    ? `Level moved from ${LEVEL_LABEL(previous)} to ${LEVEL_LABEL(tierNow)}.`
+    ? `Level moved from ${LEVEL_LABEL(previous)} to ${LEVEL_LABEL(tierNow)}.${methodChanges.length > 0
+      ? ` The method changed on ${methodChanges.map((m) => m.on.toISO()).join(", ")}, so part of this move may come from the method rather than your money.`
+      : ""}`
     : null;
 
   const age = oldestInput === null ? null : oldestInput.on.daysUntil(today);
@@ -256,6 +262,7 @@ export function buildStandingView({ card, measurements, previous, oldestInput, t
     pending: card.pending.map(levelWord),
     provisional: card.provisional.map((p) => `${PILLAR_LABEL[p.pillar]}: ${p.note.replace(/^Provisional: /, "")}`),
     limitations,
+    methodNotes: methodChanges.map((m) => `${m.on.toISO()}: ${m.text}`),
     pillars: c.pillars.map((pillar) => ({ pillar: pillar.pillar, label: PILLAR_LABEL[pillar.pillar], score: pillarScore(pillar) })),
     indicators,
     change,

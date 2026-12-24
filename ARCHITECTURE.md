@@ -201,10 +201,30 @@ This removes v1's whole bug class:
 - A **transfer** (HDFC → credit-card payment) is one entry touching two of your
   own accounts. It nets to zero across net worth automatically, instead of being
   double-counted or special-cased.
-- **Net worth** = `Σ ASSET − Σ LIABILITY`, summed from postings. There is no
-  second copy of a balance available to disagree with it.
+- **Book net worth** = `Σ ASSET − Σ LIABILITY`, summed from postings (holdings at
+  cost, Transfers in Transit left out). There is no second copy of a balance
+  available to disagree with it. See "Worth figures" below for the market-valued
+  figures every headline uses.
 - **Income and expense** for a period are that same sum restricted by date, so
   the dashboard and the reports page cannot print different numbers.
+
+### Worth figures (owner, 2026-12-24 — worth-basis-consistency.md)
+
+Exactly two named figures exist, and every screen label names which one it shows:
+
+| Figure | Definition | Where |
+|---|---|---|
+| **Total worth** (and its part **Net worth**) | Horizon-classified, holdings at market (`worth()`, `src/domain/horizon.ts`): Net = Short + Mid − near liabilities; Total = Net + Long − long liabilities. Unclassified assets are left out and reported. | Dashboard headline/change/trend (Total; Net secondary), Worth, Retirement readiness (`independence-multiple`) |
+| **Book net worth** | Ledger assets − liabilities, holdings at cost | History screen (with a Book → Total line for today), B03 continuity, "Peak book net worth" |
+
+One shared app-layer measure: `ViewWorth` (`src/app/investment-plans.usecases.ts`,
+`services().plans.worth`) returns the breakdown, `book` and a `reconciliation`
+(`reconcile()` in horizon.ts): `total = book + valuation − unclassified + residual`,
+plus at-cost holdings and physical assets carried at book as notes. Worth, the
+Dashboard, History and Standing all read it; no screen recomputes a figure inline.
+Net worth excludes LONG by definition and is never compared with book — comparisons
+use Total vs Book only. History stays at book because dated quotes do not exist for
+every market kind (a past date uses the latest quote on or before it, else cost).
 
 ### Derived, never stored
 

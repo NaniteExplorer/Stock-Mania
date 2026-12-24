@@ -82,6 +82,8 @@ import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
 import { ChangeCareerRecordState, GetCareerTimeline, SaveEmployment, SaveRevision } from "@/app/compensation.usecases";
 import { DrizzleCompensationRepository, DrizzleCompensationWriter } from "@/infra/compensation-store";
+import { MoneyFlowQuery } from "@/app/money-flow.usecases";
+import { DrizzleMoneyFlowLedgerReader } from "@/infra/money-flow-store";
 import { CreateJournalEntry, JournalOverviewQuery, RemoveJournalEntry, RestoreJournalEntry, UpdateJournalEntry } from "@/app/money-journal.usecases";
 import { DrizzleMoneyJournalRepository, DrizzleMoneyJournalWriter } from "@/infra/money-journal-store";
 import { DrizzleCreditHealthReader, DrizzleCreditHealthWriter } from "@/infra/credit-health-store";
@@ -118,6 +120,8 @@ import {
   SmartReviewImport,
   StageStatementImport,
   UndoImport,
+  ReconcileBatch,
+  FindBatchOverlap,
 } from "@/app/banking.usecases";
 import {
   BookAccruedInterest,
@@ -402,6 +406,8 @@ export const services = cache(() => {
   const recordBuy = new RecordBuy(accounts, instruments, journal, lots);
   const recordSell = new RecordSell(accounts, instruments, journal, lots);
   const valuePortfolio = new ValuePortfolio(instruments, lots, prices, fxBook);
+  /** The shared worth measure (worth-basis-consistency.md): Worth, Dashboard and readiness all read it. */
+  const viewWorth = new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments);
   const portfolioReturns = new PortfolioReturns(accounts, instruments, journal, valuePortfolio);
   const entitledQuoteProviders = [
     ...(zerodhaAuthorization && marketDataConfig.allowPaidQuoteProviders ? ["zerodha"] : []),
@@ -515,8 +521,8 @@ export const services = cache(() => {
     },
     /** Worth by horizon and contribution schedules (investments redesign, step 7). */
     plans: {
-      worth: new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments),
-      worthHistory: new WorthHistory(new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments)),
+      worth: viewWorth,
+      worthHistory: new WorthHistory(viewWorth),
       schedules: new ViewSchedules(new DrizzleScheduleReader(db)),
       /** Daily job (`/api/cron/schedule-instalments`): posts due auto-confirm instalments. */
       autoPost: new AutoPostDueInstalments(
@@ -576,7 +582,7 @@ export const services = cache(() => {
       runDaily: new RunDailyStandingSnapshots(
         new DrizzleStandingSnapshotOwners(db),
         (userId) => new RecordDailyStandingTier(
-          new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory })),
+          new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory, worth: viewWorth })),
           new DrizzleTierHistoryWriter(db, newRequestContext(userId.value, clock)),
           tierHistory,
         ),
@@ -584,7 +590,7 @@ export const services = cache(() => {
       ),
       recordTier: (userId: UserId) =>
         new RecordStandingTier(
-          new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory })),
+          new StandingMeasurements(standingSourcesFrom({ accounts, balances, cardTerms, lending, insurance, commitments, tierHistory, worth: viewWorth })),
           new DrizzleTierHistoryWriter(db, newRequestContext(userId.value, clock)),
         ),
     },
@@ -625,6 +631,8 @@ export const services = cache(() => {
     /** Lifetime money journal reference record (D-MJ1; never in net worth). Screen: `/earnings/journal`. */
     moneyJournal: {
       overview: new JournalOverviewQuery(new DrizzleMoneyJournalRepository(db)),
+      /** "Where it went" (earnings-money-flow.md D-MF2): read-only, Earnings Overview only. */
+      flow: new MoneyFlowQuery(new DrizzleMoneyJournalRepository(db), new DrizzleMoneyFlowLedgerReader(db), insurance),
       writes: async () => {
         const userId = await currentUserId();
         const writer = new DrizzleMoneyJournalWriter(db, newRequestContext(userId.value, clock));
@@ -711,6 +719,9 @@ export const services = cache(() => {
         new PostImportBatch(imports, accounts, record, clock, balances),
       ),
       undoImport: new UndoImport(imports, journal, clock),
+      /** Import review: batch status against the live ledger, and cross-batch overlap (import-batch-reconciliation). */
+      reconcileBatch: new ReconcileBatch(imports, clock),
+      batchOverlap: new FindBatchOverlap(imports),
       reconcile: new ReconcileAccount(accounts, balances, imports),
       /** The account page's coverage gap notice and first-statement line (DESIGN.md §9a). */
       coverageGaps: new AccountCoverageGaps(accounts, imports, journal, balances),

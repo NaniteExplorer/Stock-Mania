@@ -13,3 +13,45 @@
 .roles{display:block;font-size:var(--fs-sec);color:var(--fg-secondary)}
 .links{display:flex;flex-wrap:wrap;gap:12px}
 .who{display:flex;align-items:center;gap:12px}
+/* Where it went (D-MF5). One hue for magnitude (--c2); the inferred remainder uses --fg-muted; figures always printed. */
+.flowGroups,.flowChildren,.flowEntries,.waterfall{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.flowGroups>li{border-top:1px solid var(--border-subtle);padding:10px 0}
+.flowGroups>li:first-child{border-top:0}
+.flowLine,.waterfall>li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;gap:4px 12px;align-items:baseline;color:var(--fg)}
+.flowLine .flowBar,.waterfall>li .flowBar{grid-column:1/-1}
+.flowLabel{min-width:0}
+.flowShare{font-size:var(--fs-sec);color:var(--fg-secondary);text-align:right;font-variant-numeric:tabular-nums}
+.flowBar{display:block;width:100%;height:8px}
+.flowTrack{fill:var(--bg-subtle)}
+.flowFill{fill:var(--c2)}
+.flowTotal{fill:var(--c1)}
+.flowBack{fill:var(--fg-secondary)}
+.flowResidual{fill:var(--fg-muted)}
+.flowSummary{cursor:pointer;list-style:none}
+.flowSummary::-webkit-details-marker{display:none}
+.flowSummary .flowLabel::before{content:"▸ ";color:var(--fg-secondary)}
+.flowDetails[open]>.flowSummary .flowLabel::before{content:"▾ "}
+.flowSummary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.flowDetails[open]{display:flex;flex-direction:column;gap:12px}
+.flowChildren{padding-left:var(--gap-block);gap:10px}
+.flowEntries{padding:6px 0 0 var(--gap-block);gap:4px}
+.flowEntries>li{display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-sec);color:var(--fg)}
+.flowResidualRow p{margin:6px 0 0}
+.waterfall{gap:10px}
+.slotC1{fill:var(--c1)}
+.slotC2{fill:var(--c2)}
+.slotC3{fill:var(--c3)}
+.slotC4{fill:var(--c4)}
+.slotC5{fill:var(--c5)}
+.slotOther{fill:var(--c-other)}
+.yearTick{fill:var(--fg)}
+.yearLegend{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:var(--fs-sec);color:var(--fg-secondary)}
+.yearLegend>li{display:inline-flex;align-items:center;gap:6px}
+.legendSwatch{width:10px;height:10px;display:block}
+.yearRows{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:12px}
+.yearRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;color:var(--fg)}
+.yearRow:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.yearBar{grid-column:1/-1;display:block;width:100%;height:14px}
+.yearDetail{grid-column:1/-1;font-size:var(--fs-sec);color:var(--fg-secondary);display:none}
+.yearRow:hover .yearDetail,.yearRow:focus .yearDetail{display:block}
+.yearOverhang{grid-column:1/-1;font-size:var(--fs-sec);color:var(--fg-secondary)}

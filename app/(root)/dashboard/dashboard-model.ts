@@ -118,7 +118,10 @@ export interface FlowBar {
 export interface DashboardInputs {
   readonly breakdown: WorthBreakdown;
   readonly card: ScoreCard;
+  /** Net worth, last point − previous point of the trend series (`worthChange`). */
   readonly change: Money | null;
+  /** The previous point's month label, e.g. "Nov 2026"; null with no change. */
+  readonly changeSince?: string | null;
   readonly savingsRate: Percentage | null;
   readonly runwayMonths: number | null;
   readonly liquid: Money;
@@ -138,6 +141,7 @@ export interface DashboardView {
   readonly net: Figure;
   readonly total: Figure;
   readonly change: Money | null;
+  readonly changeSince: string | null;
   readonly health: Health;
   readonly moves: readonly Move[];
   readonly insights: readonly Insight[];
@@ -217,7 +221,7 @@ export function buildDashboardView(input: DashboardInputs): DashboardView {
   const b = input.breakdown;
   const runway = input.runwayMonths;
   const insights: Insight[] = [
-    { label: "This month", value: input.change === null ? "—" : compact(input.change), note: input.change === null ? "Needs two months of history" : "Change in Net worth" },
+    { label: input.changeSince ? `Since ${input.changeSince}` : "Change", value: input.change === null ? "—" : compact(input.change), note: input.change === null ? "Needs two months of history" : "Change in Net worth" },
     { label: "Savings rate", value: input.savingsRate === null ? "—" : `${input.savingsRate.toFixed(1)}%`, note: "Share of income kept, last 12 months" },
     { label: "Runway", value: runway === null ? "—" : `${runway.toFixed(1)} months`, note: "Easy-to-reach money ÷ monthly spend" },
     { label: "Liquid", value: compact(input.liquid), note: "Spendable today" },
@@ -229,13 +233,15 @@ export function buildDashboardView(input: DashboardInputs): DashboardView {
     { label: "Owed", value: compact(b.nearLiabilities.plus(b.longLiabilities)), note: "Loans and cards" },
     { label: "Assets", value: compact(input.assets), note: "From the books" },
     { label: "Liabilities", value: compact(input.liabilities), note: "From the books" },
-    { label: "Peak net worth", value: input.peak.isZero ? "—" : compact(input.peak), note: "Highest month in the last year" },
+    { label: "Total worth", value: compact(b.total), note: "Short + Mid + Long − all debts" },
+    { label: "Peak book net worth", value: input.peak.isZero ? "—" : compact(input.peak), note: "Highest month-end on the books, last year" },
     { label: "Saved, 12 months", value: compact(input.income12.minus(input.expense12)), note: `${compact(input.income12)} in, ${compact(input.expense12)} out` },
   ];
   return {
     net: rupee(b.net, 0),
     total: rupee(b.total, 0),
     change: input.change,
+    changeSince: input.change === null ? null : input.changeSince ?? null,
     health: health(input.card),
     moves: moves(input),
     insights,
@@ -243,4 +249,17 @@ export function buildDashboardView(input: DashboardInputs): DashboardView {
     horizons: horizonRows(input.lines, Money.zero(b.net.currency)),
     flows: input.flows,
   };
+}
+
+/**
+ * The Dashboard's one series (worth-basis-consistency.md step 5, owner Q1
+ * 2026-12-24): headline, change and trend all read Net worth (owner reversed Q1 the same day) from the same
+ * `WorthHistory` points. Change = last point − previous point; null with fewer than two.
+ */
+export function worthChange(points: readonly { readonly asOf: { toISO(): string }; readonly net: Money }[]): { change: Money | null; since: string | null } {
+  if (points.length < 2) return { change: null, since: null };
+  const last = points[points.length - 1], previous = points[points.length - 2];
+  const [y, m] = previous.asOf.toISO().split("-");
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m) - 1];
+  return { change: last.net.minus(previous.net), since: `${month} ${y}` };
 }

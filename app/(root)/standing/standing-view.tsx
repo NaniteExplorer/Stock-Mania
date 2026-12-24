@@ -118,6 +118,9 @@ export function StandingScreen({ view, placement = [], credit }: { view: Standin
   return <Page>
     <Masthead title="Standing" />
     {view.stale && <Banner tone="warning" title="Stale input">{view.stale}</Banner>}
+    {view.methodNotes.length > 0 && <Banner tone="info" title="Method updated">
+      <ul className={styles.list}>{view.methodNotes.map((text) => <li key={text}>{text}</li>)}</ul>
+    </Banner>}
     <Provisional view={view} />
     <Pending view={view} />
     {c.state === "refused"

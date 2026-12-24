@@ -337,6 +337,13 @@
       "when": 1798310400000,
       "tag": "0046_credit_health",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798396800000,
+      "tag": "0048_journal_family_support",
+      "breakpoints": true
     }
   ]
 }

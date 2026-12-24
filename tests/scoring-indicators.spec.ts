@@ -67,7 +67,7 @@ check("every registered indicator's citation is frozen", INDICATORS.every((i) =>
 
 section("QA repair 2026-11-03: retirement funding is on total net worth (owner decision)");
 const funding = INDICATORS.find((i) => i.id === "independence-multiple")!;
-check("the formula names total net worth", funding.formula.startsWith("Total net worth"), true);
+check("the formula names Total worth at market (MEMORY 2026-12-13)", funding.formula.startsWith("Total worth") && funding.formula.includes("at market"), true);
 check("and no longer retirement accounts alone", /retirement assets/i.test(funding.formula), false);
 
 done();

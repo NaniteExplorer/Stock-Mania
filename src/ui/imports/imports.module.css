@@ -86,6 +86,7 @@
 .cell:hover { background: var(--bg-hover); }
 .cellOn { color: var(--accent); }
 .cellOff { color: var(--fg-muted); }
+.cellPending { color: var(--warn); }
 .cellFuture { color: var(--fg-disabled); }
 .cellSelected { outline: 1px solid var(--fg); }
 

@@ -14,7 +14,8 @@ import {
   connectWalletAction, disconnectWalletAction, setWalletIntervalAction,
   setWalletMappingsAction, syncWalletNowAction, applyHeldRemovalsAction,
 } from "./actions";
-import { WALLET_INTERVALS, istTime, relativeTime, resultSummary } from "./labels";
+import { Banner } from "@/components/ui/banner";
+import { WALLET_INTERVALS, istTime, partialFailureTitle, relativeTime, resultSummary } from "./labels";
 
 type Act = (prev: ActionState, form: FormData) => Promise<ActionState>;
 const IDLE: ActionState = { ok: true, message: "" };
@@ -70,13 +71,15 @@ type ConnectedView = Extract<WalletSettingsView, { connected: true }>;
 
 function Connected({ view }: { view: ConnectedView }) {
   const [syncState, syncAction, syncing] = useAct(syncWalletNowAction);
+  const [retryState, retryAction, retrying] = useAct(syncWalletNowAction);
   const [intState, intAction, intPending] = useAct(setWalletIntervalAction);
   const [discState, discAction, discPending] = useAct(disconnectWalletAction);
   const [confirming, setConfirming] = React.useState(false);
   const [heldState, heldAction, heldPending] = useAct(applyHeldRemovalsAction);
   const [confirmHeld, setConfirmHeld] = React.useState(false);
   const heldCount = view.lastResult?.heldRemovals ?? 0;
-  const running = view.running || syncing;
+  const running = view.running || syncing || retrying;
+  const partialTitle = view.lastResult ? partialFailureTitle(view.lastResult) : null;
 
   let status: string;
   if (running) status = "Syncing…";
@@ -103,6 +106,33 @@ function Connected({ view }: { view: ConnectedView }) {
           <p className={view.lastResult.ok ? styles.body : styles.err}>{resultSummary(view.lastResult)}</p>
         )}
       </div>
+
+      {partialTitle && view.lastResult && !running && (
+        <Banner tone={view.lastResult.retry?.gaveUp ? "error" : "warning"} title={partialTitle} role="alert">
+          {view.lastResult.retry && view.lastResult.retry.reasons.length > 0 && (
+            <>
+              <p className={styles.eyebrow}>{view.lastResult.retry.gaveUp ? "Gave up on" : "Will retry"}</p>
+              <ul className={styles.body}>
+                {view.lastResult.retry.reasons.map((reason, index) => <li key={`r${index}`}>{reason}</li>)}
+              </ul>
+            </>
+          )}
+          {view.lastResult.needsAttention.length > 0 && (
+            <>
+              <p className={styles.eyebrow}>Needs your attention</p>
+              <ul className={styles.body}>
+                {view.lastResult.needsAttention.map((reason, index) => <li key={`a${index}`}>{reason}</li>)}
+              </ul>
+            </>
+          )}
+          <form action={retryAction} className={styles.row}>
+            <Button type="submit" variant="outline" size="sm" loading={retrying} disabled={running}>
+              {retrying ? "Retrying…" : "Retry now"}
+            </Button>
+            <Note state={retryState} />
+          </form>
+        </Banner>
+      )}
 
       {heldCount > 0 && !running && (
         <form action={heldAction} className={styles.row} onSubmit={() => setConfirmHeld(false)}>

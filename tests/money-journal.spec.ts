@@ -24,7 +24,7 @@ import {
   type MoneyJournalEntry,
 } from "@/domain/money-journal";
 import { parseJournalForm } from "../app/(root)/earnings/journal/journal-form";
-import { buildJournalView, parseFilter } from "../app/(root)/earnings/journal/journal-model";
+import { barPercent, buildJournalView, humanDate, parseFilter } from "../app/(root)/earnings/journal/journal-model";
 import { JournalOverviewQuery } from "@/app/money-journal.usecases";
 import { UserId } from "@/core/kernel";
 import { check, checkDeep, checkTrue, done, section, throws } from "./harness";
@@ -124,6 +124,11 @@ if (parsed.ok) {
 }
 const mismatch = parseJournalForm(form({ occurredOn: "2025-04-01", direction: "OUT", category: "BONUS", gross: "1" }));
 checkTrue("category/direction mismatch is a field error", !mismatch.ok && "category" in mismatch.fieldErrors);
+const family = parseJournalForm(form({ occurredOn: "2025-06-01", direction: "OUT", category: "FAMILY_SUPPORT", gross: "20000" }));
+checkTrue("family support is an OUT category", family.ok);
+if (family.ok) check("family support title defaults to its label", family.input.title, "Family support");
+const familyIn = parseJournalForm(form({ occurredOn: "2025-06-01", direction: "IN", category: "FAMILY_SUPPORT", gross: "1" }));
+checkTrue("family support as IN is a field error", !familyIn.ok && "category" in familyIn.fieldErrors);
 const badDate = parseJournalForm(form({ occurredOn: "2025-02-30", direction: "IN", category: "BONUS", gross: "1" }));
 checkTrue("impossible date refused", !badDate.ok);
 const floaty = parseJournalForm(form({ occurredOn: "2025-04-01", direction: "IN", category: "BONUS", gross: "1.234" }));
@@ -147,5 +152,16 @@ const gapRow = buildJournalView({ ...overview, rows: [{ entry: stated, hint: { k
 check("gap shown signed", gapRow.gap, "\u2212₹3,000");
 checkTrue("ratio formula visible", view.ratioFormula.includes("÷"));
 check("unknown filter values ignored", parseFilter({ dir: "SIDEWAYS", cat: "NOPE", fy: "garbage" }).direction, undefined);
+
+check("human date", humanDate(on("2025-05-23")), "23 May 2025");
+check("bar percent half", barPercent(rs(50), rs(100)), 50);
+check("bar percent capped", barPercent(rs(300), rs(100)), 100);
+check("bar percent of zero whole", barPercent(rs(5), rs(0)), 0);
+checkTrue("rows show human dates", /^\d{1,2} [A-Z][a-z]{2} \d{4}$/.test(spendRow.on) && /^\d{4}-\d{2}-\d{2}$/.test(spendRow.iso));
+checkTrue("left after spends is received less spends, no duplicate of hero", view.lifetime.left !== view.lifetime.receivedNet);
+check("left after spends = received − spends", view.lifetime.left, view.lifetime.spentFull === "₹6,45,000" ? "₹0" : "mismatch");
+check("spent bar of received", view.lifetime.spentBar, 100);
+checkTrue("fy bars within 0–100", view.years.every((y) => y.earnedBar >= 0 && y.earnedBar <= 100 && y.spentBar <= 100));
+checkTrue("top spend bar is 100", view.topSpends.length === 0 || view.topSpends[0].bar === 100);
 
 done();

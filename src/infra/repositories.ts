@@ -2941,16 +2941,176 @@ export class DrizzleImportRepository implements ImportRepository {
     }));
   }
 
+  async findOpenPullBatch(
+    userId: UserId,
+    accountId: AccountId,
+    fileHashPrefix: string,
+  ): Promise<ImportBatchRecord | null> {
+    const escaped = fileHashPrefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const [row] = await this.db
+      .select()
+      .from(importBatches)
+      .where(
+        and(
+          eq(importBatches.userId, userId.value),
+          eq(importBatches.accountId, accountId.value),
+          isNull(importBatches.deletedAt),
+          sql`${importBatches.fileHash} LIKE ${escaped + "%"} ESCAPE '\\'`,
+          sql`${importBatches.status} NOT IN ('UNDONE', 'COMPLETED')`,
+        ),
+      )
+      .orderBy(desc(importBatches.createdAt), desc(importBatches.id))
+      .limit(1);
+    return row ? ImportMapper.toBatch(row) : null;
+  }
+
+  async findPullRowsByExternalIds(
+    userId: UserId,
+    accountId: AccountId,
+    fileHashPrefix: string,
+    externalIds: readonly string[],
+  ): Promise<readonly StagedRow[]> {
+    const ids = [...new Set(externalIds)];
+    if (ids.length === 0) return [];
+    const escaped = fileHashPrefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const out: StagedRow[] = [];
+    for (let index = 0; index < ids.length; index += PARAM_CHUNK) {
+      const chunk = ids.slice(index, index + PARAM_CHUNK);
+      const rows = await this.db
+        .select({ row: importRows })
+        .from(importRows)
+        .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
+        .where(
+          and(
+            eq(importRows.userId, userId.value),
+            eq(importBatches.userId, userId.value),
+            eq(importBatches.accountId, accountId.value),
+            isNull(importRows.deletedAt),
+            isNull(importBatches.deletedAt),
+            ne(importBatches.status, "UNDONE"),
+            sql`${importBatches.fileHash} LIKE ${escaped + "%"} ESCAPE '\\'`,
+            inArray(sql`json_extract(${importRows.parsedJson}, '$.externalId')`, chunk),
+          ),
+        );
+      for (const { row } of rows) out.push(ImportMapper.toStagedRow(row));
+    }
+    return out;
+  }
+
+  async maxRowIndex(userId: UserId, batchId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ value: max(importRows.rowIndex) })
+      .from(importRows)
+      .where(and(eq(importRows.userId, userId.value), eq(importRows.batchId, batchId)));
+    return row?.value ?? -1;
+  }
+
+  async appendRows(
+    userId: UserId,
+    batchId: string,
+    rows: readonly StagedRow[],
+    supersede?: { readonly rowIds: readonly string[]; readonly reason: string },
+  ): Promise<void> {
+    const superseded = supersede?.rowIds ?? [];
+    if (rows.length === 0 && superseded.length === 0) return;
+    const context = newRequestContext(userId.value, new SystemClock());
+    await new UnitOfWork(this.db, context).mutateAtomic({
+      action: "UPDATE",
+      entityType: "import_batches",
+      entityId: batchId,
+      before: null,
+      touchedAccountIds: [],
+      event: {
+        type: "import_batch.rows_appended",
+        aggregateType: "import_batches",
+        aggregateId: batchId,
+        payload: { appended: rows.length, superseded: superseded.length },
+        effectiveOn: null,
+      },
+      apply: async (tx) => {
+        const [batch] = await tx
+          .select()
+          .from(importBatches)
+          .where(and(eq(importBatches.userId, userId.value), eq(importBatches.id, batchId), isNull(importBatches.deletedAt)))
+          .limit(1);
+        if (!batch) throw new ValidationError("That import batch no longer exists.");
+        for (let index = 0; index < rows.length; index += PARAM_CHUNK) {
+          const chunk = rows.slice(index, index + PARAM_CHUNK);
+          await tx.insert(importRows).values(
+            chunk.map((row) => ({
+              id: row.id,
+              batchId,
+              userId: userId.value,
+              rowIndex: row.rowIndex,
+              rawJson: row.raw,
+              parsedJson: ImportMapper.toParsedJson({ ...row, batchId }),
+              status: row.status,
+              matchedTransactionId: row.matchedTransactionId,
+              matchPass: row.matchPass,
+              rejectedReason: row.rejectedReason,
+            })),
+          );
+        }
+        const now = new Date();
+        for (let index = 0; index < superseded.length; index += PARAM_CHUNK) {
+          await tx
+            .update(importRows)
+            .set({ status: "REJECTED", rejectedReason: supersede?.reason ?? null, updatedAt: now })
+            .where(
+              and(
+                eq(importRows.userId, userId.value),
+                inArray(importRows.id, superseded.slice(index, index + PARAM_CHUNK)),
+              ),
+            );
+        }
+        const duplicates = rows.filter((row) => row.status === "MATCHED").length;
+        const after = {
+          status: "PARTIAL" as const,
+          rowsRead: batch.rowsRead + rows.length,
+          rowsDuplicate: batch.rowsDuplicate + duplicates,
+        };
+        await tx
+          .update(importBatches)
+          .set(after)
+          .where(and(eq(importBatches.userId, userId.value), eq(importBatches.id, batchId)));
+        return {
+          result: undefined,
+          before: { status: batch.status, rowsRead: batch.rowsRead, rowsDuplicate: batch.rowsDuplicate },
+          after: { ...after, appendedRowIds: rows.map((row) => row.id), supersededRowIds: superseded },
+        };
+      },
+    });
+  }
+
   async coverage(userId: UserId, year: Ordinal): Promise<readonly ImportCoverageCell[]> {
     const monthExpr = sql<string>`substr(json_extract(${importRows.parsedJson}, '$.date'), 1, 7)`;
+    /*
+     * Covered means "really in the ledger" (import-batch-reconciliation D5): a
+     * row added by this batch (CONFIRMED) or recognised as already recorded
+     * (MATCHED, pass 0), linked to a transaction that is still live. A staged
+     * row, a "looks familiar" suggestion, or a row whose transaction was later
+     * removed is waiting, not covered; a skipped row is neither.
+     */
+    const live = sql`${transactions.id} IS NOT NULL`;
+    const linked = sql`(${importRows.status} = 'CONFIRMED' OR (${importRows.status} = 'MATCHED' AND ${importRows.matchPass} = 0)) AND ${live}`;
     const rows = await this.db
       .select({
         accountId: importBatches.accountId,
         month: monthExpr,
-        rows: count(importRows.id),
+        rows: sql<number>`SUM(CASE WHEN ${linked} THEN 1 ELSE 0 END)`,
+        skipped: sql<number>`SUM(CASE WHEN ${importRows.status} = 'REJECTED' THEN 1 ELSE 0 END)`,
+        total: count(importRows.id),
       })
       .from(importRows)
       .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
+      .leftJoin(
+        transactions,
+        and(
+          eq(transactions.id, importRows.matchedTransactionId),
+          eq(transactions.userId, userId.value),
+          isNull(transactions.deletedAt),
+        ),
+      )
       .where(
         and(
           eq(importRows.userId, userId.value),
@@ -2965,11 +3125,171 @@ export class DrizzleImportRepository implements ImportRepository {
       .groupBy(importBatches.accountId, monthExpr);
     return rows
       .filter((row): row is typeof row & { accountId: string } => row.accountId !== null)
-      .map((row) => ({
-        accountId: row.accountId,
-        month: Ordinal(Number(row.month.slice(5, 7))),
-        rows: Count(Number(row.rows)),
-      }));
+      .map((row) => {
+        const covered = Number(row.rows ?? 0);
+        const skipped = Number(row.skipped ?? 0);
+        return {
+          accountId: row.accountId,
+          month: Ordinal(Number(row.month.slice(5, 7))),
+          rows: Count(covered),
+          staged: Count(Number(row.total) - covered - skipped),
+          skipped: Count(skipped),
+        };
+      });
+  }
+
+  async liveTransactionsByFingerprint(
+    userId: UserId,
+    fingerprints: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const unique = [...new Set(fingerprints)];
+    const out = new Map<string, string>();
+    for (let index = 0; index < unique.length; index += PARAM_CHUNK) {
+      const found = await this.db
+        .select({ id: transactions.id, fingerprint: transactions.fingerprint })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId.value),
+            isNull(transactions.deletedAt),
+            inArray(transactions.fingerprint, unique.slice(index, index + PARAM_CHUNK)),
+          ),
+        );
+      for (const row of found) if (row.fingerprint) out.set(row.fingerprint, row.id);
+    }
+    return out;
+  }
+
+  async liveTransactionIds(userId: UserId, ids: readonly string[]): Promise<ReadonlySet<string>> {
+    const unique = [...new Set(ids)];
+    const out = new Set<string>();
+    for (let index = 0; index < unique.length; index += PARAM_CHUNK) {
+      const found = await this.db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId.value),
+            isNull(transactions.deletedAt),
+            inArray(transactions.id, unique.slice(index, index + PARAM_CHUNK)),
+          ),
+        );
+      for (const row of found) out.add(row.id);
+    }
+    return out;
+  }
+
+  async batchesLinkedToBatchTransactions(userId: UserId, batchId: string): Promise<readonly string[]> {
+    const rows = await this.db
+      .selectDistinct({ batchId: importRows.batchId })
+      .from(importRows)
+      .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
+      .where(
+        and(
+          eq(importRows.userId, userId.value),
+          isNull(importRows.deletedAt),
+          isNull(importBatches.deletedAt),
+          ne(importBatches.status, "UNDONE"),
+          ne(importRows.batchId, batchId),
+          sql`${importRows.matchedTransactionId} IN (
+            SELECT ${transactions.id} FROM ${transactions}
+            WHERE ${transactions.userId} = ${userId.value} AND ${transactions.importBatchId} = ${batchId}
+          )`,
+        ),
+      );
+    return rows.map((row) => row.batchId);
+  }
+
+  async applyReconciliation(
+    userId: UserId,
+    batchId: string,
+    patches: readonly { rowId: string; patch: RowStatusPatch }[],
+    outcome: { status: ImportBatchStatus; rowsImported: Count; rowsDuplicate: Count; completedAt?: Date },
+  ): Promise<void> {
+    const context = newRequestContext(userId.value, new SystemClock());
+    await new UnitOfWork(this.db, context).mutateAtomic({
+      action: "UPDATE",
+      entityType: "import_batches",
+      entityId: batchId,
+      before: null,
+      touchedAccountIds: [],
+      event: {
+        type: "import_batch.reconciled",
+        aggregateType: "import_batches",
+        aggregateId: batchId,
+        payload: { rows: patches.length, status: outcome.status },
+        effectiveOn: null,
+      },
+      apply: async (tx) => {
+        const [batch] = await tx
+          .select()
+          .from(importBatches)
+          .where(and(eq(importBatches.userId, userId.value), eq(importBatches.id, batchId), isNull(importBatches.deletedAt)))
+          .limit(1);
+        if (!batch) throw new ValidationError("That import batch no longer exists.");
+        const now = new Date();
+        for (const { rowId, patch } of patches) {
+          await tx
+            .update(importRows)
+            .set({
+              status: patch.status,
+              ...(patch.matchedTransactionId === undefined ? {} : { matchedTransactionId: patch.matchedTransactionId }),
+              ...(patch.matchPass === undefined ? {} : { matchPass: patch.matchPass }),
+              ...(patch.rejectedReason === undefined ? {} : { rejectedReason: patch.rejectedReason }),
+              updatedAt: now,
+            })
+            .where(and(eq(importRows.userId, userId.value), eq(importRows.batchId, batchId), eq(importRows.id, rowId)));
+        }
+        const after = {
+          status: outcome.status,
+          rowsImported: outcome.rowsImported,
+          rowsDuplicate: outcome.rowsDuplicate,
+          ...(outcome.completedAt === undefined ? {} : { completedAt: outcome.completedAt }),
+        };
+        await tx
+          .update(importBatches)
+          .set(after)
+          .where(and(eq(importBatches.userId, userId.value), eq(importBatches.id, batchId)));
+        return {
+          result: undefined,
+          before: { status: batch.status, rowsImported: batch.rowsImported, rowsDuplicate: batch.rowsDuplicate },
+          after: { ...after, patches: patches.map(({ rowId, patch }) => ({ rowId, ...patch })) },
+        };
+      },
+    });
+  }
+
+  async unpostedRowsInOtherPendingBatches(
+    userId: UserId,
+    accountId: AccountId,
+    excludeBatchId: string,
+  ): Promise<readonly { batchId: string; fileName: string; stagedOn: string; row: StagedRow }[]> {
+    const rows = await this.db
+      .select({ row: importRows, fileName: importBatches.fileName, createdAt: importBatches.createdAt })
+      .from(importRows)
+      .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
+      .where(
+        and(
+          eq(importRows.userId, userId.value),
+          eq(importBatches.userId, userId.value),
+          eq(importBatches.accountId, accountId.value),
+          ne(importBatches.id, excludeBatchId),
+          eq(importBatches.status, "PARTIAL"),
+          isNull(importRows.deletedAt),
+          isNull(importBatches.deletedAt),
+          or(
+            eq(importRows.status, "PARSED"),
+            and(eq(importRows.status, "MATCHED"), isNull(importRows.matchedTransactionId)),
+            and(eq(importRows.status, "CONFIRMED"), isNull(importRows.matchedTransactionId)),
+          ),
+        ),
+      );
+    return rows.map(({ row, fileName, createdAt }) => ({
+      batchId: row.batchId,
+      fileName,
+      stagedOn: createdAt.toISOString().slice(0, 10),
+      row: ImportMapper.toStagedRow(row),
+    }));
   }
 
   async softDeleteBatch(userId: UserId, batchId: string, at: Date): Promise<void> {

@@ -45,8 +45,11 @@ const isJournalModule = (p: string) =>
   || p.startsWith("app/(root)/earnings/journal/")
   // Earnings hub Overview (earnings-hub.md D-EH2) reads journal figures, so it is held to the same island rules.
   || /^src\/domain\/earnings-overview$/.test(p) || /^app\/\(root\)\/earnings\/[^/]+$/.test(p);
+/** D-MF2 (earnings-money-flow.md): the single allowlisted composition module and its use case. */
+const isFlowModule = (p: string) => p === "src/domain/money-flow" || p === "src/app/money-flow.usecases";
 const MAY_IMPORT_JOURNAL = (file: string) =>
   isJournalModule(strip(file))
+  || isFlowModule(strip(file))                  // D-MF2: the one read-only composition exception
   || file === "src/infra/db/schema.ts"          // re-exports the table so drizzle-kit sees it
   || file === "src/infra/container.ts";         // composition root only
 
@@ -81,6 +84,26 @@ for (const file of files.filter((f) => isJournalModule(strip(f)))) {
 }
 check("no forbidden dependency", leaks.join("\n"), "");
 checkTrue("the scan actually saw the journal files", files.filter((f) => isJournalModule(strip(f))).length >= 8);
+
+section("D-MF2: only the Earnings page and its adapter import the money-flow modules");
+const MAY_IMPORT_FLOW = (file: string) =>
+  isFlowModule(strip(file)) || /^app\/\(root\)\/earnings\/[^/]+$/.test(strip(file))
+  || file === "src/infra/money-flow-store.ts" || file === "src/infra/container.ts";
+const flowOffenders: string[] = [];
+const WORTH_SCORING = /^(src\/domain\/(scoring|projection|horizon|portfolio|risk|milestones|balance-health|reports)|src\/app\/(standing|standing-tier|daily-standing|projection|nps-projection|reports)|app\/\(root\)\/(dashboard|worth|standing|projection))/;
+const worthLeaks: string[] = [];
+for (const file of files) {
+  for (const spec of specifiers(readFileSync(file, "utf8"))) {
+    if (!isFlowModule(strip(resolve(file, spec)))) continue;
+    if (!MAY_IMPORT_FLOW(file)) flowOffenders.push(`${file} → ${spec}`);
+    if (WORTH_SCORING.test(strip(file))) worthLeaks.push(`${file} → ${spec}`);
+  }
+}
+check("no other importer of money-flow", flowOffenders.join("\n"), "");
+check("no worth, scoring, standing or projection module imports money-flow", worthLeaks.join("\n"), "");
+checkTrue("the flow modules exist", files.some((f) => strip(f) === "src/domain/money-flow") && files.some((f) => strip(f) === "src/app/money-flow.usecases"));
+const flowStore = readFileSync("src/infra/money-flow-store.ts", "utf8");
+checkTrue("the flow adapter only reads", !/\b(insert|update|delete)\b/i.test(flowStore.replace(/deleted_at/g, "")));
 
 section("the store never writes ledger tables");
 const store = readFileSync("src/infra/money-journal-store.ts", "utf8");

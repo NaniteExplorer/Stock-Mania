@@ -46,6 +46,17 @@ export function istTime(iso: string): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/**
+ * The partial-failure heading for the last sync, or null when there is none.
+ * Plain words only: no internal state names reach the screen.
+ */
+export function partialFailureTitle(r: WalletLastResultView): string | null {
+  if (r.retry && !r.retry.gaveUp) return `Sync incomplete. Kosh will try again on the next sync (attempt ${r.retry.attempts} of ${r.retry.maxAttempts}).`;
+  if (r.retry?.gaveUp) return `Some entries still failed after ${r.retry.maxAttempts} tries. Kosh has stopped retrying them.`;
+  if (r.needsAttention.length > 0) return "Some entries need your attention.";
+  return null;
+}
+
 export function resultSummary(r: WalletLastResultView): string {
   if (!r.ok) return r.message ?? "The last sync failed.";
   if (r.skippedNoChange) return "Nothing changed since the last sync.";

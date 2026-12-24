@@ -42,6 +42,7 @@ import {
 } from "@/app/wallet-sync.usecases";
 import { DrizzleWalletLinkStore, PersonalTokenProvider, SecretBoxWalletTokens } from "@/infra/wallet/wallet-link-store";
 import { walletSource } from "@/infra/statement-readers/wallet-source";
+import { DrizzleWalletTrackedRecords } from "@/infra/wallet/tracked-records";
 import type { WalletAccount, WalletRecord } from "@/domain/wallet-sync";
 import { check, checkTrue, done, section } from "./harness";
 
@@ -244,6 +245,49 @@ async function main() {
   check("its postings tombstoned", Number(livePostings), 0);
   const removedEvents = (await client.execute("SELECT COUNT(*) AS n FROM ledger_events WHERE event_type = 'TransactionRemoved' AND aggregate_id IN (?, ?)", [mysteryId, oldSwiggy])).rows[0].n;
   check("TransactionRemoved events for edit + delete", Number(removedEvents), 2);
+
+  section("partial failure holds the revision; re-runs stay idempotent (wallet-sync-partial-retry)");
+  {
+    const realTracked = new DrizzleWalletTrackedRecords(db);
+    let trackedFails = true;
+    deps.tracked = {
+      isEmpty: (u) => realTracked.isEmpty(u),
+      replace: async (u, ids, records, at) => {
+        await realTracked.replace(u, ids, records, at);
+        if (trackedFails) throw new Error("synthetic tracked save failure");
+      },
+    };
+    fake.accounts = [...fake.accounts, { ...acct("wa-ins", "Wallet Insurance", "0", "0"), accountType: "Insurance" }];
+    fake.records = [...fake.records, rec("ins-1", "wa-ins", "-1200.00", "Premium", null, "2026-05-07")];
+    fake.rev = "r4";
+    const lastRev = async () => String((await client.execute("SELECT last_rev FROM wallet_links")).rows[0].last_rev);
+    const count = async (sqlText: string) => Number((await client.execute(sqlText, [userId.value])).rows[0].n);
+    const liveTxns = () => count("SELECT COUNT(*) AS n FROM transactions WHERE user_id = ? AND deleted_at IS NULL");
+    const stagedRows = () => count("SELECT COUNT(*) AS n FROM import_rows WHERE user_id = ? AND deleted_at IS NULL");
+    const trackedRows = () => count("SELECT COUNT(*) AS n FROM insurance_wallet_records WHERE user_id = ? AND deleted_at IS NULL");
+
+    const held1 = await sync.execute({ userId, force: false });
+    checkTrue("tracked failure → retry attempt 1", held1.status === "done" && held1.result.retry?.attempts === 1 && held1.result.retry.gaveUp === false);
+    check("lastRev not advanced", await lastRev(), "r3");
+    const txns = await liveTxns();
+    const staged = await stagedRows();
+    const tracked = await trackedRows();
+    check("tracked records written once", tracked, 1);
+
+    const held2 = await sync.execute({ userId, force: false });
+    checkTrue("same rev is not skipped while held", held2.status === "done" && !held2.result.skippedNoChange && held2.result.retry?.attempts === 2);
+    check("no duplicate ledger entries on re-run", await liveTxns(), txns);
+    check("no duplicate staged import rows on re-run", await stagedRows(), staged);
+    check("no duplicate insurance_wallet_records on re-run", await trackedRows(), tracked);
+
+    trackedFails = false;
+    const healed = await sync.execute({ userId, force: false });
+    checkTrue("successful retry clears retry state", healed.status === "done" && !healed.result.retry && healed.result.ok);
+    check("lastRev advanced after success", await lastRev(), "r4");
+    check("still no duplicate ledger entries", await liveTxns(), txns);
+    check("still no duplicate insurance_wallet_records", await trackedRows(), tracked);
+    deps.tracked = undefined;
+  }
 
   section("token hygiene");
   checkTrue("fake API got the token through the provider", seenTokens.length > 0 && seenTokens.every((t) => t === TOKEN));

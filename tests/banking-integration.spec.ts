@@ -403,7 +403,11 @@ async function main() {
   // The fingerprint is the backstop: the user may overrule the fuzzy matcher, but
   // the same row of the same statement cannot post twice.
   check("the fingerprint index still refuses the exact duplicate", overruledPost.ok && overruledPost.value.posted, 0);
-  check("and the reason is reported rather than thrown", overruledPost.ok && overruledPost.value.failed, 1);
+  // 2026-12-24 (import-batch-reconciliation step 3): an exact duplicate is recognised and
+  // linked, not reported as a failure that keeps the batch "needs a look" forever.
+  check("and it is not reported as a failure", overruledPost.ok && overruledPost.value.failed, 0);
+  const recognised = (await importRepo.listRows(userId, mayBatchId)).find((row) => row.id === dupRows[0].id);
+  checkTrue("the row is linked as already recorded", recognised?.status === "MATCHED" && recognised.matchPass === 0 && recognised.matchedTransactionId !== null);
 
   const rejected = await review.execute({
     userId,
