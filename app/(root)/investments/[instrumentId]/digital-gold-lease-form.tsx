@@ -7,8 +7,10 @@ import { Input } from "../../../../components/ui/input";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export default function DigitalGoldLeaseForm({ instrumentId, platform, availableGrams, defaultDate }: { instrumentId: string; platform: string; availableGrams: string; defaultDate: string }) {
   const [state, action, pending] = React.useActionState<LeasingActionState | null, FormData>(openLeaseAction, null);
+  const actionKept = useKeptForm(action, state);
   const [startOn, setStartOn] = React.useState(defaultDate);
   const [tenureDays, setTenureDays] = React.useState("365");
   const closesOn = React.useMemo(() => {
@@ -23,7 +25,7 @@ export default function DigitalGoldLeaseForm({ instrumentId, platform, available
   if (!(available > 0)) return <p className="text-sm text-(--fg-muted)">All held gold is already leased. Close a lease or acquire more gold before opening another.</p>;
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <input type="hidden" name="instrumentId" value={instrumentId} />
       <input type="hidden" name="platform" value={platform} />
       <input type="hidden" name="closesOn" value={closesOn} />

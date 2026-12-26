@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { saveTaxSettingsAction, type SettingsActionState } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface TaxSettingsFormProps {
   financialYear: string;
   marginalSlabPercent: string;
@@ -36,10 +37,11 @@ export default function TaxSettingsForm(props: TaxSettingsFormProps) {
     saveTaxSettingsAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={action} className="mt-4 grid gap-4 md:grid-cols-2">
+    <form {...actionKept} className="mt-4 grid gap-4 md:grid-cols-2">
       <Field
         name="financialYear"
         label="Financial year"

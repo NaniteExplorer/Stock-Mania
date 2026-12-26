@@ -17,7 +17,11 @@ import { Input } from "../../../../components/ui/input";
 import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "../[instrumentId]/form-field";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { indiaToday } from "../amount-input";
+import { useIdempotentAction } from "../use-idempotent-action";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface AccountOption {
   id: string;
   label: string;
@@ -71,9 +75,10 @@ export default function RecordInvestmentForm({
   defaultDate: string;
 }) {
   const [state, action, pending] = React.useActionState<InvestmentEntryActionState | null, FormData>(
-    recordInvestmentEntryAction,
+    useIdempotentAction<InvestmentEntryActionState | null>(recordInvestmentEntryAction),
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const [selection, setSelection] = React.useState<ConfirmedInstrument | null>(
     lane === "manual" ? { candidate: null, query: "", mode: "MANUAL" } : null,
   );
@@ -82,9 +87,16 @@ export default function RecordInvestmentForm({
   const [quantity, setQuantity] = React.useState("");
   const [unitPrice, setUnitPrice] = React.useState("");
   const [brokerage, setBrokerage] = React.useState("");
-  const [exchangeFees, setExchangeFees] = React.useState("");
-  const [statutoryCharges, setStatutoryCharges] = React.useState("");
-  const [taxWithheld, setTaxWithheld] = React.useState("");
+  // 0051 (avg-buy-price-incl-excl-tax.md): one field per component so STT stays separable.
+  const [stt, setStt] = React.useState("");
+  const [stampDuty, setStampDuty] = React.useState("");
+  const [gst, setGst] = React.useState("");
+  const [exchangeTxn, setExchangeTxn] = React.useState("");
+  const [sebiFee, setSebiFee] = React.useState("");
+  const [otherCharges, setOtherCharges] = React.useState("");
+  const [chargesFused, setChargesFused] = React.useState(false);
+  const [fusedCharges, setFusedCharges] = React.useState("");
+  const [taxCredit, setTaxCredit] = React.useState("");
   const [total, setTotal] = React.useState("");
   const [editOrder, setEditOrder] = React.useState<EntryField[]>([]);
   const [segment, setSegment] = React.useState<"EQ_DELIVERY" | "EQ_INTRADAY">("EQ_DELIVERY");
@@ -111,7 +123,8 @@ export default function RecordInvestmentForm({
    * "Calculated"; typing over it makes it the owner's. Arithmetic is
    * `deriveEntry`'s — this component only shows the result.
    */
-  const calc = autocalc({ total, units: quantity, price: unitPrice, brokerage, exchangeFees, statutoryCharges, taxWithheld, currency, side }, editOrder);
+  const componentCharges = chargesFused ? [] : [stt, stampDuty, gst, exchangeTxn, sebiFee, otherCharges];
+  const calc = autocalc({ total, units: quantity, price: unitPrice, brokerage: chargesFused ? fusedCharges : brokerage, otherCharges: componentCharges, currency, side }, editOrder);
   const filled = calc?.value ?? null;
   const isCalculated = (field: EntryField) => calc !== null && calc.derived === field && filled !== null;
   const shown = (field: EntryField, typed: string) => (isCalculated(field) ? (filled ?? "") : typed);
@@ -119,7 +132,7 @@ export default function RecordInvestmentForm({
     total: setTotal,
     units: setQuantity,
     price: setUnitPrice,
-    charges: setBrokerage,
+    charges: chargesFused ? setFusedCharges : setBrokerage,
   };
   /** Commits the current calculated value as typed, then records the edit. */
   const edit = (field: EntryField, value: string) => {
@@ -129,7 +142,13 @@ export default function RecordInvestmentForm({
   };
   const effQuantity = shown("units", quantity);
   const effUnitPrice = shown("price", unitPrice);
-  const effBrokerage = shown("charges", brokerage);
+  const effBrokerage = shown("charges", chargesFused ? fusedCharges : brokerage);
+  /** Commits a derived brokerage, then sets one of the other components. */
+  const editComponent = (set: (value: string) => void) => (event: React.ChangeEvent<HTMLInputElement>) => {
+    edit("charges", effBrokerage);
+    set(event.target.value);
+  };
+  const anyChargeTyped = [brokerage, stt, stampDuty, gst, exchangeTxn, sebiFee, otherCharges, fusedCharges].some((v) => v.trim() !== "") || isCalculated("charges");
   const calculatedHint = "Calculated from the other three. Type over it to make it yours.";
   const estimate = currency === "INR" ? estimateInvestmentCharges({
     kind: selectedKind,
@@ -141,10 +160,10 @@ export default function RecordInvestmentForm({
     quantity: effQuantity,
     unitPrice: effUnitPrice,
   }) : null;
-  const preview = cashPreviewFromStrings({ side, quantity: effQuantity, unitPrice: effUnitPrice, brokerage: effBrokerage, exchangeFees, statutoryCharges, taxWithheld, currency });
+  const preview = cashPreviewFromStrings({ side, quantity: effQuantity, unitPrice: effUnitPrice, brokerage: effBrokerage, otherCharges: componentCharges, currency });
 
   return (
-    <form action={action} className="space-y-6">
+    <form {...actionKept} className="space-y-6">
       <section aria-labelledby="instrument-identity-title" className="space-y-4">
         <h2 id="instrument-identity-title" className="text-base font-semibold text-(--fg)">Instrument identity</h2>
         {lane === "market" && <InstrumentSearch onConfirm={setSelection} />}
@@ -156,7 +175,7 @@ export default function RecordInvestmentForm({
         <input type="hidden" name="listingId" value={selected?.listing.id ?? ""} />
 
         {selected ? (
-          <div className="rounded-lg border border-(--gain)/30 bg-(--gain)/[0.05] p-4">
+          <div className="border border-(--gain)/30 bg-(--gain)/[0.05] p-4">
             <p className="text-sm font-medium text-(--fg)">{selected.listing.symbol}</p>
             <p className="mt-1 text-xs text-(--fg-secondary)">{selected.name}</p>
             <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
@@ -176,7 +195,7 @@ export default function RecordInvestmentForm({
           </div>
         ) : selection?.mode === "MANUAL" ? (
           <div className="space-y-4">
-            <p className="rounded-lg border border-(--warn)/30 bg-(--warn)/[0.05] p-3 text-xs text-(--warn)">
+            <p className="border border-(--warn)/30 bg-(--warn)/[0.05] p-3 text-xs text-(--warn)">
               Manual entry is not live-priced. No quote key is stored for it, so its value stays whatever you record —
               use it for holdings the catalogue genuinely cannot identify. Digital gold, silver and
               platinum are live-priced and belong in their own lane above, not here.
@@ -212,7 +231,7 @@ export default function RecordInvestmentForm({
             </div>
           </div>
         ) : (
-          <p className="rounded-lg border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
+          <p className="border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
             Confirm a catalogue result or choose manual entry.
           </p>
         )}
@@ -244,7 +263,7 @@ export default function RecordInvestmentForm({
           )}
         </Field>
         <Field name="tradedOn" label="Trade date" required error={errors.tradedOn?.[0]}>
-          {(props) => <DatePicker {...props} name="tradedOn" value={tradedOn} onChange={(event) => setTradedOn(event.target.value)} required />}
+          {(props) => <DatePicker {...props} name="tradedOn" value={tradedOn} max={indiaToday()} onChange={(event) => setTradedOn(event.target.value)} required />}
         </Field>
         {(
           <Field name="totalInvested" label={`${side === "BUY" ? "Total invested" : "Total received"} (${currency})${isCalculated("total") ? " · Calculated" : ""}`} hint={isCalculated("total") ? calculatedHint : "Fill any three of total, quantity, price and charges — the fourth is calculated."} required>
@@ -281,21 +300,79 @@ export default function RecordInvestmentForm({
           </Field>
         )}
 
-        <Field name="brokerage" label={isCalculated("charges") ? "Brokerage · Calculated" : "Brokerage"} hint={isCalculated("charges") ? "Calculated as the charges the total leaves after units × price and the other charges. Type over it to make it yours." : undefined} error={errors.brokerage?.[0]}>
-          {(props) => <Input {...props} name="brokerage" className="tnum" inputMode="decimal" placeholder="0.00" value={effBrokerage} onChange={(event) => edit("charges", event.target.value)} data-calculated={isCalculated("charges") || undefined} />}
+        <div className="md:col-span-4">
+          <Checkbox
+            name="chargesFused"
+            value="yes"
+            checked={chargesFused}
+            onChange={(event) => setChargesFused(event.target.checked)}
+            label="I don't have the charge breakdown"
+            description="Saves one total. Kosh then cannot separate STT for tax, and says so."
+          />
+        </div>
+
+        {chargesFused ? (
+          <Field name="fusedCharges" label={isCalculated("charges") ? "Total charges · Calculated" : "Total charges"} hint="Everything the contract note charged, in one figure." error={errors.fusedCharges?.[0]}>
+            {(props) => <Input {...props} name="fusedCharges" className="tnum" inputMode="decimal" placeholder="0.00" value={effBrokerage} onChange={(event) => edit("charges", event.target.value)} data-calculated={isCalculated("charges") || undefined} />}
+          </Field>
+        ) : (
+          <>
+            <Field name="brokerage" label={isCalculated("charges") ? "Brokerage · Calculated" : "Brokerage"} hint={isCalculated("charges") ? "Calculated as the charges the total leaves after units × price and the other charges. Type over it to make it yours." : undefined} error={errors.brokerage?.[0]}>
+              {(props) => <Input {...props} name="brokerage" className="tnum" inputMode="decimal" placeholder="0.00" value={effBrokerage} onChange={(event) => edit("charges", event.target.value)} data-calculated={isCalculated("charges") || undefined} />}
+            </Field>
+            <Field name="stt" label="STT" hint="A real cost, but never deductible against the gain." error={errors.stt?.[0]}>
+              {(props) => <Input {...props} name="stt" className="tnum" inputMode="decimal" placeholder="0.00" value={stt} onChange={editComponent(setStt)} />}
+            </Field>
+            <Field name="stampDuty" label="Stamp duty" error={errors.stampDuty?.[0]}>
+              {(props) => <Input {...props} name="stampDuty" className="tnum" inputMode="decimal" placeholder="0.00" value={stampDuty} onChange={editComponent(setStampDuty)} />}
+            </Field>
+            <Field name="gst" label="GST" error={errors.gst?.[0]}>
+              {(props) => <Input {...props} name="gst" className="tnum" inputMode="decimal" placeholder="0.00" value={gst} onChange={editComponent(setGst)} />}
+            </Field>
+            <details className="md:col-span-4 border border-(--border)/70 p-4">
+              <summary className="cursor-pointer text-xs font-medium text-(--fg-muted)">Exchange &amp; SEBI fees, DP and other charges</summary>
+              <div className="mt-3 grid gap-4 md:grid-cols-3">
+                <Field name="exchangeTxn" label="Exchange transaction charge" error={errors.exchangeTxn?.[0]}>
+                  {(props) => <Input {...props} name="exchangeTxn" className="tnum" inputMode="decimal" placeholder="0.00" value={exchangeTxn} onChange={editComponent(setExchangeTxn)} />}
+                </Field>
+                <Field name="sebiFee" label="SEBI turnover fee" error={errors.sebiFee?.[0]}>
+                  {(props) => <Input {...props} name="sebiFee" className="tnum" inputMode="decimal" placeholder="0.00" value={sebiFee} onChange={editComponent(setSebiFee)} />}
+                </Field>
+                <Field name="otherCharges" label="DP / other charges" error={errors.otherCharges?.[0]}>
+                  {(props) => <Input {...props} name="otherCharges" className="tnum" inputMode="decimal" placeholder="0.00" value={otherCharges} onChange={editComponent(setOtherCharges)} />}
+                </Field>
+              </div>
+            </details>
+            {!anyChargeTyped && (
+              <div className="md:col-span-4">
+                <Checkbox
+                  name="noCharges"
+                  value="yes"
+                  label="No charges"
+                  description="Tick to save an explicit zero. Left blank without it, Kosh asks rather than assume."
+                  aria-invalid={Boolean(errors.noCharges?.[0])}
+                />
+                {errors.noCharges?.[0] && <p className="mt-1 text-xs text-(--loss)" role="alert">{errors.noCharges[0]}</p>}
+              </div>
+            )}
+          </>
+        )}
+
+        <Field name="taxCredit" label="Tax credit (TCS/TDS)" hint="Claimable against your income tax. Not a cost, not in the total." error={errors.taxCredit?.[0]}>
+          {(props) => <Input {...props} name="taxCredit" className="tnum" inputMode="decimal" placeholder="0.00" value={taxCredit} onChange={(event) => setTaxCredit(event.target.value)} />}
         </Field>
-        <Field name="exchangeFees" label="Exchange fees" error={errors.exchangeFees?.[0]}>
-          {(props) => <Input {...props} name="exchangeFees" className="tnum" inputMode="decimal" placeholder="0.00" value={exchangeFees} onChange={(event) => { edit("charges", effBrokerage); setExchangeFees(event.target.value); }} />}
-        </Field>
-        <Field name="statutoryCharges" label="STT, GST and stamp" error={errors.statutoryCharges?.[0]}>
-          {(props) => <Input {...props} name="statutoryCharges" className="tnum" inputMode="decimal" placeholder="0.00" value={statutoryCharges} onChange={(event) => { edit("charges", effBrokerage); setStatutoryCharges(event.target.value); }} />}
-        </Field>
-        <Field name="taxWithheld" label="Tax withheld" error={errors.taxWithheld?.[0]}>
-          {(props) => <Input {...props} name="taxWithheld" className="tnum" inputMode="decimal" placeholder="0.00" value={taxWithheld} onChange={(event) => { edit("charges", effBrokerage); setTaxWithheld(event.target.value); }} />}
+        <Field name="taxCreditKind" label="Credit kind" error={errors.taxCreditKind?.[0]}>
+          {(props) => (
+            <Dropdown {...props} name="taxCreditKind" defaultValue="" options={[
+              { value: "", label: "None" },
+              { value: "TCS_LRS", label: "TCS (LRS remittance)" },
+              { value: "TDS", label: "TDS" },
+            ]} />
+          )}
         </Field>
 
         {estimate && (
-          <div className="rounded-lg border border-(--border)/70 p-4 md:col-span-4" aria-live="polite">
+          <div className="border border-(--border)/70 p-4 md:col-span-4" aria-live="polite">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-(--fg-muted)">Estimated purchase / sale costs</p>
@@ -306,9 +383,16 @@ export default function RecordInvestmentForm({
                   type="button"
                   variant="outline" size="sm"
                   onClick={() => {
+                    // Accepting the estimate is the user's act; each line lands in its own field.
+                    const part = (keys: readonly string[]) =>
+                      formatChargeMinor(estimate.lines.filter((item) => keys.includes(item.key)).reduce((sum, item) => sum + item.minor, 0n));
+                    setChargesFused(false);
                     edit("charges", formatChargeMinor(estimate.brokerageMinor));
-                    setExchangeFees(formatChargeMinor(estimate.exchangeFeesMinor));
-                    setStatutoryCharges(formatChargeMinor(estimate.statutoryMinor));
+                    setStt(part(["stt"]));
+                    setStampDuty(part(["stamp"]));
+                    setGst(part(["gst"]));
+                    setExchangeTxn(part(["exchange"]));
+                    setSebiFee(part(["sebi"]));
                   }}
                 >
                   Use estimate
@@ -337,7 +421,7 @@ export default function RecordInvestmentForm({
 
         {side === "SELL" && (
           <>
-            <Field name="deductibleCharges" label="Deductible charges" hint="STT and tax withheld are usually not deductible." error={errors.deductibleCharges?.[0]}>
+            <Field name="deductibleCharges" label="Deductible charges" hint="Leave blank: everything except STT is deducted. A single total with no breakdown is deducted in full and flagged." error={errors.deductibleCharges?.[0]}>
               {(props) => <Input {...props} name="deductibleCharges" className="tnum" inputMode="decimal" placeholder="0.00" />}
             </Field>
             <Field name="method" label="Lot method">
@@ -354,7 +438,7 @@ export default function RecordInvestmentForm({
           </>
         )}
 
-        <div className="rounded-lg border border-(--border)/70 p-4 md:col-span-4">
+        <div className="border border-(--border)/70 p-4 md:col-span-4">
           <p className="text-xs font-medium text-(--fg-muted)">Signed cash impact</p>
           <p className={preview.ok ? "tnum mt-1 text-2xl font-semibold text-(--fg)" : "mt-1 text-sm text-(--loss)"}>
             {preview.ok ? preview.display : preview.message}
@@ -381,9 +465,11 @@ export function cashPreviewFromStrings(input: {
   quantity: string;
   unitPrice: string;
   brokerage?: string;
+  /** Legacy names, still summed. A tax credit is never part of the cash identity. */
   exchangeFees?: string;
   statutoryCharges?: string;
-  taxWithheld?: string;
+  /** 0051: every charge component besides brokerage. */
+  otherCharges?: readonly string[];
   currency?: "INR" | "USD";
 }): { ok: true; display: string } | { ok: false; message: string } {
   if (!/^\d+(\.\d{1,8})?$/.test(input.quantity) || !/^\d+(\.\d{1,2})?$/.test(input.unitPrice)) {
@@ -397,7 +483,7 @@ export function cashPreviewFromStrings(input: {
     rupees(input.brokerage) +
     rupees(input.exchangeFees) +
     rupees(input.statutoryCharges) +
-    rupees(input.taxWithheld);
+    (input.otherCharges ?? []).reduce((sum, part) => sum + rupees(part), 0n);
   const signed = input.side === "BUY" ? -(consideration + costs) : consideration - costs;
   return { ok: true, display: `${input.currency ?? "INR"} ${formatMinor(signed)}` };
 }

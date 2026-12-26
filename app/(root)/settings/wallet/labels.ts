@@ -64,3 +64,24 @@ export function resultSummary(r: WalletLastResultView): string {
   if (r.skippedUnmapped > 0) parts.push(`${plural(r.skippedUnmapped, "record")} skipped (unmapped account)`);
   return parts.join(" · ");
 }
+
+export type WalletHealthTone = "gain" | "warning" | "loss" | "neutral";
+
+/** One plain-words health line for the console header, with a badge tone. No counters, no reason lists. */
+export function walletHealth(r: WalletLastResultView | null, needsReconnect = false): { tone: WalletHealthTone; label: string } {
+  if (needsReconnect) return { tone: "loss", label: "Reconnect needed" };
+  if (!r) return { tone: "neutral", label: "Waiting for first sync" };
+  if (r.retry?.gaveUp) return { tone: "loss", label: "Some entries need you" };
+  if (r.retry) return { tone: "warning", label: "Will finish on next sync" };
+  if (!r.ok) return { tone: "loss", label: "Last sync failed" };
+  if (r.needsAttention.length > 0 || r.heldRemovals > 0) return { tone: "warning", label: "Needs review" };
+  return { tone: "gain", label: "Healthy" };
+}
+
+/** Plain-language retry line for the collapsed history section. */
+export function retryDetail(r: WalletLastResultView): string | null {
+  if (!r.retry) return null;
+  if (r.retry.gaveUp) return `Kosh tried ${plural(r.retry.maxAttempts, "time")} and has stopped. Fix the items below, then sync again.`;
+  const left = Math.max(0, r.retry.maxAttempts - r.retry.attempts);
+  return `Kosh will retry automatically${left > 0 ? ` (${`${left} ${left === 1 ? "try" : "tries"}`} left)` : ""}.`;
+}

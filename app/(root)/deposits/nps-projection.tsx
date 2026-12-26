@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { dayLabel } from "./format";
 import { rupee } from "@/core/format";
 import type { CalendarDate } from "@/core/time";
 import { Banner } from "@/components/ui/banner";
@@ -54,12 +55,12 @@ function Item({ item, bornOn }: { item: NpsProjectionItem; bornOn: CalendarDate 
         <p className={styles.empty}>The projection needs your date of birth. <Link href={DOB_HREF}>Add it in Settings</Link>.</p>
       )}
       {p.status === "past-horizon" && (
-        <p className={styles.empty}>The projection horizon ({p.horizon.toISO()}) has passed, so there is nothing left to project.</p>
+        <p className={styles.empty}>The projection horizon ({dayLabel(p.horizon.toISO())}) has passed, so there is nothing left to project.</p>
       )}
       {p.status === "ok" && (
         <>
           <p className={styles.lede}>
-            Estimate — assumed returns, not earned. At {p.horizon.toISO()}{bornOn ? ` (age ${npsAgeOn(bornOn, p.horizon)})` : ""}, from {rupee(item.currentValue, 0)} today
+            Estimate — assumed returns, not earned. At {dayLabel(p.horizon.toISO())}{bornOn ? ` (age ${npsAgeOn(bornOn, p.horizon)})` : ""}, from {rupee(item.currentValue, 0)} today
             {item.monthlySip.isPositive ? ` plus ${rupee(item.monthlySip, 0)} a month` : " with no further contributions"}.
           </p>
           <dl className={styles.breakdown}>

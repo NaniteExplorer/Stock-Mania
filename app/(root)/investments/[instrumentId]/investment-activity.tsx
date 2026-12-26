@@ -3,6 +3,7 @@ import type { InvestmentEvent } from "@/domain/investment-activity";
 import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
+import { formatIsoDate } from "../display-format";
 
 /**
  * The full record behind one holding: what was entered, what it cost, and what
@@ -49,7 +50,7 @@ export default function InvestmentActivity({
           <li key={event.transactionId} className="py-4 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="tnum text-xs text-(--fg-secondary)">{event.on.toISO()}</span>
+                <span className="tnum text-xs text-(--fg-secondary)">{formatIsoDate(event.on.toISO())}</span>
                 <EventKind event={event} />
                 <span className="text-sm text-(--fg)">{event.description}</span>
               </div>

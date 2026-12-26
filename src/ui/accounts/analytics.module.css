@@ -23,6 +23,7 @@
 }
 .card,
 .emptyCard {
+  min-width: 0;
   background: var(--pop-surface-1);
   border: 1px solid var(--pop-line);
   padding: 20px;
@@ -317,6 +318,15 @@
 .tableWrap {
   max-height: 260px;
   overflow: auto;
+}
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.tableWrap:focus-visible,
+.tableScroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .table {
   width: 100%;

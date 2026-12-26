@@ -22,11 +22,18 @@ export interface AutocalcInput {
   readonly total: string;
   readonly units: string;
   readonly price: string;
-  /** Charge sub-fields; their exact sum is the `charges` field. */
+  /** Charge sub-fields; their exact sum is the `charges` field. Brokerage balances. */
   readonly brokerage: string;
-  readonly exchangeFees: string;
-  readonly statutoryCharges: string;
-  readonly taxWithheld: string;
+  /** Legacy sub-fields, still summed when given. */
+  readonly exchangeFees?: string;
+  readonly statutoryCharges?: string;
+  /**
+   * Legacy only. A tax credit (TCS/TDS) is not a charge (avg-buy-price-incl-excl-tax.md);
+   * the current form never sends it here.
+   */
+  readonly taxWithheld?: string;
+  /** 0051: the per-component charges besides brokerage (STT, stamp, GST, exchange, SEBI, DP/other). */
+  readonly otherCharges?: readonly string[];
   readonly currency: "INR" | "USD";
   /** Defaults to BUY. A sell's total is the proceeds: units × price − charges. */
   readonly side?: EntrySide;
@@ -72,8 +79,14 @@ function money(text: string, currency: Currency): Money | null {
   return DECIMAL.test(t) ? Money.fromRupees(t, currency) : null;
 }
 
-function chargesSum(input: AutocalcInput, currency: Currency, include: readonly (keyof AutocalcInput)[]): Money | null {
-  const parts = include.map((k) => tidy(String(input[k])));
+function chargesSum(input: AutocalcInput, currency: Currency, withBrokerage: boolean): Money | null {
+  const parts = [
+    ...(withBrokerage ? [input.brokerage] : []),
+    input.exchangeFees ?? "",
+    input.statutoryCharges ?? "",
+    input.taxWithheld ?? "",
+    ...(input.otherCharges ?? []),
+  ].map((p) => tidy(p));
   if (parts.every((p) => p === "")) return null;
   let sum = Money.zero(currency);
   for (const p of parts) {
@@ -86,8 +99,6 @@ function chargesSum(input: AutocalcInput, currency: Currency, include: readonly 
 
 const SELL_DONT_ADD_UP = "Those don’t add up: the amount received is more than units × price, or charges exceed it. Check the price or the total.";
 
-const CHARGE_KEYS = ["brokerage", "exchangeFees", "statutoryCharges", "taxWithheld"] as const;
-
 /** Derives the fourth field from the other three. Pure; safe to call on every keystroke. */
 export function autocalc(input: AutocalcInput, order: readonly EntryField[]): AutocalcResult {
   const derived = derivedField(order);
@@ -98,7 +109,7 @@ export function autocalc(input: AutocalcInput, order: readonly EntryField[]): Au
     total: money(input.total, currency),
     units,
     price,
-    charges: chargesSum(input, currency, CHARGE_KEYS),
+    charges: chargesSum(input, currency, true),
   };
   const result = deriveEntry(fields, derived, input.side ?? "BUY");
   if (!result.ok) {
@@ -114,7 +125,7 @@ export function autocalc(input: AutocalcInput, order: readonly EntryField[]): Au
     case "price":
       return { derived, value: f.price.toDecimalString(), warning: null };
     case "charges": {
-      const others = chargesSum(input, currency, ["exchangeFees", "statutoryCharges", "taxWithheld"]) ?? Money.zero(currency);
+      const others = chargesSum(input, currency, false) ?? Money.zero(currency);
       const brokerage = f.charges.minus(others);
       if (brokerage.isNegative) return { derived, value: null, warning: REASONS.DONT_ADD_UP };
       return { derived, value: brokerage.toDecimalString(), warning: null };

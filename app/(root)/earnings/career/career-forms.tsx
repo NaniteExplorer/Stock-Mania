@@ -17,6 +17,7 @@ import { changeCareerRecordAction, saveEmploymentAction, saveRevisionAction } fr
 import { liveFormFigures } from "./career-live";
 import styles from "./career.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /** Plain serialisable initial values, so server components can hand them over. */
 export type EmploymentInitial = Partial<Record<"id" | "employerName" | "role" | "team" | "location" | "startedOn" | "endedOn" | "endReason" | "notes", string>>;
 export type RevisionInitial = Record<string, string>;
@@ -67,13 +68,14 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
 
 export function EmploymentForm({ initial = {}, onSaved }: { initial?: EmploymentInitial; onSaved?: (createdId?: string) => void }) {
   const [state, action, pending] = React.useActionState<SaveState | null, FormData>(saveEmploymentAction, null);
+  const actionKept = useKeptForm(action, state);
   useSaved(state, onSaved);
   const [current, setCurrent] = React.useState(!initial.endedOn);
   const [reason, setReason] = React.useState(initial.endReason ?? "");
   const [employer, setEmployer] = React.useState(initial.employerName ?? "");
   const e = state?.fieldErrors ?? {};
   const teamList = React.useId();
-  return <form action={action}>
+  return <form {...actionKept}>
     <div className={styles.body}>
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <Group label="Company">
@@ -105,6 +107,7 @@ export function EmploymentForm({ initial = {}, onSaved }: { initial?: Employment
 
 export function RevisionForm({ employments, initial = {}, onSaved }: { employments: readonly { id: string; label: string }[]; initial?: RevisionInitial; onSaved?: () => void }) {
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(saveRevisionAction, null);
+  const actionKept = useKeptForm(action, state);
   useSaved(state, onSaved);
   const hasBreakdown = COMPONENT_FIELDS.some((f) => initial[f.name]) || Boolean(initial.grantValue);
   const hasInHand = ["gross", "net"].some((k) => initial[k]);
@@ -116,7 +119,7 @@ export function RevisionForm({ employments, initial = {}, onSaved }: { employmen
   const e = state?.fieldErrors ?? {};
   const bind = (name: string) => ({ name, defaultValue: initial[name], onChange: (ev: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [name]: ev.target.value })) });
   const lockedJob = Boolean(initial.id || initial.employmentId);
-  return <form action={action}>
+  return <form {...actionKept}>
     <div className={styles.body}>
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
       <input type="hidden" name="kind" value={kind} />
@@ -185,11 +188,16 @@ export function FormDialog({ trigger, title, description, kind, employments = []
 
 /** Remove (tombstone). The row is kept in the database and the audit log. */
 export function RemoveButton({ target, id, label }: { target: "employment" | "revision"; id: string; label: string }) {
+  const [armed, setArmed] = React.useState(false);
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(changeCareerRecordAction, null);
-  return <form action={action} className={styles.inline} onSubmit={(ev) => { if (!window.confirm(`Remove ${label}?`)) ev.preventDefault(); }}>
+  const actionKept = useKeptForm(action, state);
+  if (!armed) return <Button type="button" variant="link" size="xs" onClick={() => setArmed(true)} aria-label={`Remove ${label}`}>Remove</Button>;
+  return <form {...actionKept} className={styles.inline}>
     <input type="hidden" name="target" value={target} />
     <input type="hidden" name="id" value={id} />
-    <Button type="submit" variant="link" size="xs" loading={pending} disabled={pending} aria-label={`Remove ${label}`}>Remove</Button>
+    <span role="alert">{target === "employment" ? `Remove ${label} and all its pay changes?` : `Remove ${label}?`}</span>
+    <Button type="submit" variant="destructive" size="xs" loading={pending} disabled={pending} aria-label={`Confirm remove ${label}`}>Confirm remove</Button>
+    <Button type="button" variant="ghost" size="xs" onClick={() => setArmed(false)}>Keep</Button>
     {state && !state.ok && <span role="status" className={styles.error}>{state.message}</span>}
   </form>;
 }

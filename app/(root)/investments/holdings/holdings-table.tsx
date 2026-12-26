@@ -41,9 +41,9 @@ export default function HoldingsTable({
       title="Holding records"
       description={`${rows.length} of ${positions.length} holding${positions.length === 1 ? "" : "s"} shown.`}
       actions={(query || status || kind) ? (
-        <Link href="/investments/holdings" className="ghost-btn h-9 px-3 text-xs">
-          Clear filters
-        </Link>
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/investments/holdings">Clear filters</Link>
+        </Button>
       ) : undefined}
     >
       <form className="mb-3 grid gap-2 md:grid-cols-[minmax(16rem,1fr)_12rem_14rem_auto]" action="/investments/holdings">
@@ -74,6 +74,7 @@ export default function HoldingsTable({
           <p>Adjust the search or filter. The underlying records are unchanged.</p>
         </Banner>
       ) : (
+        <div className="max-w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-(--accent)" role="region" tabIndex={0} aria-label="Investment holdings">
         <Table>
           <TableCaption className="sr-only">Investment holdings with units, value, realised and price status</TableCaption>
           <TableHeader>
@@ -86,6 +87,7 @@ export default function HoldingsTable({
               <TableHead className="text-right">Market value</TableHead>
               <TableHead className="text-right">Realised</TableHead>
               <TableHead className="text-left">Price state</TableHead>
+              <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -93,12 +95,12 @@ export default function HoldingsTable({
               <TableRow key={position.instrumentId}>
                 <TableCell>
                   <Link href={`/investments/${position.instrumentId}`} className="font-medium text-(--fg) hover:text-brand-400">
-                    {position.symbol}
+                    {position.name}
                   </Link>
-                  <p className="text-xs text-(--fg-muted)">{position.name}</p>
+                  {position.symbol !== position.name && <p className="text-xs text-(--fg-muted)">{position.symbol}</p>}
                 </TableCell>
                 <TableCell>
-                  <span className="rounded-lg border border-(--border) px-2 py-1 text-xs text-(--fg-secondary)">
+                  <span className="border border-(--border) px-2 py-1 text-xs text-(--fg-secondary)">
                     {kindLabel(position.kind, position.nativeCurrency)}
                   </span>
                   <p className="mt-1 text-xs text-(--fg-muted)">{groupLabel(position.assetFamily)}</p>
@@ -121,10 +123,16 @@ export default function HoldingsTable({
                 <TableCell className="text-xs">
                   <PriceState position={position} />
                 </TableCell>
+                <TableCell className="text-right">
+                  <Button asChild variant="ghost" size="xs">
+                    <Link href={`/investments/${position.instrumentId}/record`} aria-label={`Record a transaction for ${position.name}`}>Record</Link>
+                  </Button>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        </div>
       )}
     </Panel>
   );

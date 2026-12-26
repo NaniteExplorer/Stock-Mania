@@ -51,6 +51,8 @@ export default async function WorthPage({ searchParams }: { searchParams: Promis
   const delta = first && last ? (line === "net" ? last.net.minus(first.net) : last.total.minus(first.total)) : null;
   const keep = { range: params.range, worth: params.worth };
   const { breakdown: b, lines, atCostCount } = result.value;
+  // Family register (family-held-assets-feasibility.md D1): a count of items only, never money.
+  const familyCount = await services().familyHeld.count(userId).catch(() => 0);
 
   // Every card sits with the liabilities, even when paid off or overpaid.
   const isCard = (line: WorthLine) => line.group === "CREDIT_CARD";
@@ -65,6 +67,7 @@ export default async function WorthPage({ searchParams }: { searchParams: Promis
         subtitle="Bank, deposits, investments and liabilities together. Each item counts by the horizon you gave it."
         hero={rupee(b.net)}
       />
+      {familyCount > 0 && <p className="text-sm text-(--fg-secondary)"><Link href="/family" className="hover:underline">Bought for family: {count(familyCount, familyCount === 1 ? "item" : "items")} · not counted →</Link></p>}
 
       {lines.length === 0 ? (
         <Panel title="Nothing to count yet">

@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Dropdown } from "../../../../components/ui/dropdown";
 import { Banner } from "../../../../components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { formatDecimalCurrency } from "../display-format";
 
 export const metadata: Metadata = { title: "Market tracker" };
 type Query = { state?: string | string[]; family?: string | string[] };
@@ -37,7 +38,7 @@ export default async function TrackerPage({ searchParams }: { searchParams: Prom
     <p className="text-sm text-(--fg-muted)">Read-only health and latest stored values for non-digital holdings, with source and timing evidence.</p>
     <KpiStrip><Kpi label="Tracked" value={count(output.rows.length)} detail="Non-digital instruments" /><Kpi label="Values available" value={count(available)} detail="Stored observations only" /><Kpi label="Needs attention" value={count(attention)} detail="Missing, stale, or no comparison" /></KpiStrip>
     <Panel title="Tracker filters"><form method="get" className="flex flex-wrap items-end gap-3"><Select label="Freshness" name="state" defaultValue={state ?? ""} options={[["", "All states"], ...STATES.map((value) => [value, freshnessLabel(value)])]} /><Select label="Asset family" name="family" defaultValue={family} options={[["", "All families"], ...families.map((value) => [value, groupLabel(value)])]} /><Button type="submit" variant="default">Apply filters</Button><Link href="/investments/tracker" className="ghost-btn h-10 px-4 text-xs">Reset</Link></form></Panel>
-    <div className="mb-4 flex gap-3 rounded-lg border border-(--border) bg-(--bg-hover)/30 p-4" role="note"><DatabaseZap className="mt-0.5 size-5 shrink-0 text-brand-400" aria-hidden /><div><p className="text-sm font-semibold text-(--fg)">Stored-data monitor</p><p className="mt-1 text-sm leading-6 text-(--fg-secondary)">Values below are observations already accepted by the server. “Live” appears only for a currently entitled source with recent ingestion; other lanes remain labelled delayed, end-of-day, daily NAV, manual, stale, or unavailable.</p></div></div>
+    <div className="mb-4 flex gap-3 border border-(--border) bg-(--bg-hover)/30 p-4" role="note"><DatabaseZap className="mt-0.5 size-5 shrink-0 text-brand-400" aria-hidden /><div><p className="text-sm font-semibold text-(--fg)">Stored-data monitor</p><p className="mt-1 text-sm leading-6 text-(--fg-secondary)">Values below are observations already accepted by the server. “Live” appears only for a currently entitled source with recent ingestion; other lanes remain labelled delayed, end-of-day, daily NAV, manual, stale, or unavailable.</p></div></div>
     {rows.length === 0 ? <Banner title="No instruments match"><p>{output.rows.length ? "Change the tracker filters to see another freshness state or asset family." : "Add a supported non-digital investment before using the market tracker."}</p></Banner> : <TrackerTable output={output} rows={rows} />}
     <p className="mt-4 text-xs leading-5 text-(--fg-muted)">Observation date is the provider calendar date, not a guaranteed exchange timestamp or executable price. Availability and licensing depend on the configured account and source.</p>
   </Shell>;
@@ -50,6 +51,6 @@ function Select({ label, name, defaultValue, options }: { label: string; name: s
 ]} /></label>; }
 function freshnessLabel(value: TrackerFreshness): string { return ({ LIVE: "Live", CURRENT: "Current", DELAYED: "Delayed", EOD: "End of day", NAV_DAILY: "Daily NAV", STALE: "Stale", MANUAL: "Manual", UNAVAILABLE: "Unavailable" })[value]; }
 function gapLabel(value: InvestmentTrackerOutput["rows"][number]["dataGap"]): string { return ({ NONE: "No gap", NO_OBSERVATION: "No observation", STALE_OBSERVATION: "Stale observation", PREVIOUS_OBSERVATION_UNAVAILABLE: "No prior comparison" })[value]; }
-function formatValue(value: string, currency: string): string { return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 4 }).format(Number(value)); }
+function formatValue(value: string, currency: string): string { return formatDecimalCurrency(value, currency); }
 function formatDateTime(value: string): string { return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value)); }
 function one(value: string | string[] | undefined): string { return Array.isArray(value) ? value[0] ?? "" : value ?? ""; }

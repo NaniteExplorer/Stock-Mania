@@ -8,6 +8,7 @@ import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface FundingAccount {
   id: string;
   label: string;
@@ -39,10 +40,11 @@ export default function MetalHoldingForm({
     recordMetalHoldingAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <input type="hidden" name="instrumentId" value={instrumentId} />
       {errors.instrumentId?.[0] && (
         <p className="text-sm text-(--loss) md:col-span-3" role="alert">

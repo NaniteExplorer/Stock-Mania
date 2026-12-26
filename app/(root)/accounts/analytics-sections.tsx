@@ -211,6 +211,7 @@ export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView
             {view.health.score === null ? "—" : view.health.score}
             <span className={styles.scoreMax}>/100</span>
           </p>
+          <div className={styles.tableScroll} role="region" tabIndex={0} aria-label="Health score parts">
           <Table className={styles.table}>
             <TableCaption className={styles.srOnly}>Health score parts</TableCaption>
             <TableHeader><TableRow><TableHead>Part</TableHead><TableHead>Weight</TableHead><TableHead>Score</TableHead></TableRow></TableHeader>
@@ -224,6 +225,7 @@ export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView
               ))}
             </TableBody>
           </Table>
+          </div>
           <p className={styles.note}>
             Parts marked n/a have no data; their weight is spread over the rest.
             {view.stability &&
@@ -298,6 +300,7 @@ export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView
       </div>
 
       <Card id="an-cash" eyebrow="Last 6 months" title="Cash withdrawals" wide>
+        <div className={styles.tableScroll} role="region" tabIndex={0} aria-label="Cash withdrawals">
         <Table className={styles.table}>
           <TableCaption className={styles.srOnly}>ATM withdrawals against spending recorded on cash accounts</TableCaption>
           <TableHeader>
@@ -315,6 +318,7 @@ export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView
             ))}
           </TableBody>
         </Table>
+        </div>
         <p className={styles.note}>
           Withdrawals are bank debits matching: {view.keywords.atm.join(", ")}. Charges match: {view.keywords.charges.slice(0, 6).join(", ")}…
         </p>

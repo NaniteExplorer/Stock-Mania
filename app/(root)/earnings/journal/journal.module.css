@@ -64,3 +64,4 @@
 .rankTop{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .entryMeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px;font-size:var(--fs-sec);color:var(--fg-secondary)}
 @media (max-width:640px){.fyRow{grid-template-columns:1fr}.fyLine{grid-template-columns:1fr 76px}}
+.tabsRow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}

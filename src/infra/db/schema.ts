@@ -928,10 +928,36 @@ export const trades = sqliteTable(
       onDelete: "restrict",
     }),
     notes: text("notes"),
+    /**
+     * Client nonce for the form submit that wrote this trade (F4, migration 0050).
+     * Unique per user, so a double submit or retry returns the stored trade
+     * instead of posting a second one. Null for trades written without a key.
+     */
+    idempotencyKey: text("idempotency_key"),
+    /** Sell only: redeemed with the RBI (SGB §47(viic)), which `classifyDisposal` exempts. */
+    isRbiRedemption: integer("is_rbi_redemption", { mode: "boolean" }).notNull().default(false),
+    /** Sell only (F9): the lot-selection method the sale used, so a correction re-matches the same way. */
+    lotMethod: text("lot_method", { enum: ["FIFO", "LIFO", "HIFO", "AVERAGE_COST", "SPECIFIC_ID"] }),
+    /** Buy only (F9): whether charges were capitalised into the lot or expensed. */
+    chargeTreatment: text("capitalisation", { enum: ["CAPITALISE", "EXPENSE"] }),
+    /** Sell only (F9): the part of the charges deductible against the gain (STT is not). */
+    deductibleChargesMinor: moneyMinor("deductible_charges_minor"),
+    /**
+     * Migration 0051 (avg-buy-price-incl-excl-tax.md D3): how the charge columns were
+     * filled. ENTERED = the user gave each component (an explicit zero included);
+     * CONTRACT_NOTE = imported per component; FUSED = one total in
+     * `other_charges_minor` with no breakdown; UNKNOWN = legacy row with no charges
+     * recorded (zero is not a claim). Nullable only so the rollback stays a column drop.
+     */
+    chargesStatus: text("breakdown_status", { enum: ["ENTERED", "CONTRACT_NOTE", "FUSED", "UNKNOWN"] }),
+    /** TCS/TDS paid with the trade, INR minor units (0051). A tax credit — never cost, never P/L. */
+    taxCreditMinor: moneyMinor("tax_credit_minor").notNull().default(0),
+    taxCreditKind: text("tax_credit_kind", { enum: ["TCS_LRS", "TDS"] }),
     deletedAt: deletedAt(),
     createdAt: createdAt(),
   },
   (table) => [
+    uniqueIndex("trades_user_idempotency_uq").on(table.userId, table.idempotencyKey),
     index("trades_user_instrument_idx").on(table.userId, table.instrumentId, table.tradedOn),
     index("trades_user_date_idx").on(table.userId, table.tradedOn),
     check("trades_quantity_positive", sql`${table.quantity} > 0`),
@@ -969,7 +995,18 @@ export const lots = sqliteTable(
     costMinor: moneyMinor("cost_minor"),
     /** Buy charges apportioned to this lot, on the original quantity. */
     buyChargesMinor: moneyMinor("buy_charges_minor").notNull().default(0),
+    /** STT inside `buy_charges_minor` (0051): a real cost, never deductible against a gain. */
+    nonDeductibleBuyChargesMinor: moneyMinor("non_deductible_buy_charges_minor").notNull().default(0),
     currency: currencyCode(),
+    /**
+     * Foreign lots only (F26, migration 0050): the INR cost stamped at the trade-date
+     * rate, so a report does not re-resolve the rate on every read. Null for INR lots
+     * and for lots written before 0050 (those fall back to re-resolution).
+     */
+    inrCostMinor: moneyMinor("inr_cost_minor"),
+    /** INR per unit of `currency` on `acquiredOn`, scaled by 1e8 like a quantity. */
+    fxRate: quantityScaled("fx_rate"),
+    fxSource: text("fx_source", { enum: ["USER_RATE", "PROVIDER_APPROXIMATE"] }),
     deletedAt: deletedAt(),
     createdAt: createdAt(),
   },
@@ -1008,6 +1045,10 @@ export const lotMatches = sqliteTable(
     costBasisMinor: moneyMinor("cost_basis_minor").notNull(),
     buyChargesMinor: moneyMinor("buy_charges_minor").notNull().default(0),
     sellChargesMinor: moneyMinor("sell_charges_minor").notNull().default(0),
+    /** STT taken with the matched units (0051); 0 on matches written before 0051. */
+    nonDeductibleBuyChargesMinor: moneyMinor("non_deductible_buy_charges_minor").notNull().default(0),
+    /** Sell-side STT on the matched units (0051). `sell_charges_minor` stays the deductible part. */
+    nonDeductibleSellChargesMinor: moneyMinor("non_deductible_sell_charges_minor").notNull().default(0),
     /** proceeds − (cost basis + deductible buy + sell charges). */
     realizedGainMinor: moneyMinor("realized_gain_minor").notNull(),
     holdingDays: integer("holding_days").notNull(),
@@ -2444,7 +2485,7 @@ export const providerFetchLog = sqliteTable(
 /**
  * Recorded disagreement between providers.
  *
- * A divergence above 1% is flagged and both rows are kept. Silently picking the
+ * A divergence above 0.5% (`src/domain/pricing.ts`, batch K) is flagged and both rows are kept. Silently picking the
  * higher-priority provider is how bad upstream data becomes invisible.
  */
 export const priceDivergences = sqliteTable(
@@ -3388,3 +3429,9 @@ export { moneyJournalEntries } from "../money-journal-table";
 
 /* ═══ Credit health (class B, credit-health.md CH.3; migration 0046) ═══ */
 export { creditAttestations, creditEvents, creditScoreSnapshots } from "../credit-health-table";
+
+/* ═══ Card lifecycle events (class B, access-tier-history.md step 2; migration 0049) ═══ */
+export { cardLifecycleEvents } from "../card-lifecycle-table";
+
+/* ═══ Family register (class B, family-held-assets-feasibility.md; migration 0052) ═══ */
+export { familyHeldItems } from "../family-held-table";

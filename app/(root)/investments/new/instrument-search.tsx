@@ -231,7 +231,7 @@ export default function InstrumentSearch({
       </p>
 
       {failure && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-(--loss)/40 bg-(--loss)/[0.06] p-3">
+        <div role="alert" className="flex items-start gap-2 border border-(--loss)/40 bg-(--loss)/[0.06] p-3">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-(--loss)" aria-hidden />
           <div className="min-w-0">
             <p className="text-sm text-(--loss)">{failure}</p>
@@ -248,7 +248,7 @@ export default function InstrumentSearch({
       )}
 
       {result && (
-        <div className="rounded-lg border border-(--border)/70 p-3">
+        <div className="border border-(--border)/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-(--fg)">
               {result.matchState === "EXACT"
@@ -264,14 +264,14 @@ export default function InstrumentSearch({
           </div>
 
           {candidates.length === 0 && !pending && (
-            <p className="mt-3 rounded-md border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
+            <p className="mt-3 border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
               Nothing in the catalogue matches “{query.trim()}”. Try the exchange ticker or the ISIN, or record the
               identity manually below.
             </p>
           )}
 
           {candidates.length > 0 && (
-            <ul id={listboxId} role="listbox" className="mt-3 divide-y divide-(--border)/60 rounded-md border border-(--border)/70">
+            <ul id={listboxId} role="listbox" className="mt-3 divide-y divide-(--border)/60 border border-(--border)/70">
               {candidates.map((candidate, index) => {
                 const reference = addableReference(candidate);
                 return (
@@ -298,10 +298,10 @@ export default function InstrumentSearch({
                           {/* Exchange and currency on every row, never only on
                               the staged one: RELIANCE on NSE and RELIANCE on BSE
                               are two rows that otherwise read identically. */}
-                          <span className="rounded border border-(--border) px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--fg-secondary)">
+                          <span className="border border-(--border) px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--fg-secondary)">
                             {candidate.listing.exchange}
                           </span>
-                          <span className="rounded border border-(--border) px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--fg-secondary)">
+                          <span className="border border-(--border) px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--fg-secondary)">
                             {candidate.listing.currency}
                           </span>
                           {!reference.ok && (
@@ -309,12 +309,12 @@ export default function InstrumentSearch({
                                would price it" are different facts. Rendering the
                                queue as a refusal is what makes a perfectly
                                addable stock look permanently unaddable. */
-                            <span className="rounded border border-(--warn)/50 bg-(--warn)/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--warn)">
+                            <span className="border border-(--warn)/50 bg-(--warn)/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--warn)">
                               {candidate.quoteChecked ? "Not priceable" : "Checking price source"}
                             </span>
                           )}
                           {candidate.quoteStale && (
-                            <span className="rounded border border-(--warn)/50 bg-(--warn)/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--warn)">
+                            <span className="border border-(--warn)/50 bg-(--warn)/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--warn)">
                               Quote stale
                             </span>
                           )}
@@ -337,7 +337,7 @@ export default function InstrumentSearch({
           )}
 
           {staged && (
-            <div className="mt-3 rounded-md bg-(--bg-hover)/40 p-3">
+            <div className="mt-3 bg-(--bg-hover)/40 p-3">
               <p className="text-sm font-medium text-(--fg)">{staged.listing.symbol} selected</p>
               <p className="text-xs text-(--fg-muted)">
                 {staged.name} · {staged.listing.exchange} · {staged.listing.currency}

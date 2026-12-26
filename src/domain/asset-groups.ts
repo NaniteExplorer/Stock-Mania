@@ -110,7 +110,8 @@ export function groupOfKind(kind: InstrumentKind): AssetGroup {
  * metadata this file would have to learn to read.
  */
 export function groupOf(instrument: MarketInstrument): AssetGroup {
-  if (instrument.taxProfile().category === "GOLD") return "DIGITAL_METALS";
+  const category = instrument.taxProfile().category;
+  if (category === "GOLD" || category === "GOLD_LISTED") return "DIGITAL_METALS";
   return BASE_GROUP[instrument.kind];
 }
 

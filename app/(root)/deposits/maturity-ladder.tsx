@@ -1,3 +1,5 @@
+import { dayLabel } from "./format";
+
 /**
  * The maturity ladder.
  *
@@ -6,7 +8,7 @@
  * money up first, and how far apart the rungs are — which a table of dates gives
  * only if you do the subtraction yourself.
  *
- * Every value arrives pre-formatted: `Money` is a class and cannot cross into a
+ * Every value arrives pre-formatted (`value` is already a rupee figure): `Money` is a class and cannot cross into a
  * component's props, and a number would be a float. The only arithmetic here is
  * positioning.
  */
@@ -28,7 +30,7 @@ export default function MaturityLadder({
             <div className="mb-1 flex items-baseline justify-between gap-3 text-xs">
               <span className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-secondary)">{rung.label}</span>
               <span className="tabular-nums shrink-0 text-(--fg-muted)">
-                {rung.maturesOn} · ₹{rung.value}
+                {dayLabel(rung.maturesOn)} · {rung.value}
               </span>
             </div>
             {/* SVG geometry attributes size the bar, so no inline style is needed (F.7). */}
@@ -40,7 +42,7 @@ export default function MaturityLadder({
         );
       })}
       <div className="flex justify-between text-xs text-(--fg-muted)">
-        <span className="tabular-nums">{today}</span>
+        <span className="tabular-nums">Today, {dayLabel(today)}</span>
         <span>{horizon} days out</span>
       </div>
     </div>

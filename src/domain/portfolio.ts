@@ -29,6 +29,7 @@ import { Count, Days, Ratio, type PriceLevel, type IndexPoints, type Months, typ
 import { Money, divideRounded, pow10 } from "@/core/money";
 import { Percentage, Quantity, Rate } from "@/core/numeric";
 import { CalendarDate } from "@/core/time";
+import { DomainError } from "@/core/kernel";
 import { exactRatio } from "@/core/ratio";
 
 /* ═══ Cashflows ═══════════════════════════════════════════════════════ */
@@ -63,7 +64,11 @@ export type XirrFailureReason =
   | "NO_SIGN_CHANGE"
   | "ALL_SAME_DAY"
   | "NO_BRACKET"
-  | "NO_CONVERGENCE";
+  | "NO_CONVERGENCE"
+  /** An open position has no closing value, so the final inflow is unknown (F24). */
+  | "INCOMPLETE_VALUATION"
+  /** A cashflow could not be converted to the reporting currency on its date (F25). */
+  | "UNCONVERTED_CURRENCY";
 
 export interface XirrUndefined {
   readonly ok: false;
@@ -294,11 +299,11 @@ export interface ValuationPoint {
 }
 
 export interface SubPeriod {
-  /** Value at the start, after any flow on that date. */
+  /** Value at the start: the valuation on that date plus the money that came in on it. */
   readonly openingValue: Money;
-  /** Value at the end, before the flow that breaks the period. */
+  /** Value at the end, before the flow that breaks the period (valuations are pre-flow). */
   readonly closingValue: Money;
-  /** The external flow that ends this sub-period. Positive is money in. */
+  /** The net external flow that ends this sub-period, from the portfolio's side: positive is money in. */
   readonly flow: Money;
   readonly from: CalendarDate;
   readonly to: CalendarDate;
@@ -369,49 +374,60 @@ export function trueTwr(periods: readonly SubPeriod[]): Percentage | null {
 /**
  * Builds sub-periods from a daily valuation series and the flows that break it.
  *
- * The valuation *before* a flow closes one sub-period and the valuation *after* it
- * opens the next, which is the definition — using one valuation for both would
- * either credit the manager with the deposit or charge them for it.
+ * Conventions (F28):
+ *   - a valuation on a date is taken **before** that date's flows;
+ *   - `flows` use the investor's sign ({@link Cashflow}): a deposit is negative,
+ *     so the money the portfolio received is `−amount`;
+ *   - flows on one date are netted into a single break;
+ *   - every period opens at `valuation + money received that day`, the first and
+ *     the middle ones included, and closes at the next break's pre-flow valuation;
+ *   - a flow strictly inside the series on a date with no valuation is refused
+ *     (`TWR_FLOW_WITHOUT_VALUATION`): dropping it would count the deposit as
+ *     performance. Flows before the first or after the last valuation are outside
+ *     the window and ignored; a flow on the last date has no following period.
  */
 export function subPeriodsFrom(
   valuations: readonly ValuationPoint[],
   flows: readonly Cashflow[],
 ): readonly SubPeriod[] {
   if (valuations.length < 2) return [];
-  const byDate = new Map(valuations.map((point) => [point.on.toISO(), point.value]));
-  const breaks = [...flows]
-    .sort((a, b) => a.on.compareTo(b.on))
-    .filter((flow) => byDate.has(flow.on.toISO()));
+  const series = [...valuations].sort((a, b) => a.on.compareTo(b.on));
+  const first = series[0].on;
+  const last = series[series.length - 1].on;
+  const currency = series[0].value.currency;
+  const byDate = new Set(series.map((point) => point.on.toISO()));
+
+  // Money received by the portfolio, netted per date.
+  const received = new Map<string, Money>();
+  for (const flow of flows) {
+    if (flow.on.isBefore(first) || flow.on.isAfter(last)) continue;
+    const key = flow.on.toISO();
+    if (!byDate.has(key)) {
+      throw new DomainError(
+        "TWR_FLOW_WITHOUT_VALUATION",
+        `A cashflow on ${key} has no valuation that day, so the sub-period it breaks cannot be measured.`,
+      );
+    }
+    const inflow = flow.amount.negated();
+    received.set(key, (received.get(key) ?? Money.zero(currency)).plus(inflow));
+  }
 
   const periods: SubPeriod[] = [];
   let openingIndex = 0;
-
-  for (const flow of breaks) {
-    const closingIndex = valuations.findIndex((point) => point.on.equals(flow.on));
-    if (closingIndex <= openingIndex) continue;
+  for (let index = 1; index < series.length; index += 1) {
+    const key = series[index].on.toISO();
+    const isBreak = received.has(key) && index < series.length - 1;
+    if (!isBreak && index < series.length - 1) continue;
+    const opening = series[openingIndex];
     periods.push({
-      openingValue: valuations[openingIndex].value,
-      closingValue: valuations[closingIndex].value,
-      flow: flow.amount,
-      from: valuations[openingIndex].on,
-      to: valuations[closingIndex].on,
+      openingValue: opening.value.plus(received.get(opening.on.toISO()) ?? Money.zero(currency)),
+      closingValue: series[index].value,
+      flow: isBreak ? received.get(key)! : Money.zero(currency),
+      from: opening.on,
+      to: series[index].on,
     });
-    openingIndex = closingIndex;
+    openingIndex = index;
   }
-
-  const lastIndex = valuations.length - 1;
-  if (lastIndex > openingIndex) {
-    periods.push({
-      openingValue: valuations[openingIndex].value.plus(
-        breaks.length > 0 ? breaks[breaks.length - 1].amount : Money.zero(valuations[0].value.currency),
-      ),
-      closingValue: valuations[lastIndex].value,
-      flow: Money.zero(valuations[0].value.currency),
-      from: valuations[openingIndex].on,
-      to: valuations[lastIndex].on,
-    });
-  }
-
   return periods;
 }
 

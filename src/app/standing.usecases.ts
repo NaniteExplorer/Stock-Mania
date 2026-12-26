@@ -42,6 +42,7 @@ import type { Measurement } from "@/domain/scoring/composite";
 import { creditHealth, type CardPosition, type CreditHealth, type CreditHealthInput } from "@/domain/scoring/credit-health";
 import { INDICATORS } from "@/domain/scoring/indicators";
 import type { TierHistoryReader } from "@/domain/scoring/tier-history";
+import { accessTier, INACTIVE_MONTHS, type AccessCard, type AccessTier } from "@/domain/scoring/access-tier";
 import type { CeilingFacts, Tier } from "@/domain/scoring/tiers";
 import type { AccountBalance, BalanceQuery, MonthlyFlow } from "@/domain/transactions";
 import { worth as worthOf } from "@/domain/horizon";
@@ -77,6 +78,12 @@ export interface StandingSources {
    * the account rows alone with default horizons, through the same line rules.
    */
   worth?(userId: UserId, asOf: CalendarDate): Promise<Result<Pick<WorthOutput, "breakdown" | "reconciliation">, AppError>>;
+  /**
+   * Access tier (access-tier.md, MEMORY P8b): the catalog product the owner linked to
+   * each card account, keyed by account id. Display-only; never read by the composite.
+   * Absent: `accessTier` is null.
+   */
+  accessProducts?(userId: UserId, accountIds: readonly string[]): Promise<ReadonlyMap<string, NonNullable<AccessCard["catalog"]>>>;
 }
 
 /** What `standingSourcesFrom` needs to build the credit source. */
@@ -94,6 +101,8 @@ export function standingSourcesFrom(repositories: {
   readonly commitments: CommitmentRepository;
   readonly tierHistory?: TierHistoryReader;
   readonly credit?: CreditRecordsReader;
+  /** Linked catalog products for the Access tier (P8b). */
+  readonly accessProducts?: NonNullable<StandingSources["accessProducts"]>;
   /** The shared worth measure (`services().plans.worth`), or an already-started call to it. */
   readonly worth: NonNullable<StandingSources["worth"]> | { execute(input: { userId: UserId; asOf: CalendarDate }): Promise<Result<WorthOutput, AppError>> };
 }): StandingSources {
@@ -104,6 +113,7 @@ export function standingSourcesFrom(repositories: {
     commitments: repositories.commitments,
     ...(repositories.tierHistory ? { tierHistory: repositories.tierHistory } : {}),
     ...(repositories.credit ? { credit: creditSource(repositories.credit, cardTerms) } : {}),
+    ...(repositories.accessProducts ? { accessProducts: repositories.accessProducts } : {}),
     worth: typeof repositories.worth === "function"
       ? repositories.worth
       : ((measure) => (userId: UserId, asOf: CalendarDate) => measure.execute({ userId, asOf }))(repositories.worth),
@@ -160,6 +170,8 @@ export interface StandingMeasurementsOutput {
   /** Method changes to announce, each for {@link METHOD_NOTE_DAYS} days from its date. */
   readonly methodChanges?: readonly MethodChange[];
   readonly creditHealth?: (CreditHealth & { readonly mix: { readonly cards: number; readonly loans: number } }) | null;
+  /** Display-only Access tier (P8b), or null when the sources carry no product reader. Never feeds `measurements`. */
+  readonly accessTier?: AccessTier | null;
 }
 
 /** A dated change of how an indicator is measured, shown as text with the score. */
@@ -262,6 +274,8 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
     const credit = this.sources.credit ? creditHealth({ today, ...(await this.sources.credit(userId, openCards)) }) : null;
     const mix = { cards: openCards.length, loans: sheet.filter((row) => row.type === "LIABILITY" && row.subtype !== "CREDIT_CARD" && !row.isClosed && row.balance.isPositive).length };
 
+    const access = await this.accessTierFor(userId, today, sheet);
+
     const totalWorth = await this.totalWorth(userId, today, sheet, currency);
     const results = new Map<string, Dated>([
       ["runway-months", runway(history, liquid)],
@@ -294,7 +308,37 @@ export class StandingMeasurements implements UseCase<StandingMeasurementsInput, 
       limitations: Object.freeze([...STANDING_LIMITATIONS, ...totalWorth.notes]),
       methodChanges: Object.freeze(METHOD_CHANGES.filter((change) => !today.isBefore(change.on) && !today.isAfter(change.on.plusDays(METHOD_NOTE_DAYS)))),
       creditHealth: credit ? Object.freeze({ ...credit, mix: Object.freeze(mix) }) : null,
+      accessTier: access,
     }));
+  }
+
+  /**
+   * Access tier inputs from facts the ledger already holds. Closed comes from the account;
+   * activity compares each card's posting count today with the count {@link INACTIVE_MONTHS}
+   * months ago (equal and non-zero = nothing posted in the window). Add-on status is not
+   * recorded by the account model, so that rule is skipped (isAddOn: null) — no schema added.
+   */
+  private async accessTierFor(userId: UserId, today: CalendarDate, sheet: readonly AccountBalance[]): Promise<AccessTier | null> {
+    if (!this.sources.accessProducts) return null;
+    const cards = sheet.filter((row) => row.type === "LIABILITY" && row.subtype === "CREDIT_CARD");
+    if (cards.length === 0) return accessTier([], today);
+    const [products, before] = await Promise.all([
+      this.sources.accessProducts(userId, cards.map((row) => row.accountId.value)),
+      this.sources.balances.balanceSheet(userId, today.plusMonths(-INACTIVE_MONTHS), { includeClosed: true }),
+    ]);
+    const countThen = new Map(before.map((row) => [row.accountId.value, Number(row.postingCount)]));
+    const input: AccessCard[] = cards.map((row) => {
+      const now = Number(row.postingCount);
+      return {
+        accountId: row.accountId.value,
+        name: row.name,
+        isClosed: row.isClosed,
+        isAddOn: null,
+        activeWithinWindow: now === 0 ? null : now > (countThen.get(row.accountId.value) ?? 0),
+        catalog: products.get(row.accountId.value) ?? null,
+      };
+    });
+    return accessTier(input, today);
   }
 }
 

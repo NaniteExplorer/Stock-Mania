@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BarChart3, BriefcaseBusiness, CalendarClock, DatabaseZap, GitCompareArrows, LayoutDashboard, PlusCircle, Radar, RadioTower } from "lucide-react";
+import { Activity, BarChart3, BriefcaseBusiness, CalendarClock, GitCompareArrows, LayoutDashboard, PlusCircle, Radar, RadioTower } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
@@ -14,9 +14,11 @@ const ITEMS = [
   { href: "/investments/tracker", label: "Market tracker", icon: RadioTower },
   { href: "/investments/compare", label: "Compare", icon: GitCompareArrows },
   { href: "/investments/activity", label: "Activity", icon: Activity },
-  { href: "/investments/data", label: "Live data", icon: DatabaseZap },
   { href: "/investments/new", label: "Add", icon: PlusCircle },
 ] as const;
+
+/** Developer-facing surfaces sit after the tabs, not among them. */
+const ADVANCED = { href: "/investments/data", label: "Advanced" } as const;
 
 export default function InvestmentNav() {
   const pathname = usePathname();
@@ -32,7 +34,7 @@ export default function InvestmentNav() {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "focus-brand inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm transition-colors",
+              "focus-brand inline-flex h-10 shrink-0 items-center gap-2 border px-3 text-sm transition-colors",
               active
                 ? "border-brand-500 bg-brand-500/10 text-(--fg)"
                 : "border-(--border) text-(--fg-secondary) hover:border-(--border-control) hover:text-(--fg)",
@@ -43,6 +45,13 @@ export default function InvestmentNav() {
           </Link>
         );
       })}
+      <Link
+        href={ADVANCED.href}
+        aria-current={pathname.startsWith(ADVANCED.href) ? "page" : undefined}
+        className="focus-brand ml-auto inline-flex h-10 shrink-0 items-center px-2 text-xs text-(--fg-muted) hover:text-(--fg)"
+      >
+        {ADVANCED.label}
+      </Link>
     </nav>
   );
 }

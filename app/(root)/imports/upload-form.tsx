@@ -10,6 +10,7 @@ import { Dropdown } from "@/components/ui/dropdown";
 import { Checkbox } from "@/components/ui/checkbox";
 import { stageStatementAction, type ImportActionState } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface AccountOption {
   id: string;
   label: string;
@@ -43,6 +44,7 @@ export default function UploadForm({
     stageStatementAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const [chosen, setChosen] = React.useState<File | null>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const errors = state?.fieldErrors ?? {};
@@ -80,7 +82,7 @@ export default function UploadForm({
   }, [state, chosen]);
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-2">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-2">
       <Field name="accountId" label="Account" required error={errors.accountId?.[0]}>
         {(props) => (
           <Dropdown

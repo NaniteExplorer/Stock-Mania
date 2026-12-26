@@ -82,9 +82,46 @@ section("opening balance");
   check("opening created once", opening?.externalId, "wallet-opening:wa");
   check("opening dated the day before the first record", opening?.date, "2026-03-04");
   check("opening amount", opening?.amount, "-8946.00");
-  const again = planSync({ accounts: withInitial, records: [] }, [{ externalId: "wallet-opening:wa", transactionId: "o", signature: "s" }], mapping);
-  check("not re-imported", again.create.length, 0);
-  check("never removed by the diff", again.remove.length, 0);
+  const posted = [{ externalId: "wallet-opening:wa", transactionId: "o", signature: opening!.signature }];
+  const records = [rec({ id: "r1", recordDate: "2026-03-05T06:00:00Z" })];
+  const localAll = [...posted, ...plan.create.filter((e) => e.counter.via !== "opening").map((e) => ({ externalId: e.externalId, transactionId: "t-" + e.externalId, signature: e.signature }))];
+  const again = planSync({ accounts: withInitial, records }, localAll, mapping);
+  check("unchanged initial: not re-imported", again.create.length, 0);
+  check("unchanged initial: no replace, no remove", again.replace.length + again.remove.length, 0);
+  check("unchanged initial: counted unchanged", again.unchanged, 2);
+  const thrice = planSync({ accounts: withInitial, records }, localAll, mapping);
+  checkDeep("re-run is idempotent", [thrice.create.length, thrice.replace.length, thrice.remove.length], [0, 0, 0]);
+}
+
+section("opening balance refresh (amendment 2026-12-25)");
+{
+  const records = [rec({ id: "r1", recordDate: "2026-03-05T06:00:00Z" })];
+  const first = planSync({ accounts: [account("wa", "-488.00"), account("wb")], records }, [], mapping, { signature: walletFingerprint });
+  const local = first.create.map((e) => ({ externalId: e.externalId, transactionId: "t-" + e.externalId, signature: e.signature }));
+  const flipped = planSync({ accounts: [account("wa", "488.00"), account("wb")], records }, local, mapping, { signature: walletFingerprint });
+  check("changed initial → exactly one replace", flipped.replace.length, 1);
+  check("replace targets the old opening txn", flipped.replace[0].old.transactionId, "t-wallet-opening:wa");
+  check("new opening amount", flipped.replace[0].next.amount, "488.00");
+  check("new opening dated as before", flipped.replace[0].next.date, "2026-03-04");
+  check("no create, no remove", flipped.create.length + flipped.remove.length, 0);
+  const zeroed = planSync({ accounts: [account("wa", "0.00"), account("wb")], records }, local, mapping, { signature: walletFingerprint });
+  check("initial → 0 removes the opening", zeroed.remove.map((e) => e.externalId).join(), "wallet-opening:wa");
+  check("initial → 0: no replace/create", zeroed.replace.length + zeroed.create.length, 0);
+  const unmapped = planSync({ accounts: [account("wa", "0.00"), account("wb")], records }, local, new Map([["wb", KB]]), { signature: walletFingerprint });
+  check("unmapped account keeps its opening", unmapped.remove.length, 0);
+
+  // Source level: the replace becomes a reversal (remove old) + a new staged row.
+  const read = walletSource.read({ accounts: [account("wa", "488.00"), account("wb")], records, local: local.map((e) => ({ transactionId: e.transactionId, externalId: e.externalId, fingerprint: e.signature })), mapping, openingAccountId: OPEN });
+  check("source: old opening removed once", read.run.remove.map((r) => r.transactionId).join(), "t-wallet-opening:wa");
+  const rows = read.run.batches.flatMap((b) => b.statement.rows);
+  check("source: one new opening row", rows.map((r) => `${r.externalId} ${r.direction}`).join(), "wallet-opening:wa CREDIT");
+  check("source: replaced count", read.replaced, 1);
+
+  // Held-removal rules still apply to an opening removal.
+  const onlyOpening = [{ transactionId: "o", externalId: "wallet-opening:wa", fingerprint: "x" }, { transactionId: "r", externalId: "wallet:r1", fingerprint: "x" }];
+  const held = walletSource.read({ accounts: [account("wa", "0.00"), account("wb")], records: [], local: onlyOpening, mapping, openingAccountId: OPEN });
+  checkTrue("opening removal is held with the rest when Wallet looks empty", held.removalsHeld !== null && held.run.remove.length === 0);
+  check("held count includes the opening", held.heldRemovalCount, 2);
 }
 
 section("identical twins get distinct occurrences");
@@ -163,6 +200,30 @@ section("grouped liability sources");
   const local = before.create.map((e) => ({ transactionId: "old", externalId: e.externalId, fingerprint: e.signature }));
   const linked = walletSource.read({ accounts, records: [out, incoming], local, mapping, openingAccountId: OPEN });
   check("linking mirror replaces formerly parked outgoing", linked.replaced, 1);
+}
+
+section("liability opening sign (amendment 2026-12-25)");
+{
+  const accts = [account("wa", "1000.00"), account("wb", "488.00")];
+  const recs = [rec({ id: "r1" }), rec({ id: "c1", accountId: "wb", amount: "-488.00" })];
+  // Before the fix: every opening signed with the unmarked narration.
+  const legacy = planSync({ accounts: accts, records: recs }, [], mapping, { signature: walletFingerprint });
+  const local = legacy.create.map((e, i) => ({ transactionId: `t${i}`, externalId: e.externalId, fingerprint: e.signature }));
+  const liabilityAccountIds = new Set([KB]);
+  const fixed = walletSource.read({ accounts: accts, records: recs, local, mapping, openingAccountId: OPEN, liabilityAccountIds });
+  check("only the liability opening is replaced", fixed.replaced, 1);
+  check("asset opening and records unchanged", fixed.unchanged, 3);
+  const row = fixed.run.batches.flatMap((b) => b.statement.rows)[0];
+  check("replaced row is the card opening", row.externalId, "wallet-opening:wb");
+  check("+488 stays a cash-flow CREDIT row (posting reverses it)", row.direction, "CREDIT");
+  // After repair the stored fingerprint is the marked one → idempotent.
+  const repaired = local.map((e) => (e.externalId === "wallet-opening:wb"
+    ? { ...e, fingerprint: walletFingerprint({ externalId: row.externalId!, koshAccountId: KB, amount: "488.00", currencyCode: "INR", date: row.date.toISO(), narration: row.description, counter: { via: "opening" }, occurrence: row.occurrence, updatedAt: null }) }
+    : e));
+  const again = walletSource.read({ accounts: accts, records: recs, local: repaired, mapping, openingAccountId: OPEN, liabilityAccountIds });
+  checkTrue("repeat read is a no-op", again.replaced === 0 && again.created === 0 && again.removed === 0);
+  const noSet = walletSource.read({ accounts: accts, records: recs, local, mapping, openingAccountId: OPEN });
+  check("without liability ids nothing churns", noSet.replaced, 0);
 }
 
 done();

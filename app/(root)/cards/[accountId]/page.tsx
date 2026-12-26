@@ -6,6 +6,7 @@ import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import { CashAsset } from "@/domain/assets";
 import { rupee, unknown } from "@/core/format";
+import { formatIsoDate } from "../../investments/display-format";
 import { Columns, Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
@@ -65,6 +66,14 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
   const latest = latestResolved?.statement;
   const ruleText = `${detail.card.terms.minimumDuePercent.toFixed(2)}% of the balance, at least ${rupee(detail.card.terms.minimumDueFloor)}`;
   const daysToDue = latest ? today.daysUntil(latest.cycle.dueOn) : 0;
+  // Paid off: what was paid in after the statement closed (it sits on later
+  // cycles) covers what it billed. A paid card is never shown as overdue.
+  const settled = latest
+    ? !statements
+        .filter((statement) => statement.cycle.from.isAfter(latest.cycle.through))
+        .reduce((left, statement) => left.minus(statement.payments).minus(statement.refunds), latest.closing)
+        .isPositive
+    : true;
 
   // Catalog match and benefit status (card-benefits.md). The face falls back to the
   // account's own name and institution when no catalog card is matched.
@@ -98,9 +107,9 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
       <p className="text-sm text-(--fg-secondary)">
         {`Statement on the ${detail.card.terms.cycle.statementDay}th, ${detail.card.terms.cycle.graceDays} days to pay`}
         {latest && (
-          <span className={daysToDue <= 3 ? "text-(--warn)" : "text-(--fg-muted)"}>
+          <span className={!settled && daysToDue <= 3 ? "text-(--warn)" : "text-(--fg-muted)"}>
             {" · "}
-            {daysToDue < 0 ? `Overdue by ${Math.abs(daysToDue)}d` : `Due in ${daysToDue}d`}
+            {settled ? "Paid" : daysToDue < 0 ? `Overdue by ${Math.abs(daysToDue)}d` : `Due in ${daysToDue}d`}
           </span>
         )}
       </p>
@@ -185,10 +194,10 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
           <TableBody>
             {statements.map((statement) => (
               <TableRow key={statement.cycle.label}>
-                <TextCell secondary={`${statement.cycle.from.toISO()} → ${statement.cycle.through.toISO()}`}>
+                <TextCell secondary={`${formatIsoDate(statement.cycle.from.toISO())} → ${formatIsoDate(statement.cycle.through.toISO())}`}>
                   {statement.cycle.label}
                 </TextCell>
-                <TextCell className="tabular-nums">{statement.cycle.dueOn.toISO()}</TextCell>
+                <TextCell className="tabular-nums">{formatIsoDate(statement.cycle.dueOn.toISO())}</TextCell>
                 <FigureCell value={statement.opening} />
                 <FigureCell value={statement.spends} />
                 <FigureCell value={statement.charges} />

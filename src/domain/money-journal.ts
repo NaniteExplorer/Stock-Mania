@@ -65,6 +65,32 @@ export const JOURNAL_LIMITS = Object.freeze({ title: Count(120), counterparty: C
 /** INR only for now (D-MJ3); the table's CHECK says the same. */
 export const JOURNAL_CURRENCY = Currency.INR;
 
+/* ─── For whom (D-MJ6, D-MJ7) — an attribute, not a category ──────── */
+
+export const FOR_WHOM = ["SELF", "FAMILY"] as const;
+export type ForWhom = (typeof FOR_WHOM)[number];
+/**
+ * Mirrors `RELATIONS` / `RELATION_LABELS` in `src/domain/family-held.ts`. Copied, not imported:
+ * the family register is an import-graph island (`tests/family-held-isolation.spec.ts`).
+ * `tests/salary-cycles.spec.ts` asserts the two lists and labels stay identical.
+ */
+export const BENEFICIARY_RELATIONS = ["SPOUSE", "CHILD", "PARENT", "SIBLING", "GRANDPARENT", "GRANDCHILD", "PARENT_IN_LAW", "SIBLING_SPOUSE", "OTHER_RELATIVE", "NON_RELATIVE"] as const;
+export type BeneficiaryRelation = (typeof BENEFICIARY_RELATIONS)[number];
+type Relation = BeneficiaryRelation;
+export const BENEFICIARY_RELATION_LABELS: Readonly<Record<Relation, string>> = Object.freeze({
+  SPOUSE: "Spouse", CHILD: "Child", PARENT: "Parent", SIBLING: "Sibling", GRANDPARENT: "Grandparent", GRANDCHILD: "Grandchild",
+  PARENT_IN_LAW: "Parent-in-law", SIBLING_SPOUSE: "Sibling's spouse", OTHER_RELATIVE: "Other relative", NON_RELATIVE: "Not a relative",
+});
+export const BENEFICIARY_NAME_MAX = Count(60);
+
+export function isBeneficiaryRelation(value: string): value is Relation {
+  return (BENEFICIARY_RELATIONS as readonly string[]).includes(value);
+}
+
+export function relationLabel(relation: Relation): string {
+  return BENEFICIARY_RELATION_LABELS[relation];
+}
+
 export interface JournalEntryInput {
   readonly occurredOn: CalendarDate;
   readonly direction: JournalDirection;
@@ -82,6 +108,12 @@ export interface JournalEntryInput {
   readonly postingId: string | null;
   readonly incomeStreamId: string | null;
   readonly physicalAssetId: string | null;
+  /** For whom the money went (or came). Absent reads as SELF (rows before migration 0053). */
+  readonly forWhom?: ForWhom;
+  /** FAMILY only: trimmed, 1–60 characters. */
+  readonly beneficiaryName?: string | null;
+  /** FAMILY only: one of the family register's `RELATIONS`. */
+  readonly beneficiaryRelation?: Relation | null;
 }
 
 export interface MoneyJournalEntry extends JournalEntryInput {
@@ -97,6 +129,40 @@ function text(value: string | null, label: string, max: number, required: boolea
   if (!trimmed) return required ? refuse(`${label} is required.`) : null;
   if (trimmed.length > max) refuse(`${label} is at most ${max} characters.`);
   return trimmed;
+}
+
+/** For-whom fields of an entry, defaulting old rows to SELF. */
+export function forWhomOf(entry: Pick<JournalEntryInput, "forWhom" | "beneficiaryName" | "beneficiaryRelation">): {
+  forWhom: ForWhom; beneficiaryName: string | null; beneficiaryRelation: Relation | null;
+} {
+  return { forWhom: entry.forWhom ?? "SELF", beneficiaryName: entry.beneficiaryName ?? null, beneficiaryRelation: entry.beneficiaryRelation ?? null };
+}
+
+/**
+ * P12-AC2: SELF ⇒ no name and no relation; FAMILY ⇒ a non-blank name (≤ 60) and a relation
+ * from the register's list. Refuses with a field-named message.
+ */
+export function validateForWhom(entry: Pick<JournalEntryInput, "forWhom" | "beneficiaryName" | "beneficiaryRelation">): {
+  forWhom: ForWhom; beneficiaryName: string | null; beneficiaryRelation: Relation | null;
+} {
+  const f = forWhomOf(entry);
+  if (f.forWhom !== "SELF" && f.forWhom !== "FAMILY") refuse("For whom must be Self or Family.");
+  const name = f.beneficiaryName?.trim() ?? "";
+  if (f.forWhom === "SELF") {
+    if (name || f.beneficiaryRelation !== null) refuse("Beneficiary: a Self entry has no family member name or relation.");
+    return { forWhom: "SELF", beneficiaryName: null, beneficiaryRelation: null };
+  }
+  if (!name) refuse("Beneficiary name is required for a family entry.");
+  if (name.length > BENEFICIARY_NAME_MAX) refuse(`Beneficiary name is at most ${BENEFICIARY_NAME_MAX} characters.`);
+  if (f.beneficiaryRelation === null || !isBeneficiaryRelation(f.beneficiaryRelation)) refuse("Relation is required for a family entry.");
+  return { forWhom: "FAMILY", beneficiaryName: name, beneficiaryRelation: f.beneficiaryRelation };
+}
+
+/** P12-AC4: one person = (case-folded trimmed name, relation). Null for SELF. */
+export function beneficiaryKey(entry: Pick<JournalEntryInput, "forWhom" | "beneficiaryName" | "beneficiaryRelation">): string | null {
+  const f = forWhomOf(entry);
+  if (f.forWhom !== "FAMILY" || !f.beneficiaryName || !f.beneficiaryRelation) return null;
+  return `${f.beneficiaryName.trim().toLocaleLowerCase("en-IN")}|${f.beneficiaryRelation}`;
 }
 
 function amount(value: Money | null, label: string): Money | null {
@@ -141,6 +207,7 @@ export function validateJournalEntry(input: JournalEntryInput, today: CalendarDa
   const deducted = (tds?.minor ?? 0n) + (otherDeductions?.minor ?? 0n);
   if (deducted > gross.minor) refuse("Deductions cannot exceed the gross amount.");
   if (net !== null && net.isGreaterThan(gross)) refuse("The in-hand amount cannot exceed the gross amount.");
+  const whom = validateForWhom(input);
   const postingId = text(input.postingId, "Posting", 64, false);
   const incomeStreamId = text(input.incomeStreamId, "Income stream", 64, false);
   if (postingId !== null && incomeStreamId !== null) refuse("Link a ledger posting or an income stream, not both.");
@@ -156,6 +223,7 @@ export function validateJournalEntry(input: JournalEntryInput, today: CalendarDa
     tags: Object.freeze(normaliseTags(input.tags)),
     postingId, incomeStreamId,
     physicalAssetId: text(input.physicalAssetId, "Physical asset", 64, false),
+    ...whom,
   });
 }
 

@@ -6,6 +6,7 @@ import { Kpi, KpiStrip, Panel } from "../../../../components/ui/page-shell";
 import { percentage, rupee, signed, unknown } from "@/core/format";
 import { formatPercent } from "@/ui/format";
 import { XirrValue } from "./gold-xirr";
+import CostViewsPanel, { type HoldingCostViews } from "./cost-views-panel";
 
 /**
  * XIRR and P/L for one holding, over the owner's own ledger.
@@ -58,6 +59,8 @@ export interface HoldingReturns {
   /** True when the portfolio total could not be converted to the reporting currency. */
   readonly unconverted: boolean;
   readonly asOf: string;
+  /** Average cost and P/L with and without charges (avg-buy-price-incl-excl-tax.md). */
+  readonly costViews?: HoldingCostViews;
 }
 
 export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
@@ -76,7 +79,7 @@ export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
       }
     >
       {!priced && (
-        <p role="status" className="mb-4 rounded-lg border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
+        <p role="status" className="mb-4 border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
           No price resolved for this holding{returns.unpricedReason ? `: ${returns.unpricedReason}` : "."} Market
          value, unrealised gain and XIRR are left blank rather than shown as zero — an unpriced position is not a
           worthless one, and only you can tell which this is.
@@ -84,14 +87,14 @@ export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
       )}
 
       {returns.unconverted && (
-        <p role="status" className="mb-4 rounded-lg border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
+        <p role="status" className="mb-4 border border-(--warn)/40 bg-(--warn)/[0.06] p-3 text-xs text-(--warn)">
           Part of this holding could not be converted to the reporting currency, so the portfolio-level figures it
           feeds are partial. The per-holding numbers below are in {returns.currency}.
         </p>
       )}
 
       <KpiStrip>
-        <Kpi label="Invested" value={rupee(returns.costBasis)} detail="Open-lot cost plus charges, exactly as traded" />
+        <Kpi label="Cost of units held" value={rupee(returns.costBasis)} detail="Cost of the units still held, charges included, exactly as traded" />
         <Kpi
           label="Market value"
           value={returns.marketValue ? rupee(returns.marketValue) : unknown(returns.unpricedReason ?? "No price resolved")}
@@ -109,8 +112,10 @@ export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
         />
       </KpiStrip>
 
+      {returns.costViews && <CostViewsPanel views={returns.costViews} />}
+
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-lg border border-(--border)/70 p-4">
+        <div className="border border-(--border)/70 p-4">
           <h3 className="text-xs font-medium text-(--fg-muted)">XIRR</h3>
           <div className="mt-1">
             <XirrValue value={returns.xirr} />
@@ -120,7 +125,7 @@ export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
           </p>
         </div>
 
-        <div className="rounded-lg border border-(--border)/70 p-4">
+        <div className="border border-(--border)/70 p-4">
           <h3 className="text-xs font-medium text-(--fg-muted)">Average buy price, as traded</h3>
           <div className="mt-1 text-xl font-semibold">
             {returns.averageBuyPriceAsTraded ? <FigureText value={returns.averageBuyPriceAsTraded} /> : "—"}
@@ -130,7 +135,7 @@ export default function ReturnsPanel({ returns }: { returns: HoldingReturns }) {
             still held.
           </p>
           {returns.averageBuyPricePerCurrentShare && returns.boughtQuantityInCurrentShares && (
-            <div className="mt-2 rounded border border-(--border) px-2 py-1.5 text-xs text-(--fg-secondary)">
+            <div className="mt-2 border border-(--border) px-2 py-1.5 text-xs text-(--fg-secondary)">
               Per current share, after the {returns.splitFactorLabel} you logged:{" "}
               <FigureText value={returns.averageBuyPricePerCurrentShare} className="text-(--fg)" />{" "}
               across {returns.boughtQuantityInCurrentShares.toDecimalString()} shares. That is the figure comparable

@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
-import { JOURNAL_CATEGORIES, directionOf, type JournalCategory, type JournalEntryInput } from "@/domain/money-journal";
+import { BENEFICIARY_RELATIONS, JOURNAL_CATEGORIES, directionOf, type JournalCategory, type JournalEntryInput } from "@/domain/money-journal";
 
 const AMOUNT = /^\d{1,13}(\.\d{1,2})?$/;
 const optionalAmount = z.string().trim().regex(AMOUNT, "Enter an amount like 150000 or 1500.50, or leave it blank.").optional().or(z.literal(""));
@@ -24,6 +24,9 @@ const schema = z.object({
   otherDeductions: optionalAmount,
   net: optionalAmount,
   tags: optionalText(400),
+  forWhom: z.enum(["SELF", "FAMILY"]).optional().or(z.literal("")),
+  beneficiaryName: z.string().trim().max(60, "A name is at most 60 characters.").optional().or(z.literal("")),
+  beneficiaryRelation: z.enum(BENEFICIARY_RELATIONS, { message: "Choose a relation." }).optional().or(z.literal("")),
 });
 
 export type ParsedJournalForm =
@@ -41,6 +44,13 @@ export function parseJournalForm(formData: FormData, labels?: Readonly<Record<Jo
   try { occurredOn = CalendarDate.parse(f.occurredOn); } catch { return { ok: false, fieldErrors: { occurredOn: ["That date does not exist."] } }; }
   if (directionOf(f.category) !== f.direction) {
     return { ok: false, fieldErrors: { category: [f.direction === "IN" ? "Pick a money-in category." : "Pick a money-out category."] } };
+  }
+  const family = f.forWhom === "FAMILY";
+  if (family) {
+    const errors: Record<string, string[]> = {};
+    if (!f.beneficiaryName) errors.beneficiaryName = ["Enter the family member's name."];
+    if (!f.beneficiaryRelation) errors.beneficiaryRelation = ["Choose a relation."];
+    if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   }
   const INR = Currency.INR;
   const money = (value: string | undefined) => (value ? Money.fromRupees(value, INR) : null);
@@ -62,6 +72,10 @@ export function parseJournalForm(formData: FormData, labels?: Readonly<Record<Jo
       postingId: null,
       incomeStreamId: null,
       physicalAssetId: null,
+      // Self ignores any name/relation left in hidden fields; Family requires both (P12-AC2).
+      forWhom: family ? "FAMILY" : "SELF",
+      beneficiaryName: family ? f.beneficiaryName || null : null,
+      beneficiaryRelation: family ? f.beneficiaryRelation || null : null,
     },
   };
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
+import { Currency } from "@/core/money";
 import { CalendarDate, DateRange } from "@/core/time";
 import { todayInIST } from "@/core/time/today";
 import type { Bar } from "@/domain/analysis";
@@ -9,6 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { ChartPanel, Page as Shell, Masthead, Panel } from "../../../../components/ui/page-shell";
 import { Banner } from "../../../../components/ui/banner";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { splitByReportingCurrency } from "./currency-split";
 import ComparisonChart, { type ComparisonPoint, type ComparisonSeries } from "./comparison-chart";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -70,6 +72,9 @@ export default async function ComparePage({
 
   const holdings = await repositories.instruments.list(userId, { includeClosed: false });
   const chosen = holdings.filter((instrument) => selectedIds.includes(instrument.id.value));
+  // F39: one currency per axis. The benchmarks are INR indices, priced in the reporting currency.
+  const reportingCode = Currency.reporting.code;
+  const { drawn: comparable, excluded: otherCurrency } = splitByReportingCurrency(chosen, reportingCode);
 
   /*
    * One window wide enough for anything stored. `coverage` gives the outer
@@ -79,7 +84,7 @@ export default async function ComparePage({
   const window = DateRange.of(CalendarDate.parse(BENCHMARKS[1].from), today);
 
   const loaded = await Promise.all([
-    ...chosen.map(async (instrument) => ({
+    ...comparable.map(async (instrument) => ({
       id: instrument.id.value,
       label: `${instrument.symbol} — ${instrument.name}`,
       benchmark: false,
@@ -182,13 +187,13 @@ export default async function ComparePage({
           <fieldset>
             <legend className="mb-2 text-xs font-medium text-(--fg-muted)">Holdings</legend>
             {holdings.length === 0 ? (
-              <p className="rounded-lg border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
+              <p className="border border-(--border)/70 p-3 text-sm text-(--fg-muted)">
                 No open holdings yet. Add one first and its history will be available here.
               </p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {holdings.map((instrument) => (
-                  <div key={instrument.id.value} className="rounded-lg border border-(--border)/70 p-3 text-sm text-(--fg-secondary)">
+                  <div key={instrument.id.value} className="border border-(--border)/70 p-3 text-sm text-(--fg-secondary)">
                     <Checkbox
                       name="ids"
                       value={instrument.id.value}
@@ -205,14 +210,14 @@ export default async function ComparePage({
           <fieldset>
             <legend className="mb-2 text-xs font-medium text-(--fg-muted)">Benchmark</legend>
             <div className="flex flex-wrap gap-2">
-              <label className="flex items-center gap-2 rounded-lg border border-(--border)/70 px-3 py-2 text-sm text-(--fg-secondary)">
+              <label className="flex items-center gap-2 border border-(--border)/70 px-3 py-2 text-sm text-(--fg-secondary)">
                 <input type="radio" name="benchmark" value="" defaultChecked={benchmark === null} className="size-4" />
                 None
               </label>
               {BENCHMARKS.map((option) => (
                 <label
                   key={option.id}
-                  className="flex items-center gap-2 rounded-lg border border-(--border)/70 px-3 py-2 text-sm text-(--fg-secondary)"
+                  className="flex items-center gap-2 border border-(--border)/70 px-3 py-2 text-sm text-(--fg-secondary)"
                 >
                   <input
                     type="radio"
@@ -233,6 +238,17 @@ export default async function ComparePage({
           </Button>
         </form>
       </Panel>
+
+      {otherCurrency.length > 0 && (
+        <Banner role="status" title={`Only ${reportingCode} holdings are drawn`}>
+          <p>
+            {otherCurrency.map((one) => `${one.symbol} (${one.currency.code})`).join(", ")}{" "}
+            {otherCurrency.length === 1 ? "is" : "are"} priced in another currency and left off the chart. An indexed
+            line in a foreign currency leaves out the exchange-rate move, so it is not comparable with a{" "}
+            {reportingCode} line.
+          </p>
+        </Banner>
+      )}
 
       {chosen.length < 2 && (
         <Banner role="status" title="Pick at least two holdings">

@@ -194,5 +194,5 @@
 /* Month picker (src/ui/month-picker.tsx) */
 .monthTrigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 10rem; text-align: left; cursor: pointer; }
 .monthIcon { flex: none; color: rgba(255, 255, 255, 0.5); }
-.placeholder { color: rgba(255, 255, 255, 0.4); }
+.placeholder { color: rgba(255, 255, 255, 0.5); }
 .monthPanel { position: absolute; top: calc(100% + 4px); left: 0; width: 264px; }

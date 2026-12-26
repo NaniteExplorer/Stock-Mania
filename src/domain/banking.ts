@@ -1087,7 +1087,7 @@ export interface MonthBudget {
   /** `Σ` of the previous month's non-carryover overspends, as a negative amount. */
   readonly lastMonthOverspent: Money;
   readonly totalBudgeted: Money;
-  /** `available + lastMonthOverspent + totalBudgeted − buffered`. */
+  /** `available + lastMonthOverspent − totalBudgeted − buffered` (budgeted is positive). */
   readonly toBudget: Money;
   /** U01: in envelope mode, `Σ budgeted` must not exceed available funds. */
   readonly warnings: readonly string[];
@@ -1161,7 +1161,9 @@ export class BudgetLedger {
       const buffered = month.buffered ?? Money.zero(currency);
       const toBudget = month.availableFunds
         .plus(lastMonthOverspent)
-        .plus(totalBudgeted)
+        // `budgeted` is stored positive here (Actual stores it negative), so the
+        // allocation is subtracted: "available less allocated".
+        .minus(totalBudgeted)
         .minus(buffered);
 
       const warnings: string[] = [];

@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/page-shell";
 import type { ActionState } from "@/ui/action-state";
 import { saveAssumptionsAction } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface AssumptionFieldView {
   readonly key: string;
   readonly label: string;
@@ -29,10 +30,11 @@ export interface AssumptionsFormProps {
 /** Client only for useActionState. Empty fields are saved as unknown, never as zero. */
 export default function AssumptionsForm({ fields, currentAge, npsVerifiedOn }: AssumptionsFormProps) {
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(saveAssumptionsAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   return (
     <Panel title="Assumptions">
-    <form action={action} aria-label="Assumptions" className="grid gap-4 md:grid-cols-2">
+    <form {...actionKept} aria-label="Assumptions" className="grid gap-4 md:grid-cols-2">
       <p className="text-sm text-(--fg-secondary) md:col-span-2">
         {currentAge === null
           ? "Current age is unknown: add your date of birth in Settings. It is never guessed."

@@ -130,6 +130,26 @@ export class VoidTrade implements UseCase<VoidTradeInput, VoidTradeOutput> {
     const trade = await this.lots.findTrade(input.userId, input.tradeId);
     if (!trade) return Err(new NotFoundError("Trade", input.tradeId));
 
+    /*
+     * Round 2 (review follow-up 5): the ₹0 BUY a bonus issue writes is part of a
+     * corporate action, not a purchase. Voiding it alone would drop the bonus units
+     * while the action row, its ledger entry and the ex-date guard all stay — so it
+     * is refused, and there is no partial undo of an action.
+     */
+    if (trade.side === "BUY") {
+      const actions = await this.actionsFor(input.userId).listFor(trade.instrumentId);
+      const source = actions.find((action) => action.transactionId !== null && action.transactionId === trade.transactionId);
+      if (source) {
+        return Err(
+          new ValidationError(
+            `These units came from a ${source.kind.replace(/_/g, " ").toLowerCase()} with ex-date ${source.exDate.toISO()}, ` +
+              `not a purchase, so they can't be voided on their own. Undoing a corporate action as a whole is not supported yet.`,
+            { tradeId: ["Created by a corporate action"] },
+          ),
+        );
+      }
+    }
+
     const plan =
       trade.side === "BUY"
         ? await this.planBuyVoid(input.userId, trade)
@@ -419,13 +439,23 @@ export interface CorrectTradeOutput {
  * the trade never happened at all.
  */
 export class CorrectTrade implements UseCase<CorrectTradeInput, CorrectTradeOutput> {
+  private readonly transaction: CorrectionTransaction;
+
   constructor(
     private readonly lots: LotRepository,
     private readonly instruments: InstrumentRepository,
-    private readonly voidTrade: VoidTrade,
-    private readonly recordBuy: RecordBuy,
-    private readonly recordSell: RecordSell,
-  ) {}
+    voidTrade: VoidTrade,
+    recordBuy: RecordBuy,
+    recordSell: RecordSell,
+    /**
+     * F2: hands out a void and record use cases bound to one DB transaction.
+     * The default reuses the instances above and is **not atomic**; it exists only
+     * for older tests. Production wiring must supply a real transaction.
+     */
+    transaction?: CorrectionTransaction,
+  ) {
+    this.transaction = transaction ?? ((work) => work({ voidTrade, recordBuy, recordSell }));
+  }
 
   async execute(input: CorrectTradeInput): Promise<Result<CorrectTradeOutput, AppError>> {
     const original = await this.lots.findTrade(input.userId, input.tradeId);
@@ -447,53 +477,92 @@ export class CorrectTrade implements UseCase<CorrectTradeInput, CorrectTradeOutp
     const instrument = await this.instruments.findById(input.userId, original.instrumentId);
     if (!instrument) return Err(new NotFoundError("Instrument", original.instrumentId.value));
 
-    /*
-     * The void runs first and is the gate. Everything that could refuse — a lot
-     * already sold, a split since applied, an average-cost sale — refuses here,
-     * before the replacement is booked, so the failure mode is "nothing changed"
-     * rather than "the old trade is gone and the new one would not go in".
-     */
-    const voided = await this.voidTrade.execute({
-      userId: input.userId,
-      tradeId: input.tradeId,
-      mode: "REVERSE",
-      reason: input.reason ?? "Trade corrected",
-    });
-    if (!voided.ok) return voided;
-
     const quantity = input.changes.quantity ?? original.quantity;
     const pricePerUnit = input.changes.pricePerUnit ?? original.pricePerUnit;
     const tradedOn = input.changes.tradedOn ?? original.tradedOn;
     const charges = input.changes.charges ?? original.charges;
 
-    if (original.side === "BUY") {
-      const result = await this.recordBuy.execute({
-        userId: input.userId,
-        instrumentId: original.instrumentId,
-        fromAccountId: settlementAccountId,
-        quantity,
-        pricePerUnit,
-        tradedOn,
-        charges,
-        narration: input.changes.narration ?? input.reason,
+    /*
+     * F2: the void and the replacement are one unit of work. The void runs first
+     * inside the transaction so the replacement is validated against the
+     * position as it stands without the original — a sale corrected to more
+     * units than are held is refused by `RecordSell` against those restored lots.
+     * Any refusal from either step throws `Rollback`, which undoes the void, so
+     * the failure mode is "nothing changed" and the user sees the real reason.
+     */
+    let outcome: { voided: VoidTradeOutput; replacement: CorrectTradeOutput["replacement"] };
+    /*
+     * F9 (0050): a sale recorded since migration 0050 stores its method and its
+     * deductible charge split, so a correction re-matches it the same way. A
+     * nominated (SPECIFIC_ID) sale cannot be replayed without its lot list, and the
+     * deductible split only carries over while the charges themselves are unchanged.
+     */
+    const carriedMethod =
+      original.lotMethod && original.lotMethod !== "SPECIFIC_ID" ? original.lotMethod : undefined;
+    const carriedDeductible =
+      original.deductibleCharges && charges.equals(original.charges) ? original.deductibleCharges : undefined;
+    // 0051: the per-component split, its status and any tax credit ride along while the charges are unchanged.
+    const chargesUnchanged = charges.equals(original.charges);
+    const carriedBreakdown = chargesUnchanged ? (original.chargeBreakdown ?? undefined) : undefined;
+    const carriedStatus = chargesUnchanged ? (original.chargesStatus ?? undefined) : undefined;
+    const carriedTaxCredit = original.taxCredit ?? undefined;
+    try {
+      outcome = await this.transaction(async ({ voidTrade, recordBuy, recordSell }) => {
+        const voided = await voidTrade.execute({
+          userId: input.userId,
+          tradeId: input.tradeId,
+          mode: "REVERSE",
+          reason: input.reason ?? "Trade corrected",
+        });
+        if (!voided.ok) throw new Rollback(voided.error);
+
+        if (original.side === "BUY") {
+          const result = await recordBuy.execute({
+            userId: input.userId,
+            instrumentId: original.instrumentId,
+            fromAccountId: settlementAccountId,
+            quantity,
+            pricePerUnit,
+            tradedOn,
+            charges,
+            // F9 (0050): the original's charge treatment, when it was recorded.
+            chargeTreatment: original.chargeTreatment ?? undefined,
+            chargeBreakdown: carriedBreakdown,
+            chargesStatus: carriedStatus,
+            taxCredit: carriedTaxCredit,
+            narration: input.changes.narration ?? input.reason,
+          });
+          if (!result.ok) throw new Rollback(result.error);
+          return { voided: voided.value, replacement: { side: "BUY" as const, result: result.value } };
+        }
+
+        const result = await recordSell.execute({
+          userId: input.userId,
+          instrumentId: original.instrumentId,
+          toAccountId: settlementAccountId,
+          quantity,
+          pricePerUnit,
+          tradedOn,
+          charges,
+          deductibleCharges: input.changes.deductibleCharges ?? carriedDeductible,
+          chargeBreakdown: carriedBreakdown,
+          chargesStatus: carriedStatus,
+          taxCredit: carriedTaxCredit,
+          method: input.changes.method ?? carriedMethod,
+          isRbiRedemption: original.isRbiRedemption ?? false,
+          narration: input.changes.narration ?? input.reason,
+        });
+        if (!result.ok) throw new Rollback(result.error);
+        return { voided: voided.value, replacement: { side: "SELL" as const, result: result.value } };
       });
-      if (!result.ok) return result;
-      return Ok({ voided: voided.value, replacement: { side: "BUY", result: result.value }, caveats: [] });
+    } catch (error) {
+      if (error instanceof Rollback) return Err(error.reason);
+      throw error;
     }
 
-    const result = await this.recordSell.execute({
-      userId: input.userId,
-      instrumentId: original.instrumentId,
-      toAccountId: settlementAccountId,
-      quantity,
-      pricePerUnit,
-      tradedOn,
-      charges,
-      deductibleCharges: input.changes.deductibleCharges,
-      method: input.changes.method,
-      narration: input.changes.narration ?? input.reason,
-    });
-    if (!result.ok) return result;
+    if (outcome.replacement.side === "BUY") {
+      return Ok({ ...outcome, caveats: [] });
+    }
 
     /*
      * Named rather than silently reapplied. The trade row stores one lumped
@@ -503,23 +572,36 @@ export class CorrectTrade implements UseCase<CorrectTradeInput, CorrectTradeOutp
      * honest version; re-deriving it would be a guess wearing a number's clothes.
      */
     const caveats: string[] = [];
-    if (input.changes.deductibleCharges === undefined && !original.charges.isZero) {
+    if (input.changes.deductibleCharges === undefined && carriedDeductible === undefined && !original.charges.isZero) {
       caveats.push(
         "The deductible share of the charges was not carried over — the trade row stores one " +
           "total, not the STT/brokerage split. Re-enter it if the gain matters.",
       );
     }
-    if (input.changes.method === undefined) {
+    if (input.changes.method === undefined && carriedMethod === undefined) {
       caveats.push(
         "Lots were re-matched using the default method, because the original sale did not record " +
           "which one it used.",
       );
     }
 
-    return Ok({
-      voided: voided.value,
-      replacement: { side: "SELL", result: result.value },
-      caveats,
-    });
+    return Ok({ ...outcome, caveats });
+  }
+}
+
+/** The use cases a correction composes, all bound to one database transaction. */
+export interface CorrectionUseCases {
+  readonly voidTrade: VoidTrade;
+  readonly recordBuy: RecordBuy;
+  readonly recordSell: RecordSell;
+}
+
+/** Runs `work` in one transaction; a throw rolls back the void and the replacement together. */
+export type CorrectionTransaction = <T>(work: (useCases: CorrectionUseCases) => Promise<T>) => Promise<T>;
+
+/** Carries a refusal out of the transaction so throwing it rolls the void back. */
+class Rollback extends Error {
+  constructor(readonly reason: AppError) {
+    super(reason.message);
   }
 }

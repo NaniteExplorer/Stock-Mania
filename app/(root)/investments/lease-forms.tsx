@@ -18,6 +18,7 @@ import { deleteLeaseAction, updateLeaseAction } from "./admin-actions";
 import type { InvestingActionState } from "./actions";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /** A gram-denominated holding a lease can be opened against. */
 export interface LeasableHolding {
   id: string;
@@ -55,6 +56,7 @@ export function OpenLeaseForm({
     openLeaseAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   const [payoutMode, setPayoutMode] = React.useState<"GRAMS" | "CASH">("GRAMS");
   const [tenure, setTenure] = React.useState("12");
@@ -84,7 +86,7 @@ export function OpenLeaseForm({
   }
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <Field name="instrumentId" label="Gold holding" required error={errors.instrumentId?.[0]}>
         {(props) => (
           <Dropdown {...props} name="instrumentId" required defaultValue="" options={[
@@ -319,14 +321,17 @@ export function LeaseRowActions({
     updateLeaseAction,
     null,
   );
+  const updateKept = useKeptForm(update, updateState);
   const [deleteState, remove, removing] = React.useActionState<
     InvestingActionState | null,
     FormData
   >(deleteLeaseAction, null);
+  const removeKept = useKeptForm(remove, deleteState);
   const [accrueState, accrue, accruing] = React.useActionState<LeasingActionState | null, FormData>(
     accrueLeaseAction,
     null,
   );
+  const accrueKept = useKeptForm(accrue, accrueState);
   const [settleState, setSettleState] = React.useState<LeasingActionState | null>(null);
 
   React.useEffect(() => {
@@ -343,7 +348,7 @@ export function LeaseRowActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <form action={accrue}>
+        <form {...accrueKept}>
           <input type="hidden" name="leaseId" value={leaseId} />
           <input type="hidden" name="asOf" value={defaultDate} />
           <Button type="submit" variant="outline" size="xs" disabled={accruing}>
@@ -388,7 +393,7 @@ export function LeaseRowActions({
         </Button>
 
         {!hasBookedInterest && (
-          <form action={remove}>
+          <form {...removeKept}>
             <input type="hidden" name="leaseId" value={leaseId} />
             <Button
               type="submit"
@@ -403,7 +408,7 @@ export function LeaseRowActions({
       </div>
 
       {editing && (
-        <form action={update} className="grid gap-3 rounded-xl border border-(--border) p-3 md:grid-cols-3">
+        <form {...updateKept} className="grid gap-3 border border-(--border) p-3 md:grid-cols-3">
           <input type="hidden" name="leaseId" value={leaseId} />
 
           <Field name={`platform-${leaseId}`} label="Platform">

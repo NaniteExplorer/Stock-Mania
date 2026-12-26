@@ -24,7 +24,7 @@ import { Currency } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { config } from "@/core/config";
 import type { IdentifierType, PricedAssetClass, QuoteType } from "@/domain/pricing";
-import { db } from "@/infra/db/client";
+import { db, type Database } from "@/infra/db/client";
 import {
   DrizzleAccountRepository,
   DrizzleAccountMovementQuery,
@@ -76,7 +76,19 @@ import { LoadCardMinimumDues, RecordCardMinimumDue, RemoveCardMinimumDue } from 
 import { DrizzleCardMinimumDueReader, DrizzleCardMinimumDueWriter } from "@/infra/card-minimum-due-store";
 import { LinkCardProduct, LogBenefitUse, ViewCardBenefits } from "@/app/card-benefits.usecases";
 import { DrizzleCardBenefitReader, DrizzleCardBenefitWriter } from "@/infra/card-benefit-store";
-import { catalogChoices, findCatalogCard, suggestCatalogCardFor } from "@/infra/card-catalog";
+import {
+  AcceptLifecycleBackfill,
+  EditCardLifecycleEvent,
+  ExportCardLifecycle,
+  ProposeLifecycleBackfill,
+  RecordCardLifecycleEvent,
+  RemoveCardLifecycleEvent,
+  RestoreCardLifecycleEvent,
+  UndoLifecycleBatch,
+  ViewAccessTierHistory,
+} from "@/app/access-tier-history.usecases";
+import { DrizzleCardLifecycleReader, DrizzleCardLifecycleWriter } from "@/infra/db/card-lifecycle.repo";
+import { catalogAt, catalogChoices, findCatalogCard, suggestCatalogCardFor } from "@/infra/card-catalog";
 import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
 import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
@@ -86,6 +98,10 @@ import { MoneyFlowQuery } from "@/app/money-flow.usecases";
 import { DrizzleMoneyFlowLedgerReader } from "@/infra/money-flow-store";
 import { CreateJournalEntry, JournalOverviewQuery, RemoveJournalEntry, RestoreJournalEntry, UpdateJournalEntry } from "@/app/money-journal.usecases";
 import { DrizzleMoneyJournalRepository, DrizzleMoneyJournalWriter } from "@/infra/money-journal-store";
+import { BeneficiarySuggestionsQuery, SalaryCyclesQuery, familyRegisterReaderFrom } from "@/app/money-journal.usecases";
+import { DrizzleCycleNetWorthReader } from "@/infra/money-journal-readers";
+import { DrizzleFamilyHeldRepository, DrizzleFamilyHeldWriter } from "@/infra/family-held-store";
+import { FamilyHeldService } from "@/app/family-held.usecases";
 import { DrizzleCreditHealthReader, DrizzleCreditHealthWriter } from "@/infra/credit-health-store";
 import { DrizzleRebalancingBandReader, DrizzleRebalancingBandWriter, DrizzleTargetAllocationReader, DrizzleTargetAllocationWriter } from "@/infra/target-allocation-store";
 import { DrizzleCpiSeriesReader, DrizzleCpiSeriesWriter } from "@/infra/cpi-series-store";
@@ -159,7 +175,7 @@ import {
   RemoveOfficialRate,
   ValueNps,
 } from "@/app/lending.usecases";
-import { CorrectTrade, VoidTrade } from "@/app/trade-corrections.usecases";
+import { CorrectTrade, VoidTrade, type CorrectionTransaction } from "@/app/trade-corrections.usecases";
 import { RealisedGainsHistory } from "@/app/realised-history.usecases";
 import { GoldHoldingAnalytics } from "@/app/gold-analytics.usecases";
 import { GoldBenchmarkReplay } from "@/app/gold-benchmark.usecases";
@@ -185,8 +201,10 @@ import {
   PortfolioReturns,
   RealisedGains,
   RecordBuy,
+  RecordOpeningPosition,
   RecordSell,
   ValuePortfolio,
+  type TradeTransaction,
 } from "@/app/investing.usecases";
 import {
   BuildStatements,
@@ -197,6 +215,7 @@ import {
 } from "@/app/reports.usecases";
 import {
   AccrueLeaseInterest,
+  ActiveLeasedGrams,
   ListGoldLeases,
   OpenGoldLease,
   SettleGoldLease,
@@ -403,8 +422,48 @@ export const services = cache(() => {
    * `RecordSell` instances would be two default lot-selection methods waiting to
    * diverge.
    */
-  const recordBuy = new RecordBuy(accounts, instruments, journal, lots);
-  const recordSell = new RecordSell(accounts, instruments, journal, lots);
+  /*
+   * F3/F2: trade writes run in one DB transaction. Repositories are rebuilt on the
+   * transaction executor; their own inner `transaction()` calls become savepoints.
+   */
+  const tradeTransaction: TradeTransaction = (work) =>
+    db.transaction((tx) => {
+      const scoped = tx as unknown as Database;
+      return work({ journal: new DrizzleTransactionRepository(scoped), lots: new DrizzleLotRepository(scoped), accounts: new DrizzleAccountRepository(scoped) });
+    });
+  // F26 (0050): a foreign lot's trade-date INR cost is stamped through the same FX book reports use.
+  const recordBuy = new RecordBuy(accounts, instruments, journal, lots, { clock, transaction: tradeTransaction, fx: fxBook });
+  const recordOpeningPosition = new RecordOpeningPosition(accounts, instruments, journal, lots, { clock, transaction: tradeTransaction });
+  /* F36 / P10-4 (Batch J2): holding accounts that a schedule must not post cash into. */
+  const scheduleHoldings = {
+    holdingAccountIds: async (userId: UserId) =>
+      new Set((await instruments.list(userId, { includeClosed: true })).map((i) => i.assetAccountId.value)) as ReadonlySet<string>,
+  };
+  const recordSell = new RecordSell(accounts, instruments, journal, lots, "FIFO", {
+    clock,
+    transaction: tradeTransaction,
+    // F35: a sale may not take grams that are on an active lease.
+    leasedGrams: new ActiveLeasedGrams(leases),
+  });
+  const correctionTransaction: CorrectionTransaction = (work) =>
+    db.transaction((tx) => {
+      const scoped = tx as unknown as Database;
+      const txJournal = new DrizzleTransactionRepository(scoped);
+      const txLots = new DrizzleLotRepository(scoped);
+      const txAccounts = new DrizzleAccountRepository(scoped);
+      const txInstruments = new DrizzleInstrumentRepository(scoped);
+      const inTx = { clock, transaction: ((inner) => inner({ journal: txJournal, lots: txLots, accounts: txAccounts })) as TradeTransaction };
+      return work({
+        voidTrade: new VoidTrade(
+          txJournal,
+          txLots,
+          (userId: UserId) => new DrizzleCorporateActionRepository(scoped, userId),
+          new ReverseTransaction(txJournal, clock),
+        ),
+        recordBuy: new RecordBuy(txAccounts, txInstruments, txJournal, txLots, inTx),
+        recordSell: new RecordSell(txAccounts, txInstruments, txJournal, txLots, "FIFO", inTx),
+      });
+    });
   const valuePortfolio = new ValuePortfolio(instruments, lots, prices, fxBook);
   /** The shared worth measure (worth-basis-consistency.md): Worth, Dashboard and readiness all read it. */
   const viewWorth = new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments);
@@ -531,6 +590,7 @@ export const services = cache(() => {
         (userId) => new DrizzleScheduleWriter(db, newRequestContext(userId.value, clock)),
         record,
         clock,
+        scheduleHoldings,
       ),
       writes: async () => {
         const userId = await currentUserId();
@@ -541,7 +601,7 @@ export const services = cache(() => {
           setHorizon: new SetHorizon(new DrizzleHorizonWriter(db, context)),
           createSchedule: new CreateSchedule(schedules),
           actOnSchedule: new ActOnSchedule(schedules),
-          confirmInstalment: new ConfirmInstalment(new DrizzleScheduleReader(db), schedules, record),
+          confirmInstalment: new ConfirmInstalment(new DrizzleScheduleReader(db), schedules, record, recordBuy, scheduleHoldings),
         };
       },
     },
@@ -629,14 +689,43 @@ export const services = cache(() => {
       },
     },
     /** Lifetime money journal reference record (D-MJ1; never in net worth). Screen: `/earnings/journal`. */
+    /** Family register (family-held-assets-feasibility.md; class B, never in net worth). Screen: `/family`. */
+    familyHeld: new FamilyHeldService(new DrizzleFamilyHeldRepository(db), accounts, journal, clock, (userId) => new DrizzleFamilyHeldWriter(db, newRequestContext(userId.value, clock))),
     moneyJournal: {
       overview: new JournalOverviewQuery(new DrizzleMoneyJournalRepository(db)),
+      /** Salary-to-salary cycles (P12): journal + book net worth (`balances.totals`) + family register, all read-only. */
+      cycles: new SalaryCyclesQuery(new DrizzleMoneyJournalRepository(db), new DrizzleCycleNetWorthReader(db, balances), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId))),
+      beneficiaries: new BeneficiarySuggestionsQuery(new DrizzleMoneyJournalRepository(db), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId))),
       /** "Where it went" (earnings-money-flow.md D-MF2): read-only, Earnings Overview only. */
       flow: new MoneyFlowQuery(new DrizzleMoneyJournalRepository(db), new DrizzleMoneyFlowLedgerReader(db), insurance),
       writes: async () => {
         const userId = await currentUserId();
         const writer = new DrizzleMoneyJournalWriter(db, newRequestContext(userId.value, clock));
         return { userId, create: new CreateJournalEntry(writer), update: new UpdateJournalEntry(writer), remove: new RemoveJournalEntry(writer), restore: new RestoreJournalEntry(writer) };
+      },
+    },
+    /**
+     * Lifetime access-tier history (access-tier-history.md step 4; display-only, never
+     * feeds Health). `view` takes the owner id; writes resolve the owner from the session.
+     */
+    accessTierHistory: {
+      view: new ViewAccessTierHistory(new DrizzleCardLifecycleReader(db), catalogAt),
+      proposeBackfill: new ProposeLifecycleBackfill(new DrizzleCardLifecycleReader(db)),
+      export: new ExportCardLifecycle(new DrizzleCardLifecycleReader(db)),
+      writes: async () => {
+        const userId = await currentUserId();
+        const reader = new DrizzleCardLifecycleReader(db);
+        const writer = new DrizzleCardLifecycleWriter(db, newRequestContext(userId.value, clock));
+        const exists = (productId: string) => findCatalogCard(productId) !== null;
+        return {
+          userId,
+          record: new RecordCardLifecycleEvent(writer, exists),
+          edit: new EditCardLifecycleEvent(reader, writer, exists),
+          remove: new RemoveCardLifecycleEvent(writer),
+          restore: new RestoreCardLifecycleEvent(writer),
+          acceptBackfill: new AcceptLifecycleBackfill(reader, writer, exists),
+          undoBackfill: new UndoLifecycleBatch(writer),
+        };
       },
     },
     /** Credit health, supplementary inside Debt (credit-health.md CH.4). Screen: `/standing#credit-health`. */
@@ -781,6 +870,7 @@ export const services = cache(() => {
     investing: {
       addInstrument: new AddInstrument(accounts, instruments, openAccount, platforms),
       recordBuy,
+      recordOpeningPosition,
       recordSell,
       compareMethods: new CompareDisposalMethods(instruments, lots),
       valuePortfolio,
@@ -789,8 +879,8 @@ export const services = cache(() => {
       tracker: new ViewInvestmentTracker(instruments, quotes, clock, {
         providerIds: entitledQuoteProviders,
       }),
-      realisedGains: new RealisedGains(lots),
-      realisedHistory: new RealisedGainsHistory(lots, instruments, platforms),
+      realisedGains: new RealisedGains(lots, instruments, undefined, fxBook),
+      realisedHistory: new RealisedGainsHistory(lots, instruments, platforms, fxBook),
       goldAnalytics: new GoldHoldingAnalytics(instruments, lots, leases, quotes, platforms),
       /*
        * The benchmark replay gets its own feed rather than the price ladder: the
@@ -813,10 +903,23 @@ export const services = cache(() => {
           lots,
           new DrizzleCorporateActionRepository(db, userId),
           clock,
+          {
+            journal,
+            // F30: lots, ledger posting and action row commit together.
+            transaction: (work) =>
+              db.transaction((tx) => {
+                const scoped = tx as unknown as Database;
+                return work({
+                  journal: new DrizzleTransactionRepository(scoped),
+                  lots: new DrizzleLotRepository(scoped),
+                  actions: new DrizzleCorporateActionRepository(scoped, userId),
+                });
+              }),
+          },
         ),
       corporateActions: (userId: UserId) => new DrizzleCorporateActionRepository(db, userId),
       voidTrade,
-      correctTrade: new CorrectTrade(lots, instruments, voidTrade, recordBuy, recordSell),
+      correctTrade: new CorrectTrade(lots, instruments, voidTrade, recordBuy, recordSell, correctionTransaction),
       updateInstrument: new UpdateInstrument(instruments),
       closeInstrument: new CloseInstrument(instruments, lots),
       deleteInstrument: new DeleteInstrument(instruments, lots),
@@ -902,7 +1005,7 @@ export const services = cache(() => {
       statements: new BuildStatements(balances),
       netWorthSeries: new NetWorthSeries(balances),
       personal: new PersonalReport(accounts, balances, cardTerms, lending),
-      tax: new TaxReport(lots, instruments),
+      tax: new TaxReport(lots, instruments, undefined, undefined, fxBook),
       harvest: new SuggestHarvest(instruments, lots, prices),
     },
     lending: {

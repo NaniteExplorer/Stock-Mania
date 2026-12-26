@@ -63,7 +63,7 @@ export default function NonDigitalHoldingProfile(props: NonDigitalHoldingProfile
           <Fact label="Native currency" value={props.currency} mono />
         </dl>
         {(props.unpricedReason || props.isStale) && (
-          <p className="mt-4 rounded-lg border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
+          <p className="mt-4 border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
             {props.unpricedReason ?? "The latest stored observation is stale. Performance remains dated to the observation shown above."}
           </p>
         )}
@@ -83,7 +83,7 @@ export default function NonDigitalHoldingProfile(props: NonDigitalHoldingProfile
             {props.lifecycle.map((fact) => <Fact key={fact.label} label={fact.label} value={fact.value} />)}
           </dl>
         ) : (
-          <p className="mt-4 rounded-lg border border-(--border) px-3 py-3 text-xs text-(--fg-muted)">
+          <p className="mt-4 border border-(--border) px-3 py-3 text-xs text-(--fg-muted)">
             No asset-specific income or maturity terms are recorded for this instrument. Activity remains available from the ledger and corporate-action history.
           </p>
         )}
@@ -125,7 +125,7 @@ function Fact({
   institution?: string | null;
 }) {
   return (
-    <div className="rounded-lg border border-(--border) p-4">
+    <div className="border border-(--border) p-4">
       <dt className="text-xs font-medium text-(--fg-muted)">{label}</dt>
       <dd className={`mt-2 break-words text-sm font-medium text-(--fg)${mono ? " tnum" : ""}`}>
         {institution ? (

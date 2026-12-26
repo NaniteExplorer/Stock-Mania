@@ -13,6 +13,7 @@ import type { ActionState } from "../../../src/ui/action-state";
 import { DETAIL_PREFIX, OTHER_INSURER } from "./policy-form";
 import styles from "./insurance.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Action = (previous: ActionState | null, form: FormData) => Promise<ActionState>;
 
 const CADENCES = [
@@ -55,6 +56,7 @@ export default function AddPolicyForm({ action, expenseAccounts = [], accountsFa
   initial?: PolicyInitial;
 }) {
   const [state, submit, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const submitKept = useKeptForm(submit, state);
   const [category, setCategory] = React.useState<PolicyCategory>(initial?.category ?? "HEALTH");
   const [insurerId, setInsurerId] = React.useState<string>(initial?.insurerId ?? "");
   // Several forms share the page when editing, so every id carries its own prefix.
@@ -71,7 +73,7 @@ export default function AddPolicyForm({ action, expenseAccounts = [], accountsFa
     if (insurerId && insurerId !== OTHER_INSURER && !insurersFor(next).some((i) => i.id === insurerId)) setInsurerId("");
   };
 
-  return <form action={submit} className={styles.form} noValidate>
+  return <form {...submitKept} className={styles.form} noValidate>
     {initial && <input type="hidden" name="policyId" value={initial.id} />}
     <fieldset className={styles.step}>
       <legend className={styles.eyebrow}><span className={styles.stepNo}>01</span> What is insured</legend>

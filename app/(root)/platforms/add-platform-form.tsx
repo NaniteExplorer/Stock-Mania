@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dropdown } from "@/components/ui/dropdown";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Register a platform.
  *
@@ -23,10 +24,11 @@ export default function AddPlatformForm() {
     addPlatformAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <Field name="name" label="Name" required error={errors.name?.[0]}>
         {(props) => (
           <ProviderPicker {...props} name="name" placeholder="Zerodha, SafeGold, Kuvera…" />

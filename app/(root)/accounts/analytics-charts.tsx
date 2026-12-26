@@ -168,7 +168,7 @@ export function BalanceOverTime({
         height={260}
         empty={points.length < 2 ? <p className={styles.emptyNote}>Needs more history — import a statement to draw a trend.</p> : undefined}
         tableView={() => (
-          <div className={styles.tableWrap}>
+          <div className={styles.tableWrap} role="region" tabIndex={0} aria-label="Balance trend data">
             <Table className={styles.table}>
               <TableHeader>
                 <TableRow><TableHead>Date</TableHead>{series.map((s) => <TableHead key={s.id}>{s.label}</TableHead>)}</TableRow>
@@ -251,7 +251,7 @@ export function CashFlowChart({ months }: { months: readonly { month: string; in
       height={220}
       empty={empty ? <p className={styles.emptyNote}>No income or spending recorded in the last 12 months.</p> : undefined}
       tableView={() => (
-        <div className={styles.tableWrap}>
+        <div className={styles.tableWrap} role="region" tabIndex={0} aria-label="Money in vs out data">
           <Table className={styles.table}>
             <TableHeader><TableRow><TableHead>Month</TableHead><TableHead>In</TableHead><TableHead>Out</TableHead><TableHead>Net</TableHead></TableRow></TableHeader>
             <TableBody>

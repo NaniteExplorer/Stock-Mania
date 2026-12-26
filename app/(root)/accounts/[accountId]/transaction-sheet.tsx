@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Trash2, X } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
+import { Button } from "@/components/ui/button";
 import { deleteTransactionAction } from "../actions";
 import type { TransactionRow } from "./transaction-rows";
 import styles from "@/ui/accounts/transaction-list.module.css";
@@ -23,6 +24,13 @@ export function TransactionSheet({
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
   const titleId = React.useId();
+  const [confirming, setConfirming] = React.useState(false);
+  const [shownRow, setShownRow] = React.useState(row);
+  // A different row (or closing) starts the delete step over.
+  if (row !== shownRow) {
+    setShownRow(row);
+    setConfirming(false);
+  }
 
   React.useEffect(() => {
     const node = dialog.current;
@@ -107,25 +115,37 @@ export function TransactionSheet({
             </p>
           )}
 
-          {row.source === "manual" && (
-            <ActionForm
-              action={deleteTransactionAction}
-              fields={{ accountId, transactionId: row.id }}
-              confirm={{
-                title: `Delete ${row.payee}?`,
-                body: "It is removed from this account's balance and every report.",
-                confirmLabel: "Delete it",
-                tone: "danger",
-              }}
-              onResult={(state) => {
-                if (state.ok) dialog.current?.close();
-              }}
-            >
-              <SubmitButton icon={<Trash2 aria-hidden />} tone="danger" className="h-10 px-4 text-xs">
-                Delete entry
-              </SubmitButton>
-            </ActionForm>
-          )}
+          {row.source === "manual" &&
+            (confirming ? (
+              // The confirm lives inside the sheet. ActionForm's own confirm is a
+              // portalled Radix dialog, which a native modal <dialog> renders
+              // inert, so it could never be clicked from here.
+              <div role="group" aria-label={`Delete ${row.payee}?`} className="flex flex-col gap-3">
+                <p className={styles.note}>
+                  Delete {row.payee}? It is removed from this account&apos;s balance and every report.
+                </p>
+                <div className="flex gap-2">
+                  <ActionForm
+                    action={deleteTransactionAction}
+                    fields={{ accountId, transactionId: row.id }}
+                    onResult={(state) => {
+                      if (state.ok) dialog.current?.close();
+                    }}
+                  >
+                    <SubmitButton icon={<Trash2 aria-hidden />} tone="danger" className="h-10 px-4 text-xs">
+                      Delete it
+                    </SubmitButton>
+                  </ActionForm>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+                    Keep it
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button type="button" variant="ghost" size="sm" className="text-(--loss)" onClick={() => setConfirming(true)}>
+                <Trash2 className="h-4 w-4" aria-hidden /> Delete entry
+              </Button>
+            ))}
         </div>
       )}
     </dialog>

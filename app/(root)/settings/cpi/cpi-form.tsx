@@ -7,6 +7,7 @@ import type { ActionState } from "@/ui/action-state";
 import { baseFor, type CpiEditValues } from "./cpi-model";
 import styles from "./cpi.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Action = (previous: ActionState | null, formData: FormData) => Promise<ActionState>;
 
 function Field({ name, label, hint, error, children }: { name: string; label: string; hint?: string; error?: string; children: React.ReactNode }) {
@@ -20,6 +21,7 @@ function Field({ name, label, hint, error, children }: { name: string; label: st
 /** Add or edit one month; recording an existing month replaces it. The action is passed in so tests need no container. */
 export default function CpiForm({ action, initial }: { action: Action; initial: CpiEditValues | null }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const [month, setMonth] = React.useState(initial?.month ?? "");
   const errors = state?.fieldErrors ?? {};
   const base = baseFor(month);
@@ -28,7 +30,7 @@ export default function CpiForm({ action, initial }: { action: Action; initial: 
     "aria-describedby": errors[name] ? `${name}-error` : hint ? `${name}-hint` : undefined,
   });
 
-  return <form action={formAction} className={styles.form} id="cpi-entry">
+  return <form {...formActionKept} className={styles.form} id="cpi-entry">
     <Field name="month" label="Month (yyyy-mm)" hint="Recording a month that exists replaces it." error={errors.month?.[0]}>
       <Input {...aria("month", true)} required placeholder="2026-09" inputMode="numeric"
         value={month} onChange={(event) => setMonth(event.target.value)} />

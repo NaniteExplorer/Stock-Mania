@@ -14,7 +14,7 @@
 .trigger[aria-expanded="true"] { border-color:var(--accent); }
 .trigger[aria-invalid="true"] { border-color:var(--loss); background:var(--loss-bg); }
 .trigger:disabled { background:var(--bg-subtle); border-color:var(--border); color:var(--fg-disabled); box-shadow:none; cursor:not-allowed; }
-.trigger[data-placeholder] .value { color:var(--fg-disabled); }
+.trigger[data-placeholder] .value { color:var(--fg-muted); }
 .value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chevron { flex:none; color:var(--fg-muted); transition:transform var(--t-fast) var(--ease); }
 .trigger[aria-expanded="true"] .chevron { transform:rotate(180deg); }

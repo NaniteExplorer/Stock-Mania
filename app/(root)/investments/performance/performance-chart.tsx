@@ -7,7 +7,7 @@ import { formatMoney } from "@/ui/format";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableRow } from "../../../../components/ui/table";
 
 const SERIES: readonly SeriesMeta[] = [
-  { id: "investedAmount", label: "Invested" },
+  { id: "investedAmount", label: "Cost of units held" },
   { id: "marketValue", label: "Market value" },
   { id: "realisedPnl", label: "Realised P&L" },
   { id: "unrealisedPnl", label: "Unrealised P&L" },

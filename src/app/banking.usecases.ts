@@ -1587,6 +1587,11 @@ export class PostImportBatch
       rows.filter((row) => !row.matchedTransactionId).map((row) => stagedRowFingerprint(account.id, row)),
     );
 
+    // A liability's opening row is reversed against equity (see sidesFor).
+    const openingEquityId = account.type === AccountType.LIABILITY
+      ? (await this.accounts.findByCode(input.userId, AccountCode.parse(SystemAccountCodes.openingBalances)))?.id ?? null
+      : null;
+
     for (const row of rows) {
       // Already posted by an earlier run of this use case — a batch may be posted
       // twice if the first attempt failed part way, and re-posting must not
@@ -1594,7 +1599,7 @@ export class PostImportBatch
       if (row.matchedTransactionId) continue;
       if (alreadyRecorded.has(stagedRowFingerprint(account.id, row))) continue;
 
-      const sides = PostImportBatch.sidesFor(row, account);
+      const sides = PostImportBatch.sidesFor(row, account, openingEquityId);
       if (!sides) {
         problems.push({ rowId: row.id, reason: "No category or counter-account chosen.", needsUser: true });
         continue;
@@ -1720,9 +1725,20 @@ export class PostImportBatch
   static sidesFor(
     row: StagedRow,
     account: Account,
+    openingEquityId: AccountId | null = null,
   ): { from: AccountId; to: AccountId } | null {
     if (!row.proposedAccountId) return null;
-    return row.direction === "DEBIT"
+    // Wallet-sync amendment 2026-12-25 (liability opening sign). Rows speak cash
+    // flow (CREDIT = money into the account); an OPENING_BALANCE reads
+    // equity → account as a rise of the account's normal balance, which for a
+    // liability is *more owed*. For a liability against Equity:Opening the two
+    // disagree, so the arrow is reversed: a CREDIT row (card in credit) books a
+    // liability DEBIT. Assets and ordinary rows are untouched.
+    const reversed = openingEquityId !== null
+      && account.type === AccountType.LIABILITY
+      && row.proposedAccountId.equals(openingEquityId);
+    const outOfAccount = (row.direction === "DEBIT") !== reversed;
+    return outOfAccount
       ? { from: account.id, to: row.proposedAccountId }
       : { from: row.proposedAccountId, to: account.id };
   }
@@ -1980,7 +1996,9 @@ export class PlanBudgets implements UseCase<PlanBudgetsInput, { months: readonly
         const range = DateRange.monthOf(CalendarDate.parse(`${month}-01`));
         const [expenses, income] = await Promise.all([
           this.balanceQuery.flowsByAccount(input.userId, range, { type: "EXPENSE", rollUp: true }),
-          this.balanceQuery.flowsByAccount(input.userId, range, { type: "INCOME", rollUp: true }),
+          this.balanceQuery.flowsByAccount(input.userId, range, // Leaf flows only: a rolled-up parent already holds its children, so
+          // summing a rolled-up list would count every child twice.
+          { type: "INCOME", rollUp: false }),
         ]);
         const spentByAccount = new Map(
           expenses.map((flow) => [flow.accountId.value, flow.amount]),
@@ -2128,6 +2146,11 @@ export interface CardSummary {
   /** What the last generated statement says is due, and by when. */
   readonly statement: CardStatement;
   readonly daysToDue: number;
+  /**
+   * The closed statement has been paid off (payments since it closed cover what
+   * it billed). A settled card is never "overdue", whatever the date.
+   */
+  readonly settled: boolean;
 }
 
 /**
@@ -2207,6 +2230,22 @@ export class ListCards implements UseCase<{ userId: UserId; asOf: CalendarDate }
           }),
         ]);
 
+        // Payments after the statement closed are not on it, so "paid" is the
+        // billed closing balance less what has been paid in since.
+        let paidSince = Money.zero(account.currency);
+        if (closed.through.isBefore(input.asOf)) {
+          const since = await this.journal.find(input.userId, {
+            accountIds: [account.id],
+            range: DateRange.of(closed.through.plusDays(1), input.asOf),
+            limit: Count(5000),
+          });
+          for (const txn of since.transactions) {
+            for (const posting of txn.postings()) {
+              if (posting.accountId.equals(account.id) && posting.isDebit) paidSince = paidSince.plus(posting.amount);
+            }
+          }
+        }
+
         return {
           card,
           owed,
@@ -2215,6 +2254,7 @@ export class ListCards implements UseCase<{ userId: UserId; asOf: CalendarDate }
           cycle: current,
           statement,
           daysToDue: input.asOf.daysUntil(closed.dueOn),
+          settled: !statement.closing.minus(paidSince).isPositive,
         };
       }),
     );
@@ -2460,8 +2500,25 @@ export class AccrueCardCharges
     const cycle = card.cycleFor(input.statementDate);
     const previous = terms.cycle.cycleContaining(cycle.from.plusDays(-1));
 
-    // Interest is charged only on what was carried past the previous due date.
-    const carried = await this.balances.balanceOf(input.userId, card.id, previous.dueOn);
+    // Interest is charged only on the previous *statement* left unpaid at its due
+    // date. The raw balance on the due date also holds this cycle's new spending,
+    // which is inside its interest-free period, so reading it charged interest to
+    // a cardholder who had paid the statement in full.
+    const statementBalance = await this.balances.balanceOf(input.userId, card.id, previous.through);
+    let paidByDue = Money.zero(account.currency);
+    if (previous.through.isBefore(previous.dueOn)) {
+      const grace = await this.journal.find(input.userId, {
+        accountIds: [card.id],
+        range: DateRange.of(previous.through.plusDays(1), previous.dueOn),
+        limit: Count(5000),
+      });
+      for (const txn of grace.transactions) {
+        for (const posting of txn.postings()) {
+          if (posting.accountId.equals(card.id) && posting.isDebit) paidByDue = paidByDue.plus(posting.amount);
+        }
+      }
+    }
+    const carried = statementBalance.minus(paidByDue);
     const dailyBalances: { on: CalendarDate; owed: Money }[] = [];
     if (carried.isPositive) {
       for (let cursor = previous.dueOn; cursor.isOnOrBefore(cycle.through); cursor = cursor.plusDays(1)) {
@@ -2488,6 +2545,9 @@ export class AccrueCardCharges
     const transactionIds: string[] = [];
     let fees = Money.zero(account.currency);
     let gst = finance.gstOnInterest;
+    // A refused posting used to vanish and the caller was told the charge was
+    // booked; the first refusal is now returned.
+    let refused: AppError | undefined;
 
     const post = async (amount: Money, to: Account, narration: string) => {
       if (!amount.isPositive) return;
@@ -2501,6 +2561,7 @@ export class AccrueCardCharges
         chargeDeductibility: "NOT_DEDUCTIBLE",
       });
       if (result.ok) transactionIds.push(result.value.transactionId.value);
+      else refused ??= result.error;
     };
 
     await post(finance.interest, interestAccount, `Finance charge — ${cycle.label}`);
@@ -2523,6 +2584,7 @@ export class AccrueCardCharges
       await post(feeGst, feeAccount, `GST on annual fee — ${cycle.label}`);
     }
 
+    if (refused) return Err(refused);
     return Ok({ interest: finance.interest, fees, gst, transactionIds });
   }
 }

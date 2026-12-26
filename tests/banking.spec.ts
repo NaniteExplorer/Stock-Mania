@@ -659,7 +659,7 @@ check("April travel leftover is negative", april.envelopes[1].leftover, rupees("
 check("U02: leftover_pos truncates at zero", april.envelopes[1].leftoverPositive, rupees("0.00"));
 check("April has no previous month to charge", april.lastMonthOverspent, rupees("0.00"));
 check("total budgeted", april.totalBudgeted, rupees("15000.00"));
-check("to_budget = 100000 + 0 + 15000 − 0", april.toBudget, rupees("115000.00"));
+check("to_budget = 100000 + 0 − 15000 − 0", april.toBudget, rupees("85000.00"));
 
 const may = plan[1];
 check("food carried its 2000 forward", may.envelopes[0].carriedIn, rupees("2000.00"));
@@ -671,7 +671,7 @@ check(
   may.lastMonthOverspent,
   rupees("-2000.00"),
 );
-check("to_budget = 100000 − 2000 + 15000", may.toBudget, rupees("113000.00"));
+check("to_budget = 100000 − 2000 − 15000", may.toBudget, rupees("83000.00"));
 
 section("carryover changes the answer");
 
@@ -701,7 +701,7 @@ const buffered = budgets.plan([
     envelopes: [envelope(FOOD, "2026-06", "45000.00", "0.00", false)],
   },
 ]);
-check("buffered funds leave the month", buffered[0].toBudget, rupees("70000.00"));
+check("buffered funds leave the month", buffered[0].toBudget, rupees("-20000.00"));
 check("U01 warns when budgeted exceeds available", buffered[0].warnings.length, 1);
 
 section("utilisation");

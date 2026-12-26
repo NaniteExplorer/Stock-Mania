@@ -29,7 +29,9 @@ import {
 import type { FundingAccount } from "./add-deposit-form";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
 import { useInRowMenu, useRowMenuItem } from "./row-menu";
+import { dayLabel } from "./format";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Lifecycle actions for one FD/RD row (deposits redesign slice 2).
  *
@@ -79,7 +81,6 @@ export function DepositStatusBadge({ status }: { status: DepositStatus }) {
 export default function DepositLifecycle(props: LifecycleProps) {
   const [open, setOpen] = React.useState<SheetKind>(null);
   const { actions } = props;
-  const any = actions.closeEarly || actions.markMatured || actions.renew || actions.nextInstalment !== null;
 
   const rdOpen = props.terms.kind === "RECURRING_DEPOSIT" && (props.status === "ACTIVE" || props.status === "MATURITY_DUE");
   const nextEntry = rdOpen ? nextUnrecorded(props) : null;
@@ -108,11 +109,6 @@ export default function DepositLifecycle(props: LifecycleProps) {
         </span>
       )}
       {primary && <Button size="sm" variant="outline" onClick={() => setOpen(primary.sheet)}>{primary.label}</Button>}
-      {!any && (
-        <Button asChild variant="ghost" size="sm">
-          <Link href={`/accounts/${props.accountId}`}>View</Link>
-        </Button>
-      )}
 
       <Sheet open={open === "close"} onClose={() => setOpen(null)} eyebrow="Close early" title={props.name}>
         <CloseEarlyForm {...props} />
@@ -198,6 +194,7 @@ const money = (value: Money) => rupee(value);
 
 function CloseEarlyForm(props: LifecycleProps) {
   const { state, formAction, pending, error } = useLifecycle(closeDepositEarlyAction);
+  const formActionKept = useKeptForm(formAction, state);
   const contracted = Number(props.terms.rate).toString();
   const [closedOn, setClosedOn] = React.useState(props.today < props.maturesOn ? props.today : props.terms.openedOn);
   const [held, setHeld] = React.useState(contracted);
@@ -206,7 +203,7 @@ function CloseEarlyForm(props: LifecycleProps) {
   const noAccounts = props.accountsFailed || props.accounts.length === 0;
 
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <p className={styles.lede}>
         Banks recompute the interest at a lower rate: the card rate for the time you actually held it (if lower than yours), minus the penalty.
@@ -232,7 +229,7 @@ function CloseEarlyForm(props: LifecycleProps) {
             <dt className={styles.total}>You receive</dt><dd className={styles.total}>{money(breakdown.proceeds)}</dd>
           </dl>
         ) : (
-          <p className={styles.empty}>Enter a closure date between {props.terms.openedOn} and the day before {props.maturesOn}, and rates like 6.5, to see what you would receive.</p>
+          <p className={styles.empty}>Enter a closure date between {dayLabel(props.terms.openedOn)} and the day before {dayLabel(props.maturesOn)}, and rates like 6.5, to see what you would receive.</p>
         )}
       </div>
 
@@ -247,11 +244,12 @@ function CloseEarlyForm(props: LifecycleProps) {
 
 function MatureForm(props: LifecycleProps) {
   const { state, formAction, pending, error } = useLifecycle(markDepositMaturedAction);
+  const formActionKept = useKeptForm(formAction, state);
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <dl className={styles.breakdown}>
-        <dt>Matured on</dt><dd>{props.maturesOn}</dd>
+        <dt>Matured on</dt><dd>{dayLabel(props.maturesOn)}</dd>
         <dt className={styles.total}>Maturity value</dt><dd className={styles.total}>{props.maturityValue}</dd>
       </dl>
       <Field name="maturedOn" label="Money received on" hint="Leave blank if it arrived on the maturity date." error={error("maturedOn")}>
@@ -268,11 +266,12 @@ function MatureForm(props: LifecycleProps) {
 
 function RenewForm(props: LifecycleProps) {
   const { state, formAction, pending, error } = useLifecycle(renewDepositAction);
+  const formActionKept = useKeptForm(formAction, state);
   const [rollover, setRollover] = React.useState<"PRINCIPAL" | "PRINCIPAL_AND_INTEREST">("PRINCIPAL_AND_INTEREST");
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
-      <p className={styles.lede}>Closes this FD at maturity ({props.maturityValue}) and opens a new one on {props.maturesOn}, funded from it.</p>
+      <p className={styles.lede}>Closes this FD at maturity ({props.maturityValue}) and opens a new one on {dayLabel(props.maturesOn)}, funded from it.</p>
       <fieldset className={styles.toggles}>
         <legend className={styles.legend}>Roll over</legend>
         {(["PRINCIPAL_AND_INTEREST", "PRINCIPAL"] as const).map((value) => (
@@ -304,6 +303,7 @@ function RenewForm(props: LifecycleProps) {
 
 function PayManyForm(props: LifecycleProps) {
   const { state, formAction, pending, error } = useLifecycle(payRdInstalmentsAction);
+  const formActionKept = useKeptForm(formAction, state);
   const terms = props.terms.kind === "RECURRING_DEPOSIT" ? props.terms : null;
   const amount = terms ? Money.fromMinor(BigInt(terms.instalmentMinor)) : null;
   const dueOn = (n: number) => {
@@ -324,7 +324,7 @@ function PayManyForm(props: LifecycleProps) {
       return next;
     });
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <p className={styles.lede}>
         An instalment counts only once it is recorded here. Untick any you did not pay, and set the date each one actually left your account.
@@ -381,11 +381,12 @@ function nextUnrecorded(props: LifecycleProps): number | null {
 /** Record one RD instalment on any date up to today; same atomic path as bulk Pay. */
 function AddEntryForm(props: LifecycleProps & { instalmentNo: number }) {
   const { state, formAction, pending, error } = useLifecycle(payRdInstalmentsAction);
+  const formActionKept = useKeptForm(formAction, state);
   const terms = props.terms.kind === "RECURRING_DEPOSIT" ? props.terms : null;
   const amount = terms ? Money.fromMinor(BigInt(terms.instalmentMinor)) : null;
   const n = props.instalmentNo;
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <input type="hidden" name="instalment" value={n} />
       <p className={styles.lede}>
@@ -423,7 +424,7 @@ function InstalmentList(props: LifecycleProps) {
         {rows.map((row) => (
           <li key={row.n} className={styles.instalmentRow}>
             <span className={styles.instalmentMeta}>
-              <strong>No. {row.n}</strong> · {row.dueOn} · {amount}
+              <strong>No. {row.n}</strong> · {dayLabel(row.dueOn)} · {amount}
               <span className={row.state === "missed" || row.state === "due" ? styles.overdue : styles.stateTag}>{STATE_LABEL[row.state]}</span>
             </span>
             <InstalmentRowAction accountId={props.accountId} row={row} />
@@ -437,8 +438,9 @@ function InstalmentList(props: LifecycleProps) {
 function InstalmentRowAction({ accountId, row }: { accountId: string; row: InstalmentRow }) {
   const remove = row.state === "recorded" || row.state === "missed";
   const { state, formAction, pending } = useLifecycle(remove ? removeRdInstalmentRecordAction : markRdInstalmentMissedAction);
+  const formActionKept = useKeptForm(formAction, state);
   return (
-    <form action={formAction} className={styles.rowAction} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.rowAction} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={accountId} />
       <input type="hidden" name="instalmentNo" value={row.n} />
       <Button type="submit" size="sm" variant="ghost" loading={pending} disabled={state?.ok}
@@ -485,9 +487,10 @@ export function EditDepositButton({ deposit }: { deposit: EditableDeposit }) {
 
 function EditForm({ deposit }: { deposit: EditableDeposit }) {
   const { state, formAction, pending, error } = useLifecycle(editDepositAction);
+  const formActionKept = useKeptForm(formAction, state);
   const termsLocked = deposit.ended;
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={deposit.accountId} />
       <p className={styles.lede}>
         Amounts and the opening date shape money already recorded, so they can&apos;t be edited here — delete and add the deposit again instead.
@@ -592,6 +595,7 @@ export function DeleteDeposit({ accountId, name, summary }: { accountId: string;
 
 function DeleteForm({ accountId, name, summary, onCancel }: { accountId: string; name: string; summary: DeleteSummary | null; onCancel: () => void }) {
   const { state, formAction, pending } = useLifecycle(deleteDepositAction);
+  const formActionKept = useKeptForm(formAction, state);
   const [typed, setTyped] = React.useState("");
   const inputId = React.useId();
   const matches = typed.trim().length > 0 && typed.trim() === name.trim();
@@ -599,7 +603,7 @@ function DeleteForm({ accountId, name, summary, onCancel }: { accountId: string;
     return <p className={styles.error} role="alert">What this deposit holds could not be read, so it cannot be deleted right now. Reload the page to try again.</p>;
   }
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={accountId} />
       <p className={styles.lede}>This is permanent. Going with it:</p>
       <ul className={styles.removes}>
@@ -636,8 +640,9 @@ function DeleteForm({ accountId, name, summary, onCancel }: { accountId: string;
 
 function MissForm(props: LifecycleProps & { onCancel: () => void }) {
   const { state, formAction, pending } = useLifecycle(markRdInstalmentMissedAction);
+  const formActionKept = useKeptForm(formAction, state);
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <input type="hidden" name="instalmentNo" value={props.actions.nextInstalment ?? ""} />
       <p className={styles.lede}>A missed instalment earns nothing and lowers the maturity value. No money moves. Your bank may also charge a small default fee; record that as a normal expense.</p>

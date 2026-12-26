@@ -375,6 +375,20 @@ export class GoldHoldingAnalytics implements UseCase<GoldAnalyticsInput, GoldAna
     );
     const isLeaseLot = (lot: Lot): boolean => leaseTxnIds.has(lot.props.openedByTransactionId);
 
+    /*
+     * GST paid on purchases (0051). Lease accruals pay none and are skipped. A buy
+     * whose charges were saved as one total, or never recorded while non-zero
+     * charges may exist, cannot say how much GST it held — any such buy blanks the
+     * total instead of a partial sum reading as the whole.
+     */
+    const purchaseTrades = trades.filter((trade) => trade.side === "BUY" && !leaseTxnIds.has(trade.transactionId));
+    const gst = {
+      total: Money.total(purchaseTrades.map((trade) => trade.chargeBreakdown?.gst ?? zero), currency),
+      unsplitBuys: purchaseTrades.filter((trade) =>
+        trade.chargesStatus === "FUSED" || (trade.chargesStatus === "UNKNOWN") || (!trade.chargesStatus && !trade.charges.isZero),
+      ).length,
+    };
+
     const openLots = allLots.filter((lot) => !lot.isExhausted);
     const openLeaseLots = openLots.filter(isLeaseLot);
     const openPurchasedLots = openLots.filter((lot) => !isLeaseLot(lot));
@@ -725,13 +739,15 @@ export class GoldHoldingAnalytics implements UseCase<GoldAnalyticsInput, GoldAna
       xirr: closedAt(marketValue, "Holding valued at the buy-back rate"),
       priceXirr: closedAt(priceOnlyValue, "Bought grams valued at the buy-back rate"),
 
-      gstPaid: null,
-      gstPaidReason:
-        `A trade records one tax-inclusive charges figure, so the GST inside it cannot be ` +
-        `separated from brokerage, delivery or storage fees. Rather than back-solving a 3% ` +
-        `share that would be wrong for anyone whose platform bundles other costs into the ` +
-        `same line, it is left blank — the tax is inside ${investedCost.toDecimalString()} ` +
-        `of cash paid, and every figure here is already net of it.`,
+      // 0051: GST has its own column on trades written since; older buys stay unsplit (D3).
+      gstPaid: gst.unsplitBuys === 0 ? gst.total : null,
+      gstPaidReason: gst.unsplitBuys === 0
+        ? null
+        : `${gst.unsplitBuys} purchase${gst.unsplitBuys === 1 ? " was" : "s were"} saved with one ` +
+          `tax-inclusive charges figure, so the GST inside cannot be separated from platform, ` +
+          `delivery or storage fees. Rather than back-solving a 3% share, it is left blank — the ` +
+          `tax is inside ${investedCost.toDecimalString()} of cash paid, and every figure here is ` +
+          `already net of it. Re-enter those buys with GST on its own line to see it.`,
 
       breakEvenPricePerGram,
       benchmarkBreakEvenPricePerGram,

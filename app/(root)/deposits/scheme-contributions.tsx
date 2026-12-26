@@ -33,7 +33,9 @@ import { parseSchemeCsv, type SchemeRowInput } from "./scheme-schema";
 import type { SchemeRowKind, SchemeRowSource, SipMode } from "@/domain/scheme-contribution";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
 import { useRowMenuItem } from "./row-menu";
+import { dayLabel, percentLabel, unitsLabel } from "./format";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * PPF / EPF / NPS contributions on /deposits (slice 3): Add entry, Contributions
  * (history with edit, remove, skip), SIP, and a bulk backfill sheet with a
@@ -144,6 +146,16 @@ type SheetKind = "add" | "history" | "sip" | "backfill" | "close" | "rates" | "o
 const NOT_TRACKED = "";
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const fmt = (decimal: string) => rupee(Money.fromRupees(decimal || "0"));
+/** A typed amount as Money for a live preview; blank or malformed counts as zero (the server validates). */
+export function draftMoney(value: string | undefined): Money {
+  const text = (value ?? "").trim();
+  if (text === "") return Money.zero();
+  try {
+    return Money.fromRupees(text);
+  } catch {
+    return Money.zero();
+  }
+}
 /** A difference with an explicit sign: "+" when above zero; rupee() already marks a negative. */
 const signed = (decimal: string) => {
   const money = Money.fromRupees(decimal);
@@ -234,7 +246,7 @@ export default function SchemeContributions(props: SchemeProps) {
       {!props.ended && <Button size="sm" variant="outline" onClick={() => setOpen("add")}>Add entry</Button>}
       {/* "Payments" on both RD and scheme rows (2026-12-22, owner request for one vocabulary); secondary actions live in the row's "⋯" menu. */}
 
-      <Sheet open={open === "add"} onClose={close} eyebrow={editing ? `Edit ${editing.on}` : "Add entry"} title={props.name}>
+      <Sheet open={open === "add"} onClose={close} eyebrow={editing ? `Edit ${dayLabel(editing.on)}` : "Add entry"} title={props.name}>
         <AddForm key={editing?.id ?? editing?.on ?? "new"} {...props} editing={editing} />
       </Sheet>
       <Sheet open={open === "history"} onClose={close} eyebrow="Payments" title={props.name}>
@@ -283,19 +295,20 @@ export default function SchemeContributions(props: SchemeProps) {
 /** PPF premature closure: allowed after five complete FYs; every year's interest at 1% less. */
 function ClosePpfForm(props: SchemeProps & { closure: PpfClosureView }) {
   const { state, formAction, pending, error } = useScheme(closePpfEarlyAction);
+  const formActionKept = useKeptForm(formAction, state);
   const { closure } = props;
   if (!closure.eligible) {
     return (
       <div className={styles.body}>
         <p className={styles.lede}>
-          A PPF can be closed early only after five complete financial years — for this account, from <strong>{closure.earliestOn}</strong>.
+          A PPF can be closed early only after five complete financial years — for this account, from <strong>{dayLabel(closure.earliestOn)}</strong>.
           Until then the money stays locked in (partial withdrawals aside).
         </p>
       </div>
     );
   }
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <p className={styles.lede}>
         Allowed for serious illness, higher education or a change of residency. Interest for every year since opening is recomputed at 1% less, up to the end of last month.
@@ -325,6 +338,7 @@ function ClosePpfForm(props: SchemeProps & { closure: PpfClosureView }) {
 
 function AddForm(props: SchemeProps & { editing: SchemeRowView | null }) {
   const { state, formAction, pending, error } = useScheme(addSchemeContributionAction);
+  const formActionKept = useKeptForm(formAction, state);
   const [key] = React.useState(newKey);
   const edit = props.editing;
   const [kind, setKind] = React.useState<string>(edit && edit.kind !== "SIP_SKIP" && edit.kind !== "INTEREST_CREDIT" ? edit.kind : "CONTRIBUTION");
@@ -334,7 +348,7 @@ function AddForm(props: SchemeProps & { editing: SchemeRowView | null }) {
     ...(props.kind === "NPS" ? [] : [{ value: "PASSBOOK_YEAR", label: "Passbook total for a year" }]),
   ];
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       <input type="hidden" name="requestKey" value={key} />
       {edit?.id && !edit.derived && <input type="hidden" name="replaceRowId" value={edit.id} />}
@@ -376,11 +390,12 @@ function AddForm(props: SchemeProps & { editing: SchemeRowView | null }) {
 /** NPS: one Wallet payment covers both tiers; this share of it is moved on to Tier II. */
 function SplitForm({ accountId, split }: { accountId: string; split: NpsSplitView }) {
   const { state, formAction, pending, error } = useScheme(setDepositSplitAction);
+  const formActionKept = useKeptForm(formAction, state);
   if (split.tier2.length === 0) {
     return <p className={styles.lede}>Add your NPS Tier II account as a deposit first (kind NPS, tier II); then choose how much of each payment goes to it.</p>;
   }
   return (
-    <form action={formAction} className={styles.body}>
+    <form {...formActionKept} className={styles.body}>
       <p className={styles.lede}>
         Each NPS payment synced from Wallet is split: this share moves from Tier I to Tier II as a Tier II contribution; the rest stays
         in Tier I. Payments already linked keep their split. Clear the share to stop splitting.
@@ -415,8 +430,7 @@ const RATE_SOURCE: Record<RateYearView["source"], string> = {
 
 /** "7.78% avg (7.90 / 7.80 / 7.60)" for a year whose rate changed mid-year. */
 function averageText(percent: string, percents: readonly string[]): string {
-  const two = (value: string) => Number(value).toFixed(2);
-  return `${two(percent)}% avg (${percents.map(two).join(" / ")})`;
+  return `${percentLabel(percent)} avg (${percents.map(percentLabel).join(" / ")})`;
 }
 
 /** Dated rate history: one row per financial year — its rate, where the rate came from, and the interest it earned. */
@@ -442,7 +456,7 @@ function RatesTable({ accountId, rates, rows }: { accountId: string; rates: read
             const panel = open?.year === year.financialYear ? open.panel : null;
             const rateText = year.percents && year.percents.length > 1 && year.percent
               ? averageText(year.percent, year.percents)
-              : year.percent ? `${Number(year.percent).toFixed(2)}% a year` : "No rate";
+              : year.percent ? `${percentLabel(year.percent)} a year` : "No rate";
             return (
               <li key={year.financialYear} className={styles.year}>
                 <div className={styles.yearHead}>
@@ -476,12 +490,12 @@ function RatesTable({ accountId, rates, rows }: { accountId: string; rates: read
                     {yearCredits.map((row, index) => (
                       <li key={row.id ?? `${row.on}:${index}`} className={styles.instalmentRow}>
                         <span className={styles.instalmentMeta}>
-                          <span>{row.on}</span>
+                          <span>{dayLabel(row.on)}</span>
                           <strong>{fmt(row.amount)}</strong>
                           <span className={styles.stateTag}>{row.source === "WALLET" ? "from Wallet" : "Recorded"}</span>
                         </span>
                         {row.source !== "WALLET" && row.id && (
-                          <RowAction action={removeSchemeContributionAction} fields={{ accountId, rowId: row.id }} label="Remove" />
+                          <RowAction action={removeSchemeContributionAction} fields={{ accountId, rowId: row.id }} label="Remove" confirm={`Remove interest of ${fmt(row.amount)} on ${dayLabel(row.on)}?`} />
                         )}
                       </li>
                     ))}
@@ -515,10 +529,11 @@ function ActualInterestForm({ accountId, financialYear, onCancel }: { accountId:
     return result;
   }, []);
   const { state, formAction, pending, error } = useScheme(submit);
+  const formActionKept = useKeptForm(formAction, state);
   const inputRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => inputRef.current?.focus(), []);
   return (
-    <form action={formAction} className={`${styles.body} ${styles.flush}`} aria-busy={pending || undefined} aria-label={`Actual interest for ${financialYear}`}>
+    <form {...formActionKept} className={`${styles.body} ${styles.flush}`} aria-busy={pending || undefined} aria-label={`Actual interest for ${financialYear}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <input type="hidden" name="financialYear" value={financialYear} />
       <Field name="amount" label={`Interest credited in ${financialYear} (₹)`} required hint="The figure on your passbook for that year." error={error("amount") ?? error("financialYear")}>
@@ -535,10 +550,11 @@ function ActualInterestForm({ accountId, financialYear, onCancel }: { accountId:
 
 function YearRateForm({ accountId, year, onCancel }: { accountId: string; year: RateYearView; onCancel: () => void }) {
   const { state, formAction, pending } = useScheme(setYearRateAction);
+  const formActionKept = useKeptForm(formAction, state);
   const inputRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => inputRef.current?.focus(), []);
   return (
-    <form action={formAction} className={styles.inlineForm} aria-busy={pending || undefined} aria-label={`Rate for ${year.financialYear}`}>
+    <form {...formActionKept} className={styles.inlineForm} aria-busy={pending || undefined} aria-label={`Rate for ${year.financialYear}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <input type="hidden" name="financialYear" value={year.financialYear} />
       <Input
@@ -558,10 +574,27 @@ function YearRateForm({ accountId, year, onCancel }: { accountId: string; year: 
   );
 }
 
-function RowAction({ action, fields, label, variant = "ghost" }: { action: (p: DepositActionState | null, d: FormData) => Promise<DepositActionState>; fields: Record<string, string>; label: string; variant?: "ghost" | "outline" }) {
+/** `confirm`: arm first, then "Confirm remove" / "Keep" (same pattern as the credit-health panel). */
+function RowAction({ action, fields, label, variant = "ghost", confirm }: { action: (p: DepositActionState | null, d: FormData) => Promise<DepositActionState>; fields: Record<string, string>; label: string; variant?: "ghost" | "outline"; confirm?: string }) {
   const { state, formAction, pending } = useScheme(action);
+  const formActionKept = useKeptForm(formAction, state);
+  const [armed, setArmed] = React.useState(false);
+  if (confirm && !armed && !state?.ok) {
+    return <Button size="sm" variant={variant} type="button" onClick={() => setArmed(true)} aria-label={confirm.replace(/\?$/, "")}>{label}</Button>;
+  }
+  if (confirm && armed && !state?.ok) {
+    return (
+      <form {...formActionKept} className={styles.rowAction} aria-label={confirm}>
+        {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+        <span className={styles.srOnly} role="status">{confirm}</span>
+        <Button size="sm" variant="destructive" type="submit" loading={pending} disabled={pending}>Confirm remove</Button>
+        <Button size="sm" variant="ghost" type="button" onClick={() => setArmed(false)}>Keep</Button>
+        {state && !state.ok && <span className={styles.error} role="alert">{state.message}</span>}
+      </form>
+    );
+  }
   return (
-    <form action={formAction} className={styles.rowAction}>
+    <form {...formActionKept} className={styles.rowAction}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <Button size="sm" variant={variant} type="submit" loading={pending} disabled={state?.ok}>{label}</Button>
       {state && !state.ok && <span className={styles.error} role="alert">{state.message}</span>}
@@ -574,16 +607,16 @@ function History(props: SchemeProps & { onEdit: (row: SchemeRowView) => void }) 
   const rows = [...props.rows].filter((row) => row.kind !== "INTEREST_CREDIT").reverse();
   if (rows.length === 0) return <p className={styles.empty}>Nothing recorded yet. Use Add entry, set up a SIP, or backfill past payments.</p>;
   const tag = (row: SchemeRowView) =>
-    row.kind === "SIP_SKIP" ? "Skipped" : row.derived ? "SIP · auto · assumed" : row.kind === "OPENING_BALANCE" ? "Opening · recorded" : row.kind === "PASSBOOK_YEAR" ? `Passbook ${row.financialYear} · recorded` : row.sipDueOn ? "SIP · recorded" : "Recorded";
+    row.kind === "SIP_SKIP" ? "Skipped" : row.derived ? "Assumed SIP payment" : row.kind === "OPENING_BALANCE" ? "Opening balance" : row.kind === "PASSBOOK_YEAR" ? `Passbook total ${row.financialYear}` : row.sipDueOn ? "SIP payment" : "Recorded";
   return (
     <ul className={styles.instalmentList} aria-label="Contributions, newest first">
       {rows.map((row, index) => (
         <li key={`${row.id ?? "d"}-${row.on}-${index}`} className={styles.instalmentRow}>
           <span className={styles.instalmentMeta}>
-            <span>{row.on}</span>
+            <span>{dayLabel(row.on)}</span>
             {row.kind !== "SIP_SKIP" && <strong>{fmt(row.amount)}</strong>}
-            {props.kind === "EPF" && row.kind !== "SIP_SKIP" && <span>E {fmt(row.employee)} · R {fmt(row.employer)} · V {fmt(row.voluntary)}</span>}
-            {props.kind === "NPS" && row.kind === "CONTRIBUTION" && (row.units ? <span>{row.units} u {row.npsScheme ?? ""}</span> : <span className={styles.pending}>Units pending</span>)}
+            {props.kind === "EPF" && row.kind !== "SIP_SKIP" && <span>Employee {fmt(row.employee)} · Employer {fmt(row.employer)} · VPF {fmt(row.voluntary)}</span>}
+            {props.kind === "NPS" && row.kind === "CONTRIBUTION" && (row.units ? <span>{unitsLabel(row.units)}{row.npsScheme ? ` · scheme ${row.npsScheme}` : ""}</span> : <span className={styles.pending}>Units pending</span>)}
             {tag(row) && <span className={styles.stateTag}>{tag(row)}</span>}
           </span>
           <span className={styles.instalmentMeta}>
@@ -597,7 +630,7 @@ function History(props: SchemeProps & { onEdit: (row: SchemeRowView) => void }) 
             ) : (
               <>
                 {!row.legacy && <Button size="sm" variant="ghost" onClick={() => props.onEdit(row)}>Edit</Button>}
-                <RowAction action={removeSchemeContributionAction} fields={{ accountId: props.accountId, rowId: row.id ?? "" }} label="Remove" />
+                <RowAction action={removeSchemeContributionAction} fields={{ accountId: props.accountId, rowId: row.id ?? "" }} label="Remove" confirm={`Remove ${fmt(row.amount)} on ${dayLabel(row.on)}?`} />
               </>
             )}
           </span>
@@ -609,6 +642,7 @@ function History(props: SchemeProps & { onEdit: (row: SchemeRowView) => void }) 
 
 function SipForm(props: SchemeProps) {
   const { state, formAction, pending, error } = useScheme(configureSchemeSipAction);
+  const formActionKept = useKeptForm(formAction, state);
   const [stop, setStop] = React.useState(false);
   const sip = props.sip;
   // Wallet is chosen only through "Sync from Wallet", as in the add form; the tabs are Auto | Manual.
@@ -616,7 +650,7 @@ function SipForm(props: SchemeProps) {
   const [manualMode, setManualMode] = React.useState<SipMode>(sip?.mode === "MANUAL" ? "MANUAL" : "AUTO");
   const mode: SipMode = sync ? "WALLET" : manualMode;
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={props.accountId} />
       {!stop && <input type="hidden" name="mode" value={mode} />}
       {!stop && (
@@ -638,7 +672,7 @@ function SipForm(props: SchemeProps) {
       )}
       <p className={styles.lede}>
         {mode === "AUTO"
-          ? "Auto: like an auto-debit RD, every due date up to today counts as paid (auto · assumed) until you skip or edit it in Contributions."
+          ? "Auto: like an auto-debit RD, every due date up to today counts as paid (assumed) until you skip or edit it in Contributions."
           : mode === "WALLET"
             ? "Counts only payments synced from your linked Wallet account."
             : "Manual: nothing is assumed. Record each payment with Add entry, or use Backfill for many at once."}
@@ -716,8 +750,11 @@ const fyOf = (date: string) => {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 };
 
+const PPF_YEARLY_CAP = Money.fromRupees("150000");
+
 function Backfill(props: SchemeProps) {
   const { state, formAction, pending } = useScheme(backfillSchemeAction);
+  const formActionKept = useKeptForm(formAction, state);
   const [key] = React.useState(newKey);
   const [tab, setTab] = React.useState<"generate" | "paste">("generate");
   const [rows, setRows] = React.useState<DraftRow[]>([]);
@@ -737,10 +774,11 @@ function Backfill(props: SchemeProps) {
     setRows(parsed.rows.map((row) => ({ ...row, key: newKey() })));
   };
   const update = (k: string, field: keyof SchemeRowInput, value: string) => setRows((all) => all.map((row) => (row.key === k ? { ...row, [field]: value } : row)));
-  const total = (row: DraftRow) => (epf ? [row.employee, row.employer, row.voluntary] : [row.amount]).reduce((sum, v) => sum + (Number(v) || 0), 0);
-  const byYear = new Map<string, number>();
-  for (const row of rows) byYear.set(fyOf(row.on), (byYear.get(fyOf(row.on)) ?? 0) + total(row));
-  const overCap = props.kind === "PPF" ? [...byYear.entries()].filter(([, v]) => v > 150000) : [];
+  // Money arithmetic, never JS floats (RULES money precision; audit D).
+  const total = (row: DraftRow) => Money.total((epf ? [row.employee, row.employer, row.voluntary] : [row.amount]).map(draftMoney));
+  const byYear = new Map<string, Money>();
+  for (const row of rows) byYear.set(fyOf(row.on), (byYear.get(fyOf(row.on)) ?? Money.zero()).plus(total(row)));
+  const overCap = props.kind === "PPF" ? [...byYear.entries()].filter(([, v]) => v.isGreaterThan(PPF_YEARLY_CAP)) : [];
   const payload = JSON.stringify(rows.map((row) => ({ on: row.on, amount: row.amount, employee: row.employee, employer: row.employer, voluntary: row.voluntary, units: row.units, nav: row.nav, npsScheme: row.npsScheme })));
 
   return (
@@ -786,7 +824,7 @@ function Backfill(props: SchemeProps) {
       )}
 
       {rows.length > 0 && (
-        <form action={formAction} className={`${styles.body} ${styles.flush}`} aria-busy={pending || undefined}>
+        <form {...formActionKept} className={`${styles.body} ${styles.flush}`} aria-busy={pending || undefined}>
           <input type="hidden" name="accountId" value={props.accountId} />
           <input type="hidden" name="requestKey" value={key} />
           <input type="hidden" name="source" value={tab === "paste" ? "IMPORT" : "BACKFILL"} />
@@ -819,10 +857,10 @@ function Backfill(props: SchemeProps) {
           </div>
           <dl className={styles.breakdown}>
             {[...byYear.entries()].sort().map(([fy, v]) => (
-              <React.Fragment key={fy}><dt>{fy}</dt><dd>{rupee(Money.fromRupees(v.toFixed(2)))}</dd></React.Fragment>
+              <React.Fragment key={fy}><dt>{fy}</dt><dd>{rupee(v)}</dd></React.Fragment>
             ))}
             <dt className={styles.total}>Total ({rows.length} rows)</dt>
-            <dd className={styles.total}>{rupee(Money.fromRupees([...byYear.values()].reduce((a, b) => a + b, 0).toFixed(2)))}</dd>
+            <dd className={styles.total}>{rupee(Money.total([...byYear.values()]))}</dd>
           </dl>
           {overCap.length > 0 && <p className={styles.error} role="alert">Over the ₹1,50,000 PPF limit in {overCap.map(([fy]) => fy).join(", ")}. The save will be refused.</p>}
           <PaidFrom accounts={props.accounts} failed={props.accountsFailed} />
@@ -832,6 +870,48 @@ function Backfill(props: SchemeProps) {
           </div>
         </form>
       )}
+    </div>
+  );
+}
+
+/*
+ * Inline sections for /deposits/[depositId] (audit D): the same workflows the row
+ * sheets host, laid out on the page. Editing a row still opens the Add-entry sheet.
+ */
+
+/** Contributions tab: the payment history with edit, skip and confirmed remove. */
+export function SchemeHistoryPanel(props: SchemeProps) {
+  const [editing, setEditing] = React.useState<SchemeRowView | null>(null);
+  return (
+    <>
+      <History {...props} onEdit={setEditing} />
+      <Sheet open={editing !== null} onClose={() => setEditing(null)} eyebrow={editing ? `Edit ${dayLabel(editing.on)}` : "Edit"} title={props.name}>
+        {editing && <AddForm key={editing.id ?? editing.on} {...props} editing={editing} />}
+      </Sheet>
+    </>
+  );
+}
+
+/** Rates tab: rate history per financial year and, for PPF/EPF, the official rates. */
+export function SchemeRatesPanel(props: SchemeProps) {
+  if (!props.rates) return <p className={styles.empty}>This scheme is priced from a NAV, so it has no yearly rate.</p>;
+  return (
+    <div className={styles.body}>
+      <RatesTable accountId={props.accountId} rates={props.rates} rows={props.rows} />
+      {props.officialRates !== undefined && (props.kind === "PPF" || props.kind === "EPF") && (
+        <OfficialRates rates={props.officialRates} defaultScheme={props.kind} />
+      )}
+    </div>
+  );
+}
+
+/** Plan tab (NPS): investment plan and the Tier I / II split. */
+export function SchemePlanPanel(props: SchemeProps) {
+  return (
+    <div className={styles.body}>
+      {props.npsPlan && <NpsPlanForm accountId={props.accountId} plan={props.npsPlan} />}
+      {props.npsSplit && <SplitForm accountId={props.accountId} split={props.npsSplit} />}
+      {!props.npsPlan && !props.npsSplit && <p className={styles.empty}>No plan settings for this account.</p>}
     </div>
   );
 }

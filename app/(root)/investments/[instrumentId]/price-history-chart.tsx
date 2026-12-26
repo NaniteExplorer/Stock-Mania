@@ -32,6 +32,7 @@ import { useRouter } from "next/navigation";
 import { Chart, LineSeries, type SeriesPoint } from "@/ui/charts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { Button } from "@/components/ui/button";
+import { minorToDecimalText } from "../display-format";
 
 export interface PriceHistoryPoint {
   /** ISO date. */
@@ -191,8 +192,8 @@ export default function PriceHistoryChart({
             onClick={() => setRange(option.id)}
             className={
               active
-                ? "focus-brand rounded-lg border border-brand-500/70 bg-brand-500/10 px-2.5 py-1 text-xs font-medium text-brand-200"
-                : "focus-brand rounded-lg border border-(--border) px-2.5 py-1 text-xs font-medium text-(--fg-secondary) transition-colors hover:text-(--fg)"
+                ? "focus-brand border border-brand-500/70 bg-brand-500/10 px-2.5 py-1 text-xs font-medium text-brand-200"
+                : "focus-brand border border-(--border) px-2.5 py-1 text-xs font-medium text-(--fg-secondary) transition-colors hover:text-(--fg)"
             }
           >
             {option.id}
@@ -215,12 +216,12 @@ export default function PriceHistoryChart({
   const badges = (
     <div className="mb-3 flex flex-wrap gap-2">
       {quoteStale && (
-        <span className="rounded border border-(--warn)/50 bg-(--warn)/10 px-2 py-1 text-[11px] text-(--warn)">
+        <span className="border border-(--warn)/50 bg-(--warn)/10 px-2 py-1 text-[11px] text-(--warn)">
           Quote key {quoteKey ?? symbol} has stopped resolving. The holding is still valued at its last known close.
         </span>
       )}
       {live && (
-        <span className="rounded border border-(--border) px-2 py-1 text-[11px] text-(--fg-secondary)">
+        <span className="border border-(--border) px-2 py-1 text-[11px] text-(--fg-secondary)">
           Latest stored close {live.on}
         </span>
       )}
@@ -236,11 +237,11 @@ export default function PriceHistoryChart({
   );
 
   const empty = error ? (
-    <p role="alert" className="rounded-lg border border-(--loss)/40 bg-(--loss)/[0.06] p-4 text-sm text-(--loss)">
+    <p role="alert" className="border border-(--loss)/40 bg-(--loss)/[0.06] p-4 text-sm text-(--loss)">
       {error}
     </p>
   ) : drawn < 2 ? (
-    <p className="rounded-lg border border-(--border)/70 p-4 text-sm text-(--fg-muted)">
+    <p className="border border-(--border)/70 p-4 text-sm text-(--fg-muted)">
       {drawn === 0 ? "No daily history is stored" : "Only one closing observation is stored"} for {symbol}. Daily closes
       are loading from the earliest purchase date; a single point cannot show performance.
     </p>
@@ -271,7 +272,7 @@ export default function PriceHistoryChart({
                   <TableRow key={String(point.x)} className="border-t border-(--border-subtle)">
                     <TableCell className="text-(--fg-secondary)">{String(point.x)}</TableCell>
                     <TableCell className="tnum text-right text-(--fg)">
-                      {point.close === undefined ? "—" : (Number(point.close) / 100).toFixed(2)}
+                      {point.close === undefined ? "—" : typeof point.close === "number" ? minorToDecimalText(point.close, currency) : "—"}
                     </TableCell>
                   </TableRow>
                 ))}

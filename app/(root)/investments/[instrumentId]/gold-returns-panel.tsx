@@ -17,10 +17,10 @@ function xirrFigure(value: Xirr): FigureValue {
  * Three deliberate refusals live here:
  *
  *   1. An undefined XIRR renders its reason, never `0.00%` — see {@link XirrValue}.
- *   2. GST is **not** shown, because it is not derivable: a trade persists one
- *      fused, tax-inclusive charges figure, so `gstPaid` is always `null` today.
- *      Back-solving 3% would invent a split the user never entered. The reason
- *      is rendered in its place.
+ *   2. GST is shown only when every purchase kept it on its own line (migration
+ *      0051, avg-buy-price-incl-excl-tax.md AC11). A buy saved with one fused,
+ *      tax-inclusive charges figure makes `gstPaid` null — back-solving 3% would
+ *      invent a split the user never entered — and the reason is rendered instead.
  *   3. The buy-back spread is a real, measured cost and appears as an explicit
  *      negative — but in its own group, because it is already netted off inside
  *      the profit above it. Adding the two would count it twice.
@@ -82,7 +82,7 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
       </KpiStrip>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-(--border) p-4">
+        <div className="border border-(--border) p-4">
           <h3 className="text-sm font-semibold text-(--fg)">Where the return came from</h3>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex items-baseline justify-between gap-3">
@@ -111,7 +111,7 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
           </p>
         </div>
 
-        <div className="rounded-lg border border-(--border) p-4">
+        <div className="border border-(--border) p-4">
           <h3 className="text-sm font-semibold text-(--fg)">Costs, shown as they are — negative</h3>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex items-baseline justify-between gap-3">
@@ -130,7 +130,7 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-3 border-t border-(--border) pt-2">
-              <dt className="text-(--fg-secondary)">GST paid on purchases</dt>
+              <dt className="text-(--fg-secondary)">GST paid on purchases · inside all-in cost</dt>
               <dd className="tnum text-(--fg-secondary)">
                 {analytics.gstPaid ? `−${analytics.gstPaid.toDecimalString()}` : "Not separable"}
               </dd>

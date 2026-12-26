@@ -27,7 +27,7 @@ export function DashboardHero({ view }: { view: DashboardView }) {
         {view.health.waiting.map((w) => <li key={w.name}>
           <span className={styles.waitingName}>{w.name}</span>
           <span className={styles.muted}>{w.progress}{w.eta ? ` · ${w.eta}` : ""}</span>
-          {w.percent !== null && <span className={styles.waitingBar} role="meter" aria-label={`${w.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.percent}><span style={{ width: `${w.percent}%` }} /></span>}
+          {w.percent !== null && <span className={styles.waitingBar} role="meter" aria-label={`${w.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.percent}><svg viewBox="0 0 100 3" preserveAspectRatio="none" aria-hidden="true"><rect width={Math.max(0, Math.min(100, w.percent))} height={3} /></svg></span>}
         </li>)}
         <li><a href="#pillars-heading" className={styles.textLink}>All pillars ↓</a></li>
       </ul>}

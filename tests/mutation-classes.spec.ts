@@ -15,7 +15,7 @@ const actual = Object.values(schema)
 const registered = [...TABLE_NAMES].sort();
 
 section("exhaustive over the real schema");
-check("the schema has 85 tables today", actual.length, 85); // +3 career compensation (CC-3), +1 money journal (MJ Phase B), +3 credit health (CH.3), 2026-12-23
+check("the schema has 87 tables today", actual.length, 87); // +3 career compensation (CC-3), +1 money journal (MJ Phase B), +3 credit health (CH.3), 2026-12-23; +1 card lifecycle (access-tier-history step 2), 2026-12-25; +1 family register (0052), 2026-12-25
 check("the credit-health tables are reference data", (["credit_score_snapshots", "credit_events", "credit_attestations"] as const).every((t) => MUTATION_CLASSES[t].class === "B"), true);
 checkDeep("every schema table is registered", actual.filter((name) => !registered.includes(name as never)), []);
 checkDeep("no registered table is missing from the schema", registered.filter((name) => !actual.includes(name)), []);

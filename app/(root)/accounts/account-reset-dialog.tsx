@@ -16,6 +16,7 @@ import styles from "@/ui/accounts/accounts.module.css";
 import local from "@/ui/accounts/account-reset.module.css";
 import { clearAccountImportsAction, deleteAccountAction } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export type AccountResetMode = "clear" | "delete";
 
 export interface AccountResetTarget {
@@ -55,6 +56,7 @@ export function AccountResetDialog({
     (previous, formData) => action(previous, formData),
     null,
   );
+  const formActionKept = useKeptForm(formAction, state);
   const [typed, setTyped] = React.useState("");
   const reported = React.useRef<ActionState | null>(null);
   const inputId = React.useId();
@@ -80,7 +82,7 @@ export function AccountResetDialog({
       }}
     >
       <DialogContent className={cn("border-(--border) bg-(--bg-surface) text-(--fg)", styles.confirm)}>
-        <form action={formAction} className={local.form}>
+        <form {...formActionKept} className={local.form}>
           <input type="hidden" name="accountId" value={target.id} />
           {from && <input type="hidden" name="from" value={from} />}
           <DialogHeader>

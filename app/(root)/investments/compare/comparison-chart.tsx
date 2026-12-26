@@ -66,7 +66,17 @@ export interface ComparisonPoint {
 const GRID = CHART_GRID;
 const SURFACE = CHART_SURFACE;
 
-const formatIndex = (value: number): string => (value / 100).toFixed(0);
+/*
+ * Index values are hundredths of a point (10000 = 100.00 = the base date), a
+ * fixed scale chosen by `compare/page.tsx` — **not** currency minor units, so
+ * the divisor is the index scale and never a currency exponent (F12).
+ */
+const INDEX_HUNDREDTHS = 100;
+const formatIndex = (value: number): string => (value / INDEX_HUNDREDTHS).toFixed(0);
+const indexText = (value: number): string =>
+  Number.isSafeInteger(value)
+    ? `${value < 0 ? "-" : ""}${Math.trunc(Math.abs(value) / INDEX_HUNDREDTHS)}.${String(Math.abs(value) % INDEX_HUNDREDTHS).padStart(2, "0")}`
+    : "—";
 
 function IndexTooltip({
   active,
@@ -87,7 +97,7 @@ function IndexTooltip({
             <svg aria-hidden className="h-2 w-2 shrink-0" viewBox="0 0 2 2"><rect width="2" height="2" fill={item.color} /></svg>
             <span className={chartStyles.tooltipName}>{item.name}</span>
             <span className={chartStyles.tooltipValue}>
-              {typeof item.value === "number" ? (item.value / 100).toFixed(2) : "—"}
+              {typeof item.value === "number" ? indexText(item.value) : "—"}
             </span>
           </li>
         ))}
@@ -157,7 +167,7 @@ export default function ComparisonChart({
                     <TableCell className="text-(--fg-secondary)">{point.x}</TableCell>
                     {series.map((one) => (
                       <TableCell key={one.id} className="tnum text-right">
-                        {typeof point[one.id] === "number" ? (Number(point[one.id]) / 100).toFixed(2) : "—"}
+                        {typeof point[one.id] === "number" ? indexText(point[one.id] as number) : "—"}
                       </TableCell>
                     ))}
                   </TableRow>

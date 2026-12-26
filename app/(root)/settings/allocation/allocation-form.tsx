@@ -8,6 +8,7 @@ import type { ActionState } from "@/ui/action-state";
 import { shareField, totalOf, type SleeveRow } from "./allocation-model";
 import styles from "./allocation.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Action = (previous: ActionState | null, formData: FormData) => Promise<ActionState>;
 
 function Status({ state }: { state: ActionState | null }) {
@@ -31,7 +32,9 @@ function ConfirmSubmit({ label, question, confirmLabel, loading }: { label: stri
 /** Whole-allocation entry: one share per holding; the exact running total is shown live. */
 export function AllocationForm({ rows, action, removeAction, hasStored }: { rows: readonly SleeveRow[]; action: Action; removeAction: Action; hasStored: boolean }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const [removeState, removeFormAction, removing] = React.useActionState<ActionState | null, FormData>(removeAction, null);
+  const removeFormActionKept = useKeptForm(removeFormAction, removeState);
   const [shares, setShares] = React.useState<Record<string, string>>(() => Object.fromEntries(rows.map((r) => [r.id, r.share])));
   const total = totalOf(rows.map((r) => ({ id: r.id, share: shares[r.id] ?? "" })));
   const errors = state?.fieldErrors ?? {};
@@ -39,7 +42,7 @@ export function AllocationForm({ rows, action, removeAction, hasStored }: { rows
   const complete = total.kind === "total" && total.complete;
 
   return <>
-    <form action={formAction} id="allocation-entry" className={styles.loading}>
+    <form {...formActionKept} id="allocation-entry" className={styles.loading}>
       <p id="allocation-help" className={styles.hint}>Enter each holding&apos;s share as a percent from 0 to 100, up to six decimals. For example, 60 for an equity fund and 40 for a debt fund adds up to 100. Leave a holding blank for no target.</p>
       <div className={styles.scroll}>
       <Table aria-label="Target share per holding">
@@ -68,7 +71,7 @@ export function AllocationForm({ rows, action, removeAction, hasStored }: { rows
         <Status state={state} />
       </div>
     </form>
-    {hasStored ? <form action={removeFormAction} className={styles.inline}>
+    {hasStored ? <form {...removeFormActionKept} className={styles.inline}>
       <ConfirmSubmit label="Clear target allocation" question="Clear the whole target allocation?" confirmLabel="Yes, clear it" loading={removing} />
       <Status state={removeState} />
     </form> : null}
@@ -78,14 +81,16 @@ export function AllocationForm({ rows, action, removeAction, hasStored }: { rows
 /** The owner's band: both figures typed, no pre-fill. Wider than 5 points / 25% (rule 6.2). */
 export function BandForm({ initial, action, removeAction }: { initial: { absolute: string; relative: string } | null; action: Action; removeAction: Action }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const [removeState, removeFormAction, removing] = React.useActionState<ActionState | null, FormData>(removeAction, null);
+  const removeFormActionKept = useKeptForm(removeFormAction, removeState);
   const errors = state?.fieldErrors ?? {};
   const aria = (name: string) => ({
     id: name, name, required: true, inputMode: "decimal" as const, "aria-invalid": errors[name] ? true : undefined,
     "aria-describedby": errors[name] ? `${name}-error` : `${name}-hint`,
   });
   return <>
-    <form action={formAction} className={styles.form} id="band-entry">
+    <form {...formActionKept} className={styles.form} id="band-entry">
       <label className={styles.field} htmlFor="absolute">
         <span>Absolute band (percentage points)</span>
         <Input {...aria("absolute")} type="number" min={0} max={100} step="any" defaultValue={initial?.absolute} />
@@ -103,7 +108,7 @@ export function BandForm({ initial, action, removeAction }: { initial: { absolut
         <Status state={state} />
       </div>
     </form>
-    {initial ? <form action={removeFormAction} className={styles.inline}>
+    {initial ? <form {...removeFormActionKept} className={styles.inline}>
       <ConfirmSubmit label="Clear band" question="Clear the rebalancing band? The board returns to unknown." confirmLabel="Yes, clear it" loading={removing} />
       <Status state={removeState} />
     </form> : null}

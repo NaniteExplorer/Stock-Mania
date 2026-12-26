@@ -11,19 +11,33 @@ import type { ActionState } from "@/ui/action-state";
 import { createJournalEntryAction } from "./actions";
 import styles from "./journal.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Option = { value: string; label: string };
+export type Suggestion = { name: string; relation: string; label: string };
 
 /**
  * Quick-add: date, direction, category and amount are all that is required.
  * "More details" reveals title, counterparty, TDS, deductions, in-hand, tags and note.
  * Client only for useActionState and the direction-dependent category list.
  */
-export default function QuickAddForm({ today, inCategories, outCategories }: { today: string; inCategories: readonly Option[]; outCategories: readonly Option[] }) {
+export default function QuickAddForm({ today, inCategories, outCategories, relations, suggestions }: {
+  today: string; inCategories: readonly Option[]; outCategories: readonly Option[]; relations: readonly Option[]; suggestions: readonly Suggestion[];
+}) {
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(createJournalEntryAction, null);
+  const actionKept = useKeptForm(action, state);
   const [direction, setDirection] = React.useState<"IN" | "OUT">("IN");
+  const [forWhom, setForWhom] = React.useState<"SELF" | "FAMILY">("SELF");
+  const [relation, setRelation] = React.useState("");
+  const listId = React.useId();
+  // Picking a suggested name pre-fills its relation (the owner can still change it).
+  const onName = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const folded = event.target.value.trim().toLocaleLowerCase("en-IN");
+    const match = suggestions.find((s) => s.name.toLocaleLowerCase("en-IN") === folded);
+    if (match) setRelation(match.relation);
+  };
   const errors = state?.fieldErrors ?? {};
   const categories = direction === "IN" ? inCategories : outCategories;
-  return <form action={action} className={styles.form}>
+  return <form {...actionKept} className={styles.form}>
     <input type="hidden" name="direction" value={direction} />
     <div className={styles.full}>
       <SegmentedControl
@@ -37,6 +51,23 @@ export default function QuickAddForm({ today, inCategories, outCategories }: { t
     <Field name="category" label="Category" required error={errors.category?.[0]}>{(p) => <NativeSelect {...p} key={direction} name="category" defaultValue={categories[0]?.value}>
       {categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
     </NativeSelect>}</Field>
+    <input type="hidden" name="forWhom" value={forWhom} />
+    <div className={styles.full}>
+      <SegmentedControl
+        aria-label="For whom"
+        value={forWhom}
+        onValueChange={(value: string) => setForWhom(value === "FAMILY" ? "FAMILY" : "SELF")}
+        options={[{ value: "SELF", label: "For self" }, { value: "FAMILY", label: "For family" }]}
+      />
+    </div>
+    {forWhom === "FAMILY" && <>
+      <Field name="beneficiaryName" label="Family member" required hint={suggestions.length > 0 ? "Type or pick a name you have used before." : "Their name, as you call them."} error={errors.beneficiaryName?.[0]}>{(p) => <Input {...p} name="beneficiaryName" list={listId} maxLength={60} autoComplete="off" onChange={onName} required />}</Field>
+      <datalist id={listId}>{suggestions.map((s) => <option key={`${s.name}|${s.relation}`} value={s.name} label={s.label} />)}</datalist>
+      <Field name="beneficiaryRelation" label="Relation" required error={errors.beneficiaryRelation?.[0]}>{(p) => <NativeSelect {...p} name="beneficiaryRelation" value={relation} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setRelation(e.target.value)} required>
+        <option value="" disabled>Choose a relation</option>
+        {relations.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+      </NativeSelect>}</Field>
+    </>}
     <Field name="gross" label={direction === "IN" ? "Gross amount (₹)" : "Amount (₹)"} required error={errors.gross?.[0]}>{(p) => <Input {...p} name="gross" inputMode="decimal" placeholder="150000" required />}</Field>
     <details className={styles.details}>
       <summary>More details</summary>

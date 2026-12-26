@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { todayInIST } from "@/core/time/today";
 import { CashAsset } from "@/domain/assets";
 import { Masthead, Page, Panel } from "../../../../components/ui/page-shell";
@@ -35,9 +36,10 @@ export default async function NewInvestmentPage({
   const lane = normalizeEntryLane((await searchParams).lane);
   const today = todayInIST();
   const { repositories } = services();
-  const [accounts, platformRows] = await Promise.all([
+  const [accounts, platformRows, instruments] = await Promise.all([
     repositories.accounts.list(userId),
     repositories.platforms.list(userId),
+    repositories.instruments.list(userId, { includeClosed: false }),
   ]);
 
   const cashAccounts = accounts
@@ -49,6 +51,16 @@ export default async function NewInvestmentPage({
     kind: platform.kind,
   }));
 
+  const existingMetals = instruments
+    .filter((instrument) => instrument.kind === "DIGITAL_GOLD" || instrument.kind === "DIGITAL_SILVER" || instrument.kind === "DIGITAL_PLATINUM")
+    .map((instrument) => ({
+      instrumentId: instrument.id.value,
+      kind: instrument.kind,
+      symbol: instrument.symbol,
+      name: instrument.name,
+      platformName: platformRows.find((platform) => platform.id.equals(instrument.institutionId))?.name ?? null,
+    }));
+
   return (
     <Page>
       <Masthead
@@ -56,10 +68,12 @@ export default async function NewInvestmentPage({
         side={
           <>
             <span className="text-xs text-(--fg-muted)">{entryLane(lane).label}</span>
-            <Link href="/investments" className="ghost-btn h-10 px-4 text-xs">
-              <ArrowLeft className="size-4" aria-hidden />
-              Investments
-            </Link>
+            <Button asChild variant="outline">
+              <Link href="/investments">
+                <ArrowLeft className="size-4" aria-hidden />
+                Investments
+              </Link>
+            </Button>
           </>
         }
       />
@@ -75,6 +89,7 @@ export default async function NewInvestmentPage({
             accounts={cashAccounts}
             platforms={platforms}
             defaultDate={today.toISO()}
+            existing={existingMetals}
           />
         ) : (
           <RecordInvestmentForm

@@ -17,6 +17,8 @@ import type { WalletIntervalHours, WalletSettingsView } from "@/ui/wallet/wallet
 import { MAX_REV_ATTEMPTS, WALLET_INTERVALS } from "@/app/wallet-sync.usecases";
 
 const PATH = "/settings";
+const CONSOLE_PATH = "/settings/integrations/wallet";
+const revalidateWallet = () => { revalidatePath(PATH); revalidatePath(CONSOLE_PATH); };
 const field = (form: FormData, name: string): string => {
   const value = form.get(name);
   return typeof value === "string" ? value.trim() : "";
@@ -124,7 +126,7 @@ export async function connectWalletAction(_prev: ActionState, form: FormData): P
   await ensureSeeded(userId);
   const result = await services().wallet.connect.execute({ userId, token });
   if (!result.ok) return fail(result.error.message, { token: [result.error.message] });
-  revalidatePath(PATH);
+  revalidateWallet();
   return ok(`Connected. Wallet has ${result.value.accounts} account(s); link the ones to sync.`);
 }
 
@@ -133,7 +135,7 @@ export async function disconnectWalletAction(prev: ActionState, form: FormData):
   void form;
   const userId = await currentUserId();
   await services().wallet.disconnect.execute({ userId });
-  revalidatePath(PATH);
+  revalidateWallet();
   return ok("Wallet disconnected. Imported transactions were kept.");
 }
 
@@ -143,7 +145,7 @@ export async function setWalletIntervalAction(_prev: ActionState, form: FormData
   const hours = /^\d+$/.test(raw) ? Number(raw) : NaN;
   const result = await services().wallet.setInterval.execute({ userId, hours });
   if (!result.ok) return fail(result.error.message, { intervalHours: [result.error.message] });
-  revalidatePath(PATH);
+  revalidateWallet();
   return ok(hours === 0 ? "Automatic sync is off." : `Wallet will sync every ${hours === 168 ? "7 days" : `${hours} h`}.`);
 }
 
@@ -154,7 +156,7 @@ export async function setWalletMappingAction(_prev: ActionState, form: FormData)
   const koshAccountId = field(form, "koshAccountId") || null;
   const result = await services().wallet.setMapping.execute({ userId, walletAccountId, koshAccountId });
   if (!result.ok) return fail(result.error.message, { koshAccountId: [result.error.message] });
-  revalidatePath(PATH);
+  revalidateWallet();
   return ok(koshAccountId ? "Account linked. It syncs on the next run." : "This Wallet account will not sync.");
 }
 
@@ -165,7 +167,7 @@ export async function applyHeldRemovalsAction(prev: ActionState, form: FormData)
   const userId = await currentUserId();
   await ensureSeeded(userId);
   const outcome = await services().wallet.sync.execute({ userId, force: true, applyHeldRemovals: true });
-  revalidatePath(PATH);
+  revalidateWallet();
   revalidatePath("/accounts");
   if (outcome.status === "not-connected") return fail("Connect Wallet first.");
   if (outcome.status === "already-running") return ok("A sync is already running.");
@@ -181,7 +183,7 @@ export async function syncWalletNowAction(prev: ActionState, form: FormData): Pr
   const userId = await currentUserId();
   await ensureSeeded(userId);
   const outcome = await services().wallet.sync.execute({ userId, force: true });
-  revalidatePath(PATH);
+  revalidateWallet();
   revalidatePath("/accounts");
   if (outcome.status === "not-connected") return fail("Connect Wallet first.");
   if (outcome.status === "already-running") return ok("A sync is already running.");
@@ -208,7 +210,7 @@ export async function setWalletMappingsAction(_prev: ActionState, form: FormData
   const result = await services().wallet.setMappings.execute({ userId, mappings });
   if (!result.ok) return fail(result.error.message);
   const insuranceError = await saveInsuranceTracking(form);
-  revalidatePath(PATH);
+  revalidateWallet();
   revalidatePath("/insurance");
   if (insuranceError) return fail(`Connections saved, but insurance tracking was not: ${insuranceError}`);
   return ok("Connections saved. Sync now to bring them up to date.");

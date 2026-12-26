@@ -16,6 +16,8 @@ import { CalendarDate } from "@/core/time";
 import {
   DUPLICATE_WINDOW_DAYS,
   JOURNAL_CURRENCY,
+  forWhomOf,
+  isBeneficiaryRelation,
   isJournalCategory,
   validateJournalEntry,
   type JournalEntryInput,
@@ -49,12 +51,16 @@ const columns = {
   postingId: moneyJournalEntries.postingId,
   incomeStreamId: moneyJournalEntries.incomeStreamId,
   physicalAssetId: moneyJournalEntries.physicalAssetId,
+  forWhom: moneyJournalEntries.forWhom,
+  beneficiaryName: moneyJournalEntries.beneficiaryName,
+  beneficiaryRelation: moneyJournalEntries.beneficiaryRelation,
 };
 interface Row {
   id: string; occurredOn: string; direction: string; category: string; title: string;
   counterparty: string | null; note: string | null;
   gross: string; tds: string | null; other: string | null; net: string | null;
   currency: string; tags: string; postingId: string | null; incomeStreamId: string | null; physicalAssetId: string | null;
+  forWhom: string | null; beneficiaryName: string | null; beneficiaryRelation: string | null;
 }
 
 function parseTags(raw: string): string[] {
@@ -87,6 +93,9 @@ function toEntry(row: Row): MoneyJournalEntry {
     postingId: row.postingId,
     incomeStreamId: row.incomeStreamId,
     physicalAssetId: row.physicalAssetId,
+    forWhom: row.forWhom === "FAMILY" ? "FAMILY" : "SELF",
+    beneficiaryName: row.beneficiaryName,
+    beneficiaryRelation: row.beneficiaryRelation !== null && isBeneficiaryRelation(row.beneficiaryRelation) ? row.beneficiaryRelation : null,
   });
 }
 
@@ -110,6 +119,7 @@ const snapshot = (entry: MoneyJournalEntry) => ({
   otherDeductionsMinor: entry.otherDeductions?.minor.toString() ?? null, netMinor: entry.net?.minor.toString() ?? null,
   currency: entry.gross.currency.code, tags: [...entry.tags],
   postingId: entry.postingId, incomeStreamId: entry.incomeStreamId, physicalAssetId: entry.physicalAssetId,
+  ...forWhomOf(entry),
 });
 
 /** Linked rows must be the owner's and live; otherwise the link reads as not found. */
@@ -158,6 +168,7 @@ const values = (input: JournalEntryInput) => ({
   postingId: input.postingId,
   incomeStreamId: input.incomeStreamId,
   physicalAssetId: input.physicalAssetId,
+  ...forWhomOf(input),
 });
 
 export class DrizzleMoneyJournalRepository implements MoneyJournalRepository {
@@ -174,6 +185,17 @@ export class DrizzleMoneyJournalRepository implements MoneyJournalRepository {
       .where(and(eq(moneyJournalEntries.userId, userId.value), isNull(moneyJournalEntries.deletedAt)))
       .orderBy(desc(moneyJournalEntries.occurredOn), moneyJournalEntries.id);
     return rows.map((row) => toEntry(row as Row));
+  }
+
+  /** Distinct family names already used in the journal, with their relation (suggestions, P12-AC3). */
+  async beneficiaries(userId: UserId): Promise<readonly { name: string; relation: string }[]> {
+    const rows = await this.db
+      .selectDistinct({ name: moneyJournalEntries.beneficiaryName, relation: moneyJournalEntries.beneficiaryRelation })
+      .from(moneyJournalEntries)
+      .where(and(eq(moneyJournalEntries.userId, userId.value), eq(moneyJournalEntries.forWhom, "FAMILY"), isNotNull(moneyJournalEntries.beneficiaryName)))
+      .orderBy(moneyJournalEntries.beneficiaryName)
+      .limit(200);
+    return rows.flatMap((r) => (r.name && r.relation ? [{ name: r.name, relation: r.relation }] : []));
   }
 
   async removed(userId: UserId): Promise<readonly MoneyJournalEntry[]> {

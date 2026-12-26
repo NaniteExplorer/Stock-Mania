@@ -42,6 +42,7 @@ import { InstrumentId, InstrumentRepository, MarketInstrument, PriceLookup } fro
 import {
   GoldLease,
   GoldLeaseRepository,
+  type LeasedGramsPort,
   LeaseAccrual,
   LeaseId,
   LeasePortfolio,
@@ -819,5 +820,17 @@ export class DeleteGoldLease implements UseCase<DeleteGoldLeaseInput, { ok: true
 
     await this.leases.softDelete(input.userId, input.leaseId, new Date());
     return Ok({ ok: true });
+  }
+}
+
+/* ═══ F35 port adapter ════════════════════════════════════════════════ */
+
+/** `LeasedGramsPort` backed by the lease repository: sums ACTIVE leases only. */
+export class ActiveLeasedGrams implements LeasedGramsPort {
+  constructor(private readonly leases: GoldLeaseRepository) {}
+
+  async leasedGrams(userId: UserId, instrumentId: InstrumentId): Promise<Quantity> {
+    const active = await this.leases.list(userId, { instrumentId, status: "ACTIVE" });
+    return Quantity.sum(active.filter((l) => l.status === "ACTIVE").map((l) => l.quantity));
   }
 }

@@ -234,7 +234,7 @@ assertProperty(
       sale: {
         instrumentId: INFY,
         quantity: quantity.isPositive ? quantity : units("1"),
-        disposedOn: on("2026-01-01"),
+        disposedOn: on("2030-01-01"),
         proceeds: Money.fromMinor(BigInt(genInt(1, 10_000_000)(rng))),
         sellCharges: Money.fromMinor(BigInt(genInt(0, 50_000)(rng))),
       } satisfies SaleInput,
@@ -274,7 +274,7 @@ assertProperty(
     const result = new LotBook(strategyFor(method)).apply(lots, {
       instrumentId: INFY,
       quantity: held,
-      disposedOn: on("2026-06-01"),
+      disposedOn: on("2030-06-01"),
       proceeds,
       sellCharges: Money.fromRupees("0"),
     });
@@ -287,7 +287,7 @@ assertProperty(
       .apply(lots, {
         instrumentId: INFY,
         quantity: held,
-        disposedOn: on("2026-06-01"),
+        disposedOn: on("2030-06-01"),
         proceeds,
         sellCharges: Money.fromRupees("0"),
       })
@@ -312,7 +312,7 @@ assertProperty(
     const result = new LotBook(strategyFor(method)).apply(lots, {
       instrumentId: INFY,
       quantity,
-      disposedOn: on("2026-06-01"),
+      disposedOn: on("2030-06-01"),
       proceeds: Money.fromRupees("100000"),
       sellCharges: Money.fromRupees("0"),
     });
@@ -448,6 +448,86 @@ checkDeep(
   "an empty position has no average rather than a zero one",
   LotBook.openPosition([]).averageCostPerUnit,
   null,
+);
+
+/* ═══ Eligibility: acquisition date (F1) and lock-in (F5) ═════════════ */
+
+section("a sale only consumes lots held on its date (F1)");
+
+const laterOnly = [lot("2025-03-01", "10", "10000")];
+const backdatedSale: SaleInput = {
+  instrumentId: INFY,
+  quantity: units("5"),
+  disposedOn: on("2025-01-01"),
+  proceeds: rupees("6000"),
+  sellCharges: rupees("0"),
+};
+for (const method of ALL_METHODS) {
+  throws(
+    `${method}: a backdated sell is refused when only later lots exist`,
+    () => new LotBook(strategyFor(method)).apply(laterOnly, backdatedSale),
+    "Lots bought later cannot fund an earlier sale",
+  );
+}
+
+const early = lot("2024-06-01", "4", "4000");
+const late = lot("2025-03-01", "10", "20000");
+const mixedDates = new LotBook(new Lifo()).apply([early, late], { ...backdatedSale, quantity: units("3") });
+check("LIFO skips the later lot and takes the earlier one", mixedDates.disposals[0].lotId?.value, early.id.value);
+throws(
+  "a nominated lot bought after the sale is refused",
+  () =>
+    new LotBook(new SpecificId()).apply([early, late], {
+      ...backdatedSale,
+      quantity: units("3"),
+      nominatedLotIds: [late.id],
+    }),
+  "acquired after the sale date",
+);
+
+const afterBuys = new LotBook(new Fifo()).apply(laterOnly, { ...backdatedSale, disposedOn: on("2025-06-01") });
+check("a sell dated after the buys works", afterBuys.unmatchedQuantity.toDecimalString(), "0");
+check("and disposes what was asked", afterBuys.disposals[0].quantity.toDecimalString(), "5");
+const sameDay = new LotBook(new Fifo()).apply(laterOnly, { ...backdatedSale, disposedOn: on("2025-03-01") });
+check("a sell on the acquisition day itself works", sameDay.disposals[0].quantity.toDecimalString(), "5");
+
+section("locked-in lots are never selected (F5)");
+
+/*
+ * ELSS: an unlocked 2021 lot of 5 at ₹100 and a locked 2025 lot of 10 at ₹300.
+ * HIFO would prefer the locked lot — it must take the unlocked one.
+ */
+const unlockedLot = lot("2021-01-10", "5", "500");
+const lockedLot = lot("2025-01-10", "10", "3000");
+const lockedOn = (cutoff: string) => (candidate: Lot) =>
+  candidate.acquiredOn.isOnOrBefore(on(cutoff)) ? null : "ELSS units are locked in for three years.";
+const elssSale: SaleInput = {
+  instrumentId: INFY,
+  quantity: units("5"),
+  disposedOn: on("2025-06-01"),
+  proceeds: rupees("2000"),
+  sellCharges: rupees("0"),
+  lockedReason: lockedOn("2022-06-01"),
+};
+for (const method of ALL_METHODS) {
+  const result = new LotBook(strategyFor(method)).apply([unlockedLot, lockedLot], elssSale);
+  checkTrue(
+    `${method} takes only the unlocked lot`,
+    result.disposals.every((disposal) => disposal.lotId?.value === unlockedLot.id.value),
+  );
+}
+const hifoElss = new LotBook(new Hifo()).apply([unlockedLot, lockedLot], elssSale);
+check("HIFO skips the higher-cost locked lot", hifoElss.totalCostBasis.toDecimalString(), "500.00");
+check("and the locked lot is untouched", hifoElss.lots[1].remaining.toDecimalString(), "10");
+throws(
+  "a specific locked lot is refused",
+  () => new LotBook(new SpecificId()).apply([unlockedLot, lockedLot], { ...elssSale, nominatedLotIds: [lockedLot.id] }),
+  "locked in",
+);
+throws(
+  "selling more than the unlocked units is refused",
+  () => new LotBook(new Hifo()).apply([unlockedLot, lockedLot], { ...elssSale, quantity: units("6") }),
+  "free of lock-in",
 );
 
 done();

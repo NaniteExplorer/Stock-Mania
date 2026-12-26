@@ -93,7 +93,7 @@ function MetricPanel({ label, metric }: { label: string; metric: InvestmentMetri
       <p className="mt-3 text-xs text-(--fg-muted)">As of {metric.asOf}</p>
       <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={`${label} provenance`}>
         {metric.provenance.map((source) => (
-          <li key={source} className="rounded-md border border-(--border) px-2 py-1 text-xs text-(--fg-muted)">
+          <li key={source} className="border border-(--border) px-2 py-1 text-xs text-(--fg-muted)">
             {source}
           </li>
         ))}
@@ -104,7 +104,7 @@ function MetricPanel({ label, metric }: { label: string; metric: InvestmentMetri
 
 function metricLabel(key: keyof InvestmentWorkspaceOutput["metrics"]): string {
   const labels: Record<keyof InvestmentWorkspaceOutput["metrics"], string> = {
-    investedAmount: "Invested amount",
+    investedAmount: "Cost of units held",
     marketValue: "Market value",
     unrealisedPnl: "Unrealised P&L",
     realisedPnl: "Realised P&L",

@@ -10,11 +10,13 @@ import { createIncomeStreamAction } from "./actions";
 import type { ActionState } from "@/ui/action-state";
 import styles from "./income.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /** Client only for useActionState; every field posts as plain text. */
 export default function AddStreamForm() {
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(createIncomeStreamAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
-  return <form action={action} className={styles.form}>
+  return <form {...actionKept} className={styles.form}>
     <Field name="name" label="Name" required error={errors.name?.[0]}>{(p) => <Input {...p} name="name" placeholder="Salary" required />}</Field>
     <Field name="kind" label="Kind" required error={errors.kind?.[0]}>{(p) => <NativeSelect {...p} name="kind" defaultValue="SALARY">
       <option value="SALARY">Salary</option><option value="FREELANCE">Freelance</option><option value="BONUS">Bonus</option>

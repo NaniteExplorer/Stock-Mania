@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { refreshPortfolioAction, type InvestingActionState } from "./actions";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /** How old the newest stored price may be before a visit re-syncs it. */
 const DEFAULT_STALE_AFTER_MINUTES = 360;
 
@@ -35,6 +36,7 @@ export default function RefreshPricesButton({
     refreshPortfolioAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
 
   /*
    * One automatic sync per mount, at most. `lastSyncedAt` arrives fresh after
@@ -68,7 +70,7 @@ export default function RefreshPricesButton({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <form action={action}>
+      <form {...actionKept}>
         {instrumentId && <input type="hidden" name="instrumentId" value={instrumentId} />}
         <Button type="submit" variant="outline" disabled={pending}>
           <RefreshCw className={`mr-2 size-4 ${pending ? "animate-spin" : ""}`} aria-hidden />

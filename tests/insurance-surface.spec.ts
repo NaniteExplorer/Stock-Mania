@@ -35,7 +35,7 @@ checkTrue("empty copy", emptyHtml.includes("No policies yet. Add one, or record 
 checkTrue("three unknown presence KPIs", (emptyHtml.match(/Not entered — add a policy or say you have none/g) ?? []).length === 3);
 checkTrue("no ₹0, no 'None', no '0 policies'", !emptyHtml.includes("₹0") && !emptyHtml.includes("None held") && !emptyHtml.includes("0 policies"));
 checkTrue("hero is an em-dash with reason", typeof empty.outgo !== "string" && emptyHtml.includes("No policy in force has been entered"));
-checkTrue("add-policy path present", emptyHtml.includes('href="#add-policy"'));
+checkTrue("add-policy path present", emptyHtml.includes('href="/insurance/new"'));
 
 section("covered, declared-absent, unknown look different and none is a verdict");
 const health = policy({ notice: 15, steps: [{ from: "2025-12-10", amount: "12000" }, { from: "2026-12-10", amount: "13500" }] });
@@ -100,8 +100,9 @@ checkTrue("end before start refused as a value", !parsePolicyForm(form({ ...base
 
 section("route source contracts");
 const page = readFileSync("app/(root)/insurance/page.tsx", "utf8");
+const loader = readFileSync("app/(root)/insurance/load-insurance.ts", "utf8");
 const actions = readFileSync("app/(root)/insurance/actions.ts", "utf8");
-checkTrue("page reads both repositories and names failures", page.includes("repositories.insurance.list") && page.includes("repositories.insurance.declarations") && page.includes("InsuranceReadError"));
+checkTrue("page reads both repositories and names failures", loader.includes("repositories.insurance.list") && loader.includes("repositories.insurance.declarations") && page.includes("InsuranceReadError"));
 checkTrue("action is server-only and session-scoped", actions.startsWith('"use server"') && actions.includes("manualFinance()") && actions.includes("finance.userId"));
 checkTrue("action never reads an owner from the form", !/form\.get\(["'](userId|ownerId|id)["']\)/.test(actions));
 checkTrue("no float parsing anywhere", ![page, actions, readFileSync("app/(root)/insurance/policy-form.ts", "utf8")].some((s) => /parseFloat|Number\(amount|z\.coerce\.number/.test(s)));

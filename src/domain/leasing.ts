@@ -578,6 +578,30 @@ export function unleasedGrams(
   };
 }
 
+/**
+ * F35: a sale may only use grams that are not out on an ACTIVE lease.
+ *
+ * Returns null when the sale fits, otherwise the grams that are free to sell.
+ * Pure, so `RecordSell` can call it through `LeasedGramsPort` without importing
+ * the leasing use cases.
+ */
+export function saleExceedsUnleased(
+  heldGrams: Quantity,
+  saleGrams: Quantity,
+  leases: readonly GoldLease[],
+): { available: Quantity } | null {
+  const { grams } = unleasedGrams(heldGrams, leases);
+  return saleGrams.isGreaterThan(grams) ? { available: grams } : null;
+}
+
+/**
+ * Port for the sell path: the grams of an instrument that are on an ACTIVE lease.
+ * Returns zero when the instrument has no leases.
+ */
+export interface LeasedGramsPort {
+  leasedGrams(userId: UserId, instrumentId: InstrumentId): Promise<Quantity>;
+}
+
 /** Profit and loss over what the leased gold cost. */
 export function leaseReturn(
   portfolio: LeasePortfolio,

@@ -35,7 +35,7 @@ import { AccountId } from "@/domain/accounts";
 import { InstitutionId } from "@/domain/institutions";
 import { analyseSeries, type Bar, type InstrumentAnalysis } from "@/domain/analysis";
 import type { PricedAssetClass, QuoteType } from "@/domain/pricing";
-import type { TaxCategory } from "@/domain/tax";
+import type { ExemptReason, TaxCategory } from "@/domain/tax";
 
 /* ═══ Identity ════════════════════════════════════════════════════════ */
 
@@ -613,7 +613,14 @@ export class ListedEquity extends MarketInstrument {
     super(props);
   }
 
+  /**
+   * Indian listed equity, unless the share trades abroad — then it is
+   * `FOREIGN_EQUITY`: no STT, no §112A exemption, 24-month line.
+   */
   taxProfile(): InstrumentTaxProfile {
+    if (isForeignListing(this.props.currency.code, this.props.exchange ?? null)) {
+      return { ...EQUITY_PROFILE, category: "FOREIGN_EQUITY", securitiesTransactionTax: false };
+    }
     return EQUITY_PROFILE;
   }
 
@@ -625,6 +632,22 @@ export class ListedEquity extends MarketInstrument {
       identifierType: "SYMBOL",
     };
   }
+}
+
+/** Recognised Indian exchanges, as stored in `exchange`. Case-insensitive. */
+const INDIAN_EXCHANGES = new Set(["NSE", "BSE", "NSE_EQ", "BSE_EQ", "NFO", "BFO", "MCX", "NCDEX"]);
+
+/**
+ * Whether a share is listed abroad rather than on a recognised Indian exchange.
+ *
+ * Either signal is enough: a non-INR quote currency, or a named exchange that is
+ * not Indian. An INR instrument with no exchange is treated as Indian, which is
+ * the existing default for every row stored before this distinction existed.
+ */
+export function isForeignListing(currencyCode: string, exchange: string | null): boolean {
+  if (currencyCode !== "INR") return true;
+  if (exchange === null || exchange.trim() === "") return false;
+  return !INDIAN_EXCHANGES.has(exchange.trim().toUpperCase());
 }
 
 /**
@@ -663,7 +686,7 @@ export class Etf extends MarketInstrument {
       return { ...EQUITY_PROFILE, category: "EQUITY_MUTUAL_FUND" };
     }
     return {
-      category: this.underlying === "GOLD" ? "GOLD" : "DEBT",
+      category: this.underlying === "GOLD" ? "GOLD_LISTED" : "DEBT",
       slabTaxedAlways: this.underlying === "DEBT",
       exemptOnMaturity: false,
       lockInMonths: null,
@@ -978,6 +1001,9 @@ export class GovtSecurity extends MarketInstrument {
  *
  * The 2.5% annual interest is taxable as slab income throughout, in both cases.
  */
+/** From this date the SGB redemption exemption needs holding since original issue. */
+const SGB_ORIGINAL_HOLDER_RULE_FROM = CalendarDate.parse("2026-04-01");
+
 export class SovereignGoldBond extends MarketInstrument {
   readonly kind = "SOVEREIGN_GOLD_BOND" as const;
   readonly unit = "GRAM" as const;
@@ -1004,7 +1030,8 @@ export class SovereignGoldBond extends MarketInstrument {
 
   taxProfile(): InstrumentTaxProfile {
     return {
-      category: "GOLD",
+      // A listed security: a secondary-market sale has the 12-month line.
+      category: "GOLD_LISTED",
       slabTaxedAlways: false,
       exemptOnMaturity: true,
       lockInMonths: null,
@@ -1026,6 +1053,28 @@ export class SovereignGoldBond extends MarketInstrument {
   isMaturityRedemption(disposedOn: CalendarDate): boolean {
     if (!this.terms) return false;
     return disposedOn.isOnOrAfter(this.terms.maturesOn);
+  }
+
+  /**
+   * The `TaxableEvent.exemptReason` a disposal must carry, or null.
+   *
+   * §47(viic): redemption by RBI — at maturity or on an early-redemption window —
+   * is not a transfer, so the gain is exempt. A sale on the exchange is taxable
+   * as `GOLD_LISTED` whatever the date, which is why the caller has to say which
+   * it was rather than this method guessing from the date alone.
+   *
+   * From 1 Apr 2026 (Finance Act 2026, per secondary sources — UNVERIFIED against
+   * the enacted text) the exemption is limited to bonds held by the individual
+   * from original issue; `heldSinceIssue: false` returns null for those dates.
+   */
+  redemptionExemptReason(input: {
+    readonly disposedOn: CalendarDate;
+    readonly redeemedByRbi: boolean;
+    readonly heldSinceIssue: boolean;
+  }): ExemptReason | null {
+    if (!input.redeemedByRbi) return null;
+    if (!input.heldSinceIssue && input.disposedOn.isOnOrAfter(SGB_ORIGINAL_HOLDER_RULE_FROM)) return null;
+    return "SGB_RBI_REDEMPTION";
   }
 
   /** The 2.5% coupon, paid half-yearly on the issue price. */

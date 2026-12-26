@@ -111,6 +111,21 @@ async function main() {
   const refused = await new CreateJournalEntry(writer).execute({ userId: owner, input: input({ direction: "OUT" }) });
   checkTrue("category mismatch → value, not throw", !refused.ok);
 
+  section("P12 for whom: persisted, audited, owner-scoped, kept through tombstone");
+  const fam = await writer.create(owner, input({ direction: "OUT", category: "MEDICAL", tds: null, title: "Maa medicine", forWhom: "FAMILY", beneficiaryName: "  Maa ", beneficiaryRelation: "PARENT" }));
+  const famRead = await repo.find(owner, fam.id);
+  check("FAMILY round-trips trimmed", `${famRead?.forWhom}|${famRead?.beneficiaryName}|${famRead?.beneficiaryRelation}`, "FAMILY|Maa|PARENT");
+  check("old-style input reads SELF", (await repo.find(owner, created.id))?.forWhom, "SELF");
+  await throwsAsync("SELF with a name refused by the writer", () => writer.create(owner, input({ forWhom: "SELF", beneficiaryName: "Maa", beneficiaryRelation: null })), "Self entry");
+  await throwsAsync("FAMILY without relation refused by the writer", () => writer.create(owner, input({ direction: "OUT", category: "MEDICAL", tds: null, forWhom: "FAMILY", beneficiaryName: "Maa", beneficiaryRelation: null })), "Relation");
+  check("audit snapshot carries for whom", await n(`SELECT count(*) AS n FROM audit_events WHERE entity_id='${fam.id}' AND after_json LIKE '%"forWhom":"FAMILY"%'`), 1);
+  check("journal names for suggestions", (await repo.beneficiaries(owner)).map((b) => `${b.name}|${b.relation}`).join(","), "Maa|PARENT");
+  check("other user sees no names", (await repo.beneficiaries(other)).length, 0);
+  await writer.tombstone(owner, fam.id);
+  check("tombstoned row keeps its for-whom", (await repo.removed(owner)).find((e) => e.id === fam.id)?.beneficiaryName, "Maa");
+  check("tombstoned row is not hard-deleted", await n(`SELECT count(*) AS n FROM money_journal_entries WHERE id='${fam.id}' AND for_whom='FAMILY'`), 1);
+  await throwsAsync("raw CHECK: relation outside the list", () => client.execute(`INSERT INTO money_journal_entries(id,user_id,occurred_on,direction,category,title,gross_minor,for_whom,beneficiary_name,beneficiary_relation) VALUES('${newUuid()}','${owner.value}','2025-01-01','OUT','MEDICAL','x',1,'FAMILY','Maa','AUNT')`), "CHECK");
+
   section("database CHECKs back the domain");
   const raw = (cols: string, vals: string) => client.execute(`INSERT INTO money_journal_entries(id,user_id,occurred_on,direction,category,title,gross_minor${cols}) VALUES('${newUuid()}','${owner.value}','2025-01-01',${vals})`);
   await throwsAsync("direction/category mismatch", () => raw("", "'OUT','SALARY','x',1"), "CHECK");

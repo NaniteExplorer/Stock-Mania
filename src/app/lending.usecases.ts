@@ -74,11 +74,13 @@ import {
   type SipMode,
   type SipPlan,
   SIP_FREQUENCIES,
+  FREQUENCY_MONTHS,
   SIP_MODES,
 } from "@/domain/scheme-contribution";
 import { OpenAccount, RecordTransaction, ReverseTransaction, type RecordTransactionInput } from "@/app/ledger.usecases";
 import { DepositEvent, DepositEventStore, type NewDepositEvent, DepositStatus, DepositActions, TERMINAL_KINDS, availableDepositActions, depositEventKey, deriveDepositStatus } from "@/domain/deposit-events";
 import { Count, Months } from "@/core/units";
+import { PPF_YEAR_MAX } from "@/domain/scheme-limits";
 
 /* ═══ Opening a deposit ═══════════════════════════════════════════════ */
 
@@ -1761,10 +1763,13 @@ export class RecordLoanInstalment implements UseCase<RecordInstalmentInput, Reco
 
     const paidOn = input.paidOn ?? row.on;
     const reference = `EMI ${input.period}/${loan.terms.periods}`;
-    const transactionIds: string[] = [];
-
+    // Both legs commit together, and each carries a fingerprint keyed on the loan
+    // and period, so a second submit of the same EMI (double click, retry, two
+    // tabs) is refused by the journal instead of booking the instalment twice.
+    const key = `emi:${input.loanAccountId.value}:${input.period}`;
+    const legs: RecordTransactionInput[] = [];
     if (row.principal.isPositive) {
-      const principalLeg = await this.record.execute({
+      legs.push({
         userId: input.userId,
         fromAccountId: input.fromAccountId,
         toAccountId: input.loanAccountId,
@@ -1772,13 +1777,11 @@ export class RecordLoanInstalment implements UseCase<RecordInstalmentInput, Reco
         postedOn: paidOn,
         narration: `${account.displayName} — principal, ${reference}`,
         reference,
+        fingerprint: `${key}:principal`,
       });
-      if (!principalLeg.ok) return principalLeg;
-      transactionIds.push(principalLeg.value.transactionId.value);
     }
-
     if (row.interest.isPositive) {
-      const interestLeg = await this.record.execute({
+      legs.push({
         userId: input.userId,
         fromAccountId: input.fromAccountId,
         toAccountId: interestAccount.id,
@@ -1786,10 +1789,23 @@ export class RecordLoanInstalment implements UseCase<RecordInstalmentInput, Reco
         postedOn: paidOn,
         narration: `${account.displayName} — interest, ${reference}`,
         reference,
+        fingerprint: `${key}:interest`,
         chargeDeductibility: loan.kind === "HOME" || loan.kind === "EDUCATION" ? "DEDUCTIBLE" : "NOT_DEDUCTIBLE",
       });
-      if (!interestLeg.ok) return interestLeg;
-      transactionIds.push(interestLeg.value.transactionId.value);
+    }
+
+    const transactionIds: string[] = [];
+    try {
+      const { results } = await this.record.executeMany(input.userId, legs, new Date(), { allOrNothing: true });
+      for (const result of results) {
+        if (!result.ok) return result;
+        transactionIds.push(result.value.transactionId.value);
+      }
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        return Err(new ValidationError(`${reference} is already recorded for ${account.displayName}.`));
+      }
+      throw error;
     }
 
     return Ok({
@@ -1838,12 +1854,21 @@ export class RecordPrepayment
     );
     if (!before) return Err(new ValidationError(`${account.displayName} has no loan terms.`));
 
-    await this.loans.savePrepayment(input.userId, input.loanAccountId, {
-      paidOn: input.paidOn,
-      amount: input.amount,
-      reduces: input.reduces,
-    });
+    if (!input.amount.isPositive) {
+      return Err(new ValidationError("A prepayment must be more than zero."));
+    }
+    const outstanding = before.outstandingOn(input.paidOn);
+    if (input.amount.isGreaterThan(outstanding)) {
+      return Err(
+        new ValidationError(
+          `${input.amount.toDecimalString()} is more than the ${outstanding.toDecimalString()} outstanding on ${input.paidOn.toISO()}.`,
+        ),
+      );
+    }
 
+    // The payment is posted first: the schedule is only re-derived once the
+    // money has actually moved. Saving the prepayment first left a shortened
+    // schedule behind whenever the ledger refused the payment.
     const paid = await this.record.execute({
       userId: input.userId,
       fromAccountId: input.fromAccountId,
@@ -1853,6 +1878,12 @@ export class RecordPrepayment
       narration: `${account.displayName} — prepayment`,
     });
     if (!paid.ok) return paid;
+
+    await this.loans.savePrepayment(input.userId, input.loanAccountId, {
+      paidOn: input.paidOn,
+      amount: input.amount,
+      reduces: input.reduces,
+    });
 
     const after = (await this.loans.loadLoans(input.userId, accounts)).find((candidate) =>
       candidate.id.equals(input.loanAccountId),
@@ -2329,6 +2360,21 @@ export function buildSipPlan(
   const voluntary = ctx.kind === "EPF" ? p.voluntary ?? zero : zero;
   const total = ctx.kind === "EPF" ? employee.plus(employer).plus(voluntary) : p.amount;
   if (!total.isPositive) return Err(new ValidationError("The SIP amount must be more than zero.", { amount: ["Must be more than zero"] }));
+  if (ctx.kind === "PPF") {
+    // A year of instalments over the statutory ceiling is refused here. Letting
+    // it through saved a plan whose derived rows the PPF model rejects outright,
+    // which crashed every page that opened the account.
+    const perYear = 12 / FREQUENCY_MONTHS[frequency];
+    const yearly = Money.total(Array.from({ length: perYear }, () => total), ctx.currency);
+    if (yearly.isGreaterThan(PPF_YEAR_MAX)) {
+      return Err(
+        new ValidationError(
+          `${yearly.toDecimalString()} a year is over the PPF limit of ${PPF_YEAR_MAX.toDecimalString()} a financial year.`,
+          { amount: [`At most ${PPF_YEAR_MAX.toDecimalString()} a year`] },
+        ),
+      );
+    }
+  }
   if (from.isBefore(ctx.openedOn)) return Err(new ValidationError(`The SIP cannot start before the account opened on ${ctx.openedOn.toISO()}.`, { from: ["Before opening"] }));
   if (p.fromAccountId) {
     const found = ctx.chart.find((candidate) => candidate.id.equals(p.fromAccountId!));

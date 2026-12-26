@@ -58,8 +58,10 @@ export interface PolicyRow {
   readonly category: string;
   /** What the sum is called for this category: Sum insured, Sum assured, IDV. */
   readonly sumLabel: string;
-  /** The one line that identifies the policy: registration, plan name or policy number. */
+  /** The plan name, when entered. Never a policy number or registration (those are identifiers). */
   readonly headline: string | null;
+  /** Registration and policy number, raw. Render masked (`maskIdentifier`) unless revealed on the detail page. */
+  readonly identifiers: readonly { readonly label: string; readonly value: string }[];
   readonly details: readonly { readonly label: string; readonly value: string }[];
   /** Premiums already paid, from Wallet-synced expenses. Null when the policy is not linked. */
   readonly paid: { readonly total: FigureValue; readonly detail: string } | null;
@@ -202,12 +204,13 @@ export function buildInsuranceView(
     spend: spendSummary(policies, premiums.paid, today) };
 }
 
-const HEADLINE_KEYS = ["registration", "planName", "policyNumber"] as const;
+const HEADLINE_KEYS = ["planName"] as const;
+const IDENTIFIER_KEYS: readonly string[] = ["registration", "policyNumber"];
 
 function catalogueCells(
   policy: InsurancePolicy,
   premiums: { readonly paid?: ReadonlyMap<string, PremiumsPaid>; readonly accountNames?: ReadonlyMap<string, string> },
-): Pick<PolicyRow, "insurerId" | "category" | "sumLabel" | "headline" | "details" | "paid" | "payments" | "link"> {
+): Pick<PolicyRow, "insurerId" | "category" | "sumLabel" | "headline" | "identifiers" | "details" | "paid" | "payments" | "link"> {
   const spec = policy.category === null ? null : categorySpec(policy.category);
   const details = spec === null ? [] : spec.fields
     .filter((field) => policy.details[field.key] !== undefined)
@@ -236,7 +239,8 @@ function catalogueCells(
     category: spec?.label ?? KIND_LABELS[policy.kind],
     sumLabel: spec?.sumLabel ?? "Sum insured",
     headline,
-    details: details.filter((d) => d.key !== headlineKey).map(({ label, value }) => ({ label, value })),
+    identifiers: IDENTIFIER_KEYS.flatMap((key) => details.filter((d) => d.key === key)).map(({ label, value }) => ({ label, value })),
+    details: details.filter((d) => d.key !== headlineKey && !IDENTIFIER_KEYS.includes(d.key)).map(({ label, value }) => ({ label, value })),
     paid,
     payments: [...(premiums.paid?.get(policy.id)?.payments ?? [])].reverse().map((leg) => ({
       id: leg.postingId, on: displayDate(leg.on), note: leg.description,

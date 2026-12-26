@@ -168,7 +168,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                     </div>
                     <svg aria-hidden className="block h-1 w-full" preserveAspectRatio="none" viewBox="0 0 100 2">
                       <rect width="100" height="2" fill="var(--border)" />
-                      <rect width={Math.min(100, bucket.weight.toApproximateNumber())} height="2" fill="var(--fg-secondary)" />
+                      <rect width={Math.max(0, Math.min(100, bucket.weight.toApproximateNumber()))} height="2" fill="var(--fg-secondary)" />
                     </svg>
                   </div>
                 ))}

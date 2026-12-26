@@ -6,6 +6,7 @@ import { Input } from "./input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
 import styles from "./controls.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * The remove-all confirmation (DESIGN §7.1, task 2.6.b).
  *
@@ -75,6 +76,7 @@ function ConfirmRemovalBody<S extends ConfirmRemovalState>(props: ConfirmRemoval
   const cancelRef = React.useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = React.useState("");
   const [state, formAction, pending] = React.useActionState<S | null, FormData>(props.action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const { onDone } = props;
   const reported = React.useRef<S | null>(null);
 
@@ -148,7 +150,7 @@ function ConfirmRemovalBody<S extends ConfirmRemovalState>(props: ConfirmRemoval
           </DialogFooter>
         </>
       ) : (
-        <form action={formAction}>
+        <form {...formActionKept}>
           <DialogDescription>These filters set the scope. To change it, close and refilter.</DialogDescription>
           <ul aria-label="Scope">
             {props.chips.map((chip) => (

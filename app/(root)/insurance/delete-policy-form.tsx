@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/button";
 import type { ActionState } from "../../../src/ui/action-state";
 import styles from "./insurance.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Action = (previous: ActionState | null, form: FormData) => Promise<ActionState>;
 
 /**
@@ -14,8 +15,9 @@ type Action = (previous: ActionState | null, form: FormData) => Promise<ActionSt
  */
 export default function DeletePolicyForm({ action, policyId, name }: { action: Action; policyId: string; name: string }) {
   const [state, submit, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const submitKept = useKeptForm(submit, state);
   const [sure, setSure] = React.useState(false);
-  return <form action={submit} className={styles.deleteForm}>
+  return <form {...submitKept} className={styles.deleteForm}>
     <input type="hidden" name="policyId" value={policyId} />
     <Checkbox name="confirm" value="yes" checked={sure} onChange={(e) => setSure(e.target.checked)}
       label={`Delete the ${name} policy`} description="Its Wallet payments stay in Wallet; they just stop counting here." />

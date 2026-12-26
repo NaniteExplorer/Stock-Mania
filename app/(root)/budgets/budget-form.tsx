@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dropdown } from "@/components/ui/dropdown";
 import { Checkbox } from "@/components/ui/checkbox";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface CategoryOption {
   id: string;
   label: string;
@@ -24,9 +25,10 @@ export default function BudgetForm({
     setBudgetAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-2">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-2">
       <Field name="accountId" label="Category" required>
         {(props) => (
           <Dropdown

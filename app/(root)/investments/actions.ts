@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Currency, Money } from "@/core/money";
 import { count, rupee } from "@/core/format";
-import { Quantity } from "@/core/numeric";
+import { Quantity, UnitPrice } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
 import { todayInIST } from "@/core/time/today";
 import { AccountId, AccountCode, SystemAccountCodes } from "@/domain/accounts";
@@ -16,10 +16,10 @@ import type { IdentifierType, InstrumentRef } from "@/domain/pricing";
 import { summarizePortfolioRefresh } from "@/app/price-refresh-summary.usecases";
 import { portfolioRefreshGuard } from "@/app/portfolio-refresh-guard.usecases";
 import type { RefreshPricesOutput } from "@/app/pricing.usecases";
-import { Split } from "@/domain/corporate";
-import { accountRef, OpeningPosition } from "@/domain/transactions";
-import { Lot } from "@/domain/lots";
+import { Bonus, DividendCash, Split, heldBeforeExDate, type CorporateAction } from "@/domain/corporate";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
+import { isPositiveDecimal, parseAmountText } from "./amount-input";
+import { METAL_FORM_FIELDS, parseFailureState, refusalState, TRADE_FORM_FIELDS } from "./trade-action-errors";
 import { NEW as NEW_PLATFORM, SUGGESTED as SUGGESTED_PLATFORM } from "./platform-select";
 
 export interface InvestingActionState {
@@ -29,15 +29,45 @@ export interface InvestingActionState {
   fieldErrors?: Record<string, string[]>;
 }
 
-const AMOUNT = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d{1,2})?$/, "Enter an amount like 1500.00");
+/**
+ * Typed figures go through `parseAmountText` (F33): "1,234.50" and "₹1,23,456"
+ * are accepted, misplaced commas or too many decimals are refused with a field
+ * message. The output is an exact decimal string; nothing passes through a float.
+ */
+const decimalText = (decimals: number, label: string) =>
+  z.string().transform((value, ctx) => {
+    const parsed = parseAmountText(value, { decimals, label });
+    if (!parsed.ok) {
+      ctx.addIssue({ code: "custom", message: parsed.message });
+      return z.NEVER;
+    }
+    return parsed.value;
+  });
+const AMOUNT = decimalText(2, "the amount");
 /** Units carry eight decimals: a mutual fund holding is rarely a whole number. */
-const UNITS = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d{1,8})?$/, "Enter a quantity like 12.5432");
+const UNITS = decimalText(8, "the quantity");
+/** Blank means "none"; anything typed must parse. */
+const optionalAmount = (label: string) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value.trim() === "") return undefined;
+      const parsed = parseAmountText(value, { decimals: 2, label });
+      if (!parsed.ok) {
+        ctx.addIssue({ code: "custom", message: parsed.message });
+        return z.NEVER;
+      }
+      return parsed.value;
+    });
+const TRADE_DATE = z.string().trim().pipe(z.iso.date("Choose a valid date."));
+/**
+ * F4 (form side): a nonce generated per form render. Accepted and carried, but
+ * not yet enforced — server-side dedupe needs batch C's unique `(userId, key)`
+ * constraint on trades. Until that migration lands a double submit is guarded
+ * only by the disabled submit button.
+ */
+const IDEMPOTENCY_KEY = z.string().trim().max(64).optional();
 
 const addSchema = z.object({
   symbol: z.string().trim().min(1, "Give it a symbol.").max(40),
@@ -77,6 +107,19 @@ const addSchema = z.object({
   expiry: z.string().trim().optional().or(z.literal("")),
   contractMonth: z.string().trim().optional().or(z.literal("")),
   lotSize: z.string().trim().optional().or(z.literal("")),
+}).superRefine((input, ctx) => {
+  /* F13: a derivative without its contract terms would be valued at zero. */
+  if (input.kind !== "OPTION" && input.kind !== "FUTURE") return;
+  if (!/^[1-9]\d*$/.test(input.lotSize ?? "")) {
+    ctx.addIssue({ code: "custom", path: ["lotSize"], message: "Enter the lot size as a whole number, like 50." });
+  }
+  if (!input.expiry) ctx.addIssue({ code: "custom", path: ["expiry"], message: "Choose the expiry date." });
+  if (!input.underlyingSymbol) {
+    ctx.addIssue({ code: "custom", path: ["underlyingSymbol"], message: "Name the underlying, like NIFTY." });
+  }
+  if (input.kind === "OPTION" && (!input.strike || !isPositiveDecimal(input.strike))) {
+    ctx.addIssue({ code: "custom", path: ["strike"], message: "Enter the strike price, more than zero." });
+  }
 });
 
 /**
@@ -97,16 +140,16 @@ function metadataFor(input: z.infer<typeof addSchema>): unknown {
       return {
         underlyingSymbol: (input.underlyingSymbol || "").toUpperCase(),
         right: input.right ?? "CALL",
-        strike: input.strike || "0",
-        expiry: input.expiry || "",
-        lotSize: Number(input.lotSize || "0"),
+        strike: input.strike ?? "",
+        expiry: input.expiry ?? "",
+        lotSize: Number.parseInt(input.lotSize ?? "", 10),
       };
     case "FUTURE":
       return {
         underlyingSymbol: (input.underlyingSymbol || "").toUpperCase(),
         expiry: input.expiry || "",
-        contractMonth: input.contractMonth || (input.expiry || "").slice(0, 7),
-        lotSize: Number(input.lotSize || "0"),
+        contractMonth: input.contractMonth || (input.expiry ?? "").slice(0, 7),
+        lotSize: Number.parseInt(input.lotSize ?? "", 10),
       };
     default:
       return undefined;
@@ -224,21 +267,29 @@ async function resolvePlatform(
 
 const tradeSchema = z.object({
   instrumentId: z.string().uuid(),
-  accountId: z.string().uuid(),
-  quantity: UNITS,
-  pricePerUnit: AMOUNT,
-  tradedOn: z.string().trim().min(1),
-  charges: AMOUNT.optional().or(z.literal("")),
-  deductibleCharges: AMOUNT.optional().or(z.literal("")),
+  accountId: z.string({ error: "Choose an account." }).uuid("Choose an account."),
+  quantity: UNITS.refine(isPositiveDecimal, "Enter more than zero units."),
+  pricePerUnit: decimalText(2, "the price").refine(isPositiveDecimal, "The price per unit must be more than zero."),
+  tradedOn: TRADE_DATE,
+  charges: optionalAmount("the charges"),
+  deductibleCharges: optionalAmount("the deductible charges"),
   method: z.enum(["FIFO", "LIFO", "HIFO", "AVERAGE_COST", "SPECIFIC_ID"]).optional(),
+  idempotencyKey: IDEMPOTENCY_KEY,
 });
+
+function tradeParseFailure(error: z.ZodError): InvestingActionState {
+  return parseFailureState(
+    z.flattenError(error).fieldErrors as Record<string, string[] | undefined>,
+    "Check the highlighted fields.",
+  );
+}
 
 export async function recordBuyAction(
   _previous: InvestingActionState | null,
   formData: FormData,
 ): Promise<InvestingActionState> {
   const parsed = tradeSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { ok: false, message: "Check the quantity, price and date." };
+  if (!parsed.success) return tradeParseFailure(parsed.error);
 
   const userId = await currentUserId();
   const instrument = await services().repositories.instruments.findById(
@@ -254,9 +305,11 @@ export async function recordBuyAction(
     pricePerUnit: Money.fromRupees(parsed.data.pricePerUnit, instrument.currency),
     tradedOn: CalendarDate.parse(parsed.data.tradedOn),
     charges: parsed.data.charges ? Money.fromRupees(parsed.data.charges, instrument.currency) : undefined,
+    // F4 (0050): a retried submit returns the stored trade instead of posting twice.
+    idempotencyKey: parsed.data.idempotencyKey || undefined,
   });
 
-  if (!result.ok) return { ok: false, message: result.error.message };
+  if (!result.ok) return refusalState(result.error, TRADE_FORM_FIELDS);
 
   revalidateInvesting(parsed.data.instrumentId);
   return {
@@ -279,12 +332,13 @@ const OPENING_FUNDING = "OPENING";
 
 const metalHoldingSchema = z.object({
   instrumentId: z.string().trim().min(1, "Investment holding not found."),
-  grams: UNITS,
-  invested: AMOUNT,
-  recordedOn: z.string().trim().pipe(z.iso.date("Choose a valid date.")),
-  fundingAccountId: z.string().trim().min(1).default(OPENING_FUNDING),
+  grams: UNITS.refine(isPositiveDecimal, "Enter more than zero grams."),
+  invested: AMOUNT.refine(isPositiveDecimal, "The amount paid must be more than zero."),
+  recordedOn: TRADE_DATE.refine((value) => value <= todayInIST().toISO(), "The date can't be after today."),
+  fundingAccountId: z.string().trim().min(1, "Choose an account.").default(OPENING_FUNDING),
   /** GST and platform fees inside `invested`, kept separate rather than added on. */
-  charges: AMOUNT.optional().or(z.literal("")),
+  charges: optionalAmount("the GST and fees"),
+  idempotencyKey: IDEMPOTENCY_KEY,
 });
 
 /** Pulls a fresh rate so the new position is priced the moment it appears. */
@@ -311,11 +365,10 @@ export async function recordMetalHoldingAction(
 ): Promise<InvestingActionState> {
   const parsed = metalHoldingSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
-    return {
-      ok: false,
-      message: "Check the grams, values and date.",
-      fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]>,
-    };
+    return parseFailureState(
+      z.flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>,
+      "Check the grams, values and date.",
+    );
   }
 
   const userId = await currentUserId();
@@ -351,6 +404,7 @@ export async function recordMetalHoldingAction(
       message:
         "The GST and fees cannot be the whole amount invested — that would leave nothing paid " +
         "for the metal itself.",
+      fieldErrors: { charges: ["Must be less than the amount paid."] },
     };
   }
 
@@ -371,8 +425,9 @@ export async function recordMetalHoldingAction(
       tradedOn: recordedOn,
       charges: charges.isPositive ? charges : undefined,
       narration: `Bought ${parsed.data.grams}g of ${instrument.name}`,
+      idempotencyKey: parsed.data.idempotencyKey || undefined,
     });
-    if (!result.ok) return { ok: false, message: result.error.message };
+    if (!result.ok) return refusalState(result.error, METAL_FORM_FIELDS);
 
     await refreshMetalPrice(instrument);
     revalidatePath(`/investments/${instrumentId.value}`);
@@ -384,39 +439,18 @@ export async function recordMetalHoldingAction(
   }
 
 
-  const openingPosition = OpeningPosition.record(
-    {
-      userId,
-      txnDate: recordedOn,
-      description: `Opening position: ${parsed.data.grams}g held on ${instrument.name}`,
-      source: accountRef(opening),
-      destination: accountRef(holding),
-    },
-    { instrumentId: instrumentId.value, quantity: grams, amount: invested, holding: accountRef(holding) },
-  );
-  await repositories.journal.save(openingPosition);
-  // The rate paid for the metal itself, with the GST and fees held on their own
-  // line — the same total, but "what did a gram cost me" stays answerable.
-  const pricePerGram = grams.perUnit(invested.minus(charges));
-  await repositories.lots.recordTrade(userId, {
-    id: openingPosition.id.value,
+  // Round 2: one unit of work with the before-latest-sale guard (RecordOpeningPosition).
+  const opened = await services().investing.recordOpeningPosition.execute({
+    userId,
     instrumentId,
-    side: "BUY",
-    tradedOn: recordedOn,
     quantity: grams,
-    pricePerUnit: pricePerGram,
+    invested,
     charges,
-    transactionId: openingPosition.id.value,
-    settlementAccountId: opening.id.value,
+    tradedOn: recordedOn,
+    narration: `Opening position: ${parsed.data.grams}g held on ${instrument.name}`,
+    idempotencyKey: parsed.data.idempotencyKey || undefined,
   });
-  await repositories.lots.saveLots(userId, [Lot.open({
-    instrumentId,
-    acquiredOn: recordedOn,
-    originalQuantity: grams,
-    cost: invested.minus(charges),
-    buyCharges: charges,
-    openedByTransactionId: openingPosition.id.value,
-  })]);
+  if (!opened.ok) return refusalState(opened.error, METAL_FORM_FIELDS);
 
   await refreshMetalPrice(instrument);
 
@@ -432,8 +466,58 @@ export async function updateMetalHoldingAction(
   formData: FormData,
 ): Promise<InvestingActionState> {
   const parsed = metalMutationSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { ok: false, message: "Check the grams, amount and date." };
+  if (!parsed.success) {
+    return parseFailureState(
+      z.flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>,
+      "Check the grams, amount and date.",
+    );
+  }
   const userId = await currentUserId();
+
+  /*
+   * A purchase paid from a real account is restated through CorrectTrade, which
+   * voids and re-records inside one database transaction. The old path voided
+   * first and recorded second, so any refusal of the new figures (charges too
+   * high, a closed account) left the purchase deleted and nothing in its place.
+   */
+  if (parsed.data.fundingAccountId !== OPENING_FUNDING) {
+    const { repositories } = services();
+    const instrument = await repositories.instruments.findById(userId, InstrumentId.from(parsed.data.instrumentId));
+    if (!instrument || instrument.unit !== "GRAM") return { ok: false, message: "Digital-metal holding not found." };
+    const grams = Quantity.fromString(parsed.data.grams);
+    const invested = Money.fromRupees(parsed.data.invested, instrument.currency);
+    const charges = parsed.data.charges
+      ? Money.fromRupees(parsed.data.charges, instrument.currency)
+      : Money.zero(instrument.currency);
+    if (!grams.isPositive || !invested.isPositive) {
+      return { ok: false, message: "Grams and invested amount must be positive." };
+    }
+    if (charges.isGreaterThanOrEqual(invested)) {
+      return {
+        ok: false,
+        message: "The GST and fees cannot be the whole amount invested.",
+        fieldErrors: { charges: ["Must be less than the amount paid."] },
+      };
+    }
+    const corrected = await services().investing.correctTrade.execute({
+      userId,
+      tradeId: parsed.data.tradeId,
+      reason: "Digital-metal investment corrected",
+      changes: {
+        quantity: grams,
+        pricePerUnit: grams.perUnit(invested.minus(charges)),
+        tradedOn: CalendarDate.parse(parsed.data.recordedOn),
+        charges,
+        settlementAccountId: AccountId.from(parsed.data.fundingAccountId),
+      },
+    });
+    if (!corrected.ok) return refusalState(corrected.error, METAL_FORM_FIELDS);
+    await refreshMetalPrice(instrument);
+    revalidatePath(`/investments/${parsed.data.instrumentId}`);
+    revalidatePath("/investments");
+    return { ok: true, message: "Investment updated." };
+  }
+
   const removed = await services().investing.voidTrade.execute({
     userId,
     tradeId: parsed.data.tradeId,
@@ -490,7 +574,7 @@ export async function recordSellAction(
   formData: FormData,
 ): Promise<InvestingActionState> {
   const parsed = tradeSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { ok: false, message: "Check the quantity, price and date." };
+  if (!parsed.success) return tradeParseFailure(parsed.error);
 
   const userId = await currentUserId();
   const instrument = await services().repositories.instruments.findById(
@@ -510,9 +594,10 @@ export async function recordSellAction(
       ? Money.fromRupees(parsed.data.deductibleCharges, instrument.currency)
       : undefined,
     method: parsed.data.method,
+    idempotencyKey: parsed.data.idempotencyKey || undefined,
   });
 
-  if (!result.ok) return { ok: false, message: result.error.message };
+  if (!result.ok) return refusalState(result.error, TRADE_FORM_FIELDS);
 
   revalidateInvesting(parsed.data.instrumentId);
   const terms = result.value.disposals
@@ -547,40 +632,117 @@ export async function applySplitAction(
 ): Promise<InvestingActionState> {
   const parsed = splitSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, message: "Give a ratio and an ex-date." };
+  const { from, to } = parsed.data;
+  return applyCorporate(parsed.data.instrumentId, parsed.data.exDate, undefined, (context) =>
+    new Split(context, { from: Quantity.fromString(from), to: Quantity.fromString(to) }),
+  ).then((outcome) =>
+    outcome.ok
+      ? { ok: true, message: `Applied. The position is now ${outcome.quantityAfter} units, at the same cost.` }
+      : outcome,
+  );
+}
 
+const bonusSchema = z.object({
+  instrumentId: z.string().uuid(),
+  held: UNITS,
+  received: UNITS,
+  exDate: TRADE_DATE,
+});
+
+/** Applies a bonus issue: whole free shares at nil cost, acquired on the ex-date (F31/F32). */
+export async function applyBonusAction(
+  _previous: InvestingActionState | null,
+  formData: FormData,
+): Promise<InvestingActionState> {
+  const parsed = bonusSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return parseFailureState(z.flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>, "Give a ratio and an ex-date.");
+  const { held, received } = parsed.data;
+  return applyCorporate(parsed.data.instrumentId, parsed.data.exDate, undefined, (context) =>
+    new Bonus(context, { held: Quantity.fromString(held), received: Quantity.fromString(received) }),
+  ).then((outcome) =>
+    outcome.ok
+      ? { ok: true, message: `Bonus applied. The position is now ${outcome.quantityAfter} units; the new units cost nothing.` }
+      : outcome,
+  );
+}
+
+const dividendSchema = z.object({
+  instrumentId: z.string().uuid(),
+  accountId: z.string().uuid("Choose the account the dividend was paid into."),
+  perUnit: decimalText(4, "the dividend per unit"),
+  tds: optionalAmount("the TDS"),
+  exDate: TRADE_DATE,
+});
+
+/** Records a cash dividend: posted to the ledger as income, lots unchanged (F31). */
+export async function recordDividendAction(
+  _previous: InvestingActionState | null,
+  formData: FormData,
+): Promise<InvestingActionState> {
+  const parsed = dividendSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return parseFailureState(z.flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>, "Give the dividend per unit, the account and the ex-date.");
+  const { perUnit, tds } = parsed.data;
+  return applyCorporate(parsed.data.instrumentId, parsed.data.exDate, parsed.data.accountId, (context) =>
+    new DividendCash(
+      context,
+      UnitPrice.of(perUnit, context.currency),
+      tds ? Money.fromRupees(tds, context.currency) : Money.zero(context.currency),
+    ),
+  ).then((outcome) =>
+    outcome.ok ? { ok: true, message: `Dividend recorded: ${outcome.cash} received.` } : outcome,
+  );
+}
+
+/** The corporate-action forms post the payout account as `accountId`. */
+const CORPORATE_FORM_FIELDS = { cashAccountId: "accountId" };
+
+type CorporateOutcome =
+  | { ok: true; quantityAfter: string; cash: string }
+  | (InvestingActionState & { ok: false });
+
+/**
+ * The shared path: the holding is taken as of the day before the ex-date (F29),
+ * never today's, and the use case refuses a repeat (F30).
+ */
+async function applyCorporate(
+  instrumentIdText: string,
+  exDateText: string,
+  cashAccountIdText: string | undefined,
+  build: (context: ConstructorParameters<typeof Split>[0]) => CorporateAction,
+): Promise<CorporateOutcome> {
   const userId = await currentUserId();
   const { investing, repositories } = services();
+  const instrumentId = InstrumentId.from(instrumentIdText);
+  const instrument = await repositories.instruments.findById(userId, instrumentId);
+  if (!instrument) return { ok: false, message: "That holding no longer exists." };
 
-  const instrumentId = InstrumentId.from(parsed.data.instrumentId);
-  const openLots = await repositories.lots.openLots(userId, instrumentId);
-  const held = openLots.reduce(
-    (total, lot) => total.plus(lot.remaining),
-    Quantity.ZERO,
-  );
-
-  let action: Split;
+  let action: CorporateAction;
   try {
-    action = new Split(
-      {
-        instrumentId,
-        exDate: CalendarDate.parse(parsed.data.exDate),
-        heldQuantity: held,
-        currency: Money.zero().currency,
-        source: "Manual entry",
-      },
-      { from: Quantity.fromString(parsed.data.from), to: Quantity.fromString(parsed.data.to) },
-    );
+    const exDate = CalendarDate.parse(exDateText);
+    const openLots = await repositories.lots.openLots(userId, instrumentId);
+    action = build({
+      instrumentId,
+      exDate,
+      heldQuantity: heldBeforeExDate(openLots, exDate),
+      currency: instrument.currency,
+      source: "Manual entry",
+    });
   } catch (error) {
     return { ok: false, message: (error as Error).message };
   }
 
-  const result = await investing.applyCorporateAction(userId).execute({ userId, action });
-  if (!result.ok) return { ok: false, message: result.error.message };
+  const result = await investing.applyCorporateAction(userId).execute({
+    userId,
+    action,
+    cashAccountId: cashAccountIdText ? AccountId.from(cashAccountIdText) : undefined,
+  });
+  if (!result.ok) return { ...refusalState(result.error, CORPORATE_FORM_FIELDS), ok: false };
 
-  revalidateInvesting(parsed.data.instrumentId);
+  revalidateInvesting(instrumentIdText);
   return {
     ok: true,
-    message: `Applied. The position is now ${result.value.quantityAfter.toDecimalString()} units, at the same cost.`,
+    quantityAfter: result.value.quantityAfter.toDecimalString(),
+    cash: rupee(result.value.cashMoved),
   };
 }
 

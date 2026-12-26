@@ -41,7 +41,7 @@ function resolve(from: string, spec: string): string {
 const strip = (p: string) => p.replace(/\.(ts|tsx|mts)$/, "").replace(/\/index$/, "");
 
 const isJournalModule = (p: string) =>
-  /^src\/domain\/money-journal$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
+  /^src\/domain\/money-journal$/.test(p) || /^src\/domain\/salary-cycles$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
   || p.startsWith("app/(root)/earnings/journal/")
   // Earnings hub Overview (earnings-hub.md D-EH2) reads journal figures, so it is held to the same island rules.
   || /^src\/domain\/earnings-overview$/.test(p) || /^app\/\(root\)\/earnings\/[^/]+$/.test(p);
@@ -66,7 +66,7 @@ check("no outside importer", offenders.join("\n"), "");
 section("container exposes the journal only as its own service");
 const container = readFileSync("src/infra/container.ts", "utf8");
 const containerJournalLines = container.split("\n").filter((line) => /money-?journal/i.test(line) && /import/.test(line));
-checkTrue("container imports at most the wiring/store/use cases", containerJournalLines.every((line) => /money-journal-(wiring|store)|money-journal\.usecases/.test(line)));
+checkTrue("container imports at most the wiring/store/use cases", containerJournalLines.every((line) => /money-journal-(wiring|store|readers)|money-journal\.usecases/.test(line)));
 
 section("journal modules import nothing that posts or scores");
 const FORBIDDEN = [
@@ -104,6 +104,16 @@ check("no worth, scoring, standing or projection module imports money-flow", wor
 checkTrue("the flow modules exist", files.some((f) => strip(f) === "src/domain/money-flow") && files.some((f) => strip(f) === "src/app/money-flow.usecases"));
 const flowStore = readFileSync("src/infra/money-flow-store.ts", "utf8");
 checkTrue("the flow adapter only reads", !/\b(insert|update|delete)\b/i.test(flowStore.replace(/deleted_at/g, "")));
+
+section("P12-AC10: salary cycles stay on the island");
+const cyclesSrc = readFileSync("src/domain/salary-cycles.ts", "utf8");
+const cycleImports = specifiers(cyclesSrc).map((spec) => strip(resolve("src/domain/salary-cycles.ts", spec)));
+checkTrue("salary-cycles imports only journal/family domain and core", cycleImports.every((t) => /^src\/(core\/|domain\/(money-journal|family-held)$)/.test(t)));
+const cycleImporters = files.filter((f) => specifiers(readFileSync(f, "utf8")).some((spec) => strip(resolve(f, spec)) === "src/domain/salary-cycles"));
+check("no worth/standing/scoring/projection module imports salary-cycles", cycleImporters.filter((f) => WORTH_SCORING.test(strip(f))).join("\n"), "");
+const readersSrc = readFileSync("src/infra/money-journal-readers.ts", "utf8");
+checkTrue("cycle readers never write", !/\.(insert|update|delete)\(/.test(readersSrc));
+checkTrue("cycle readers import no ledger code (net worth arrives as a structural port)", !/repositories|domain\/transactions/.test(readersSrc));
 
 section("the store never writes ledger tables");
 const store = readFileSync("src/infra/money-journal-store.ts", "utf8");

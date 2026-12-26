@@ -385,12 +385,22 @@ export async function postAllRowsAction(
 
   await healAdjustments(userId, parsed.data.batchId);
   revalidateLedger(parsed.data.batchId);
-  const { posted, parked, uncategorised, held } = result.value;
-  if (posted === 0) return ok("Nothing new to add — every row is already in.");
+  const { posted, parked, uncategorised, held, problems } = result.value;
+  // Rows the ledger refused are reported, not folded into a success message:
+  // "Nothing new to add" over rows that failed told the user they were all in.
+  const failed =
+    problems.length === 0
+      ? null
+      : `${problems.length} row${problems.length === 1 ? "" : "s"} could not be added: ${problems
+          .slice(0, 3)
+          .map((problem) => problem.reason)
+          .join("; ")}${problems.length > 3 ? "; …" : ""}`;
+  if (posted === 0) return failed ? fail(`${failed}.`) : ok("Nothing new to add — every row is already in.");
   const parts = [`${posted} row${posted === 1 ? "" : "s"} added`];
   if (uncategorised > 0) parts.push(`${uncategorised} to Uncategorised`);
   if (parked > 0) parts.push(`${parked} to Transfers in transit`);
   if (held > 0) parts.push(`${held} that look familiar still held`);
+  if (failed) return fail(`${parts.join(", ")}. ${failed}.`);
   return ok(`${parts.join(", ")}.`);
 }
 

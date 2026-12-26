@@ -8,6 +8,7 @@ import { Field } from "./field";
 import { Input } from "./input";
 import styles from "./manual-scheme-contributions.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 const EXTERNAL_FUNDING = "__external__";
 
 /** getRandomValues also works on LAN HTTP, where randomUUID is unavailable. */
@@ -71,6 +72,7 @@ function ContributionForm(props: ManualSchemeContributionsProps & { initialReque
     }
     return result;
   }, null);
+  const formActionKept = useKeptForm(formAction, state);
   const error = (name: string) => state?.fieldErrors?.[name]?.[0];
   const fieldId = (name: string) => `manual_${props.accountId}_${name}`;
   const amountField = (name: "amount" | "employee" | "employer" | "voluntary", label: string, required = false, hint?: string) => (
@@ -87,7 +89,7 @@ function ContributionForm(props: ManualSchemeContributionsProps & { initialReque
         <DialogTitle>{props.name}</DialogTitle>
         <DialogDescription>Only payments you record count. Enter the amount and date you actually paid.</DialogDescription>
       </DialogHeader>
-      <form action={formAction} aria-busy={pending} className={styles.form}>
+      <form {...formActionKept} aria-busy={pending} className={styles.form}>
         <input type="hidden" name="accountId" value={props.accountId} />
         <input type="hidden" name="kind" value="CONTRIBUTION" />
         <input type="hidden" name="requestKey" value={requestKey} />

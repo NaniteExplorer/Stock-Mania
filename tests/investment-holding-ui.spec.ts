@@ -43,7 +43,7 @@ checkTrue("summary shows the headline holding metrics", pageSource.includes('act
 checkTrue("summary keeps the gold advisory out of other branches", pageSource.includes('activeView === "summary" && instrument.kind === "DIGITAL_GOLD" && <GoldAdvisoryNote'));
 checkTrue("digital-metal summary uses cash invested from gold analytics", pageSource.includes("const cashInvestedValue = isDigitalMetal ? (analytics?.investedCost ?? investedValue) : investedValue"));
 checkTrue("digital-metal average buy rate excludes lease credits", pageSource.includes("analytics?.effectiveCostPerGram?.toMoney() ?? null"));
-checkTrue("investment transaction table excludes account-free lease credits", pageSource.includes("const cashSettledTrades = trades.filter((trade) => trade.settlementAccountId !== null)"));
+checkTrue("investment transaction table excludes account-free lease credits", pageSource.includes("const cashSettledTrades = trades.filter((trade) => trade.side === \"BUY\" && trade.settlementAccountId !== null)"));
 checkTrue("editable metal transactions are cash-settled only", pageSource.includes("cashSettledTrades.map((trade)"));
 
 checkTrue("performance owns the gold return panel", pageSource.includes('activeView === "performance" && <GoldReturnsPanel'));
@@ -59,7 +59,7 @@ checkTrue("lots and tax owns the gold lot ladder", pageSource.includes('activeVi
 checkTrue("lots and tax owns the gold tax statement", pageSource.includes('activeView === "lots-tax" && instrument.kind === "DIGITAL_GOLD"'));
 
 checkTrue("activity owns digital-metal transaction history", pageSource.includes('activeView === "activity" && <Panel'));
-checkTrue("activity owns the metal transaction form", pageSource.includes('activeView === "activity" && <Panel title="Add investment transaction"'));
+checkTrue("recording a transaction lives on its own route", pageSource.includes('/investments/${instrumentId}/record') && !pageSource.includes('<Panel title="Add investment transaction"'));
 checkTrue("activity owns non-metal trade history", pageSource.includes('!isDigitalMetal && activeView === "activity" && <Panel'));
 checkTrue("activity owns the non-metal trade form", pageSource.includes('!isDigitalMetal && activeView === "activity" && <Panel'));
 checkTrue("activity owns corporate actions", pageSource.includes('!isDigitalMetal && activeView === "activity" && actions.length > 0'));

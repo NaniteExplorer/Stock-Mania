@@ -26,6 +26,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { openDepositAction, type DepositActionState } from "./actions";
 import type { DepositKindValue } from "./deposit-schema";
 import styles from "@/ui/deposits/deposit-form.module.css";
+import { formatIsoDate } from "../investments/display-format";
 
 /** An account a new deposit can be paid from. */
 export interface FundingAccount {
@@ -400,7 +401,7 @@ function DepositFields({
             <p className={styles.derived} aria-live="polite">
               {term === "TENURE"
                 ? fdMaturity
-                  ? <>Matures on <strong>{fdMaturity.toISO()}</strong></>
+                  ? <>Matures on <strong>{formatIsoDate(fdMaturity.toISO())}</strong></>
                   : "Enter the tenure from your receipt; the maturity date is worked out for you."
                 : derivedTenure
                   ? <>Tenure <strong>{describeTenure(derivedTenure)}</strong></>
@@ -424,7 +425,7 @@ function DepositFields({
 
         {kind === "RECURRING_DEPOSIT" && (
           <p className={styles.derived} aria-live="polite">
-            {preview ? <>Matures on <strong>{preview.maturesOn.toISO()}</strong></> : "The maturity date follows from the months."}
+            {preview ? <>Matures on <strong>{formatIsoDate(preview.maturesOn.toISO())}</strong></> : "The maturity date follows from the months."}
           </p>
         )}
 
@@ -575,7 +576,7 @@ function DepositFields({
               </div>
               <div>
                 <dt>Matures on</dt>
-                <dd>{preview.maturesOn.toISO()}</dd>
+                <dd>{formatIsoDate(preview.maturesOn.toISO())}</dd>
               </div>
             </dl>
           ) : (

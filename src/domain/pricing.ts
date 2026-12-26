@@ -29,6 +29,7 @@ import { AppError, Clock, DomainError, Err, Ok, Result, UserId } from "@/core/ke
 import { Currency, Money, divideRounded } from "@/core/money";
 import { Percentage, Quantity, UnitPrice } from "@/core/numeric";
 import { CalendarDate, DateRange } from "@/core/time";
+import { MARKET_HOLIDAYS, TradingCalendarId } from "@/domain/market-holidays.data";
 
 /**
  * `Quantity`s scale, restated here as the FX rate scale.
@@ -137,6 +138,112 @@ export const STALENESS_DAYS: Readonly<Record<PricedAssetClass, Days>> = {
   DERIVATIVE: Days(1),
   OTHER: Days(30),
 };
+
+/**
+ * F38: for exchange-priced classes, staleness is counted in **missed trading
+ * sessions** on the instrument's own calendar, not calendar days. A price is
+ * stale when more than this many sessions have closed after `pricedOn`, up to
+ * and including the requested date. A Friday close read on Monday has missed one
+ * session (Monday's, which may not have closed yet) — not stale. A Diwali or
+ * long-weekend closure misses none. Classes absent here keep `STALENESS_DAYS`.
+ */
+export const STALENESS_TRADING_SESSIONS: Readonly<Partial<Record<PricedAssetClass, number>>> = {
+  EQUITY: 2,
+  ETF: 2,
+  MUTUAL_FUND: 2,
+};
+
+const IN_EXCHANGES = new Set(["NSE", "BSE", "XNSE", "XBOM", "NSI", "BOM", "NS", "BO"]);
+const US_EXCHANGES = new Set(["NYSE", "NASDAQ", "XNYS", "XNAS", "NMS", "NYQ", "ARCA", "AMEX", "US"]);
+const holidaySets: Record<TradingCalendarId, ReadonlySet<string>> = {
+  IN: new Set(MARKET_HOLIDAYS.IN.holidays),
+  US: new Set(MARKET_HOLIDAYS.US.holidays),
+};
+
+/**
+ * Which session calendar an instrument trades on. Mutual-fund NAVs follow Indian
+ * business days. `null` means unknown: weekdays only, no holidays — which errs
+ * toward flagging stale, never toward hiding it.
+ */
+export function tradingCalendarFor(ref: Pick<InstrumentRef, "assetClass" | "exchange" | "currency">): TradingCalendarId | null {
+  const exchange = ref.exchange?.trim().toUpperCase() ?? "";
+  if (IN_EXCHANGES.has(exchange)) return "IN";
+  if (US_EXCHANGES.has(exchange)) return "US";
+  if (ref.assetClass === "MUTUAL_FUND") return "IN";
+  if (ref.currency.code === "INR") return "IN";
+  if (ref.currency.code === "USD") return "US";
+  return null;
+}
+
+export function isTradingDay(date: CalendarDate, calendar: TradingCalendarId | null): boolean {
+  const weekday = date.toUtcInstant().getUTCDay();
+  if (weekday === 0 || weekday === 6) return false;
+  return calendar === null || !holidaySets[calendar].has(date.toISO());
+}
+
+/** Trading sessions `d` with `from < d <= to`. Zero when `to` is not after `from`. */
+export function tradingSessionsBetween(from: CalendarDate, to: CalendarDate, calendar: TradingCalendarId | null): number {
+  let count = 0;
+  for (let day = from.plusDays(1); day.isOnOrBefore(to); day = day.plusDays(1)) {
+    if (isTradingDay(day, calendar)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * F37 read contract: every pair of *current* quotes from different providers on
+ * the same `(instrument, asOf, quoteType)` whose prices differ by more than
+ * `threshold`. Pure — the UI (via `PriceBook.divergencesOn` or the
+ * `divergences` field of `PriceResolution`) and ingestion share this one rule.
+ * When `involving` is given, only pairs containing at least one of those quotes
+ * are returned (ingestion uses it so an old disagreement is not re-recorded).
+ */
+export function findQuoteDivergences(
+  quotes: readonly Quote[],
+  threshold: Percentage,
+  involving?: ReadonlySet<Quote>,
+): PriceDivergence[] {
+  const groups = new Map<string, Quote[]>();
+  for (const quote of quotes) {
+    if (quote.supersededBy) continue;
+    const key = `${quote.instrumentId}|${quote.asOf.toISO()}|${quote.quoteType}`;
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(quote);
+    else groups.set(key, [quote]);
+  }
+
+  const found: PriceDivergence[] = [];
+  const seen = new Set<string>();
+  for (const group of groups.values()) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        const [a, b] = [group[i], group[j]];
+        if (involving && !involving.has(a) && !involving.has(b)) continue;
+        if (a.providerId === b.providerId) continue;
+        if (a.price.currency.code !== b.price.currency.code) continue;
+        if (!a.price.isPositive) continue;
+        const pairKey = `${a.instrumentId}|${a.asOf.toISO()}|${[a.providerId, b.providerId].sort().join("|")}|` +
+          `${[a.price.toDecimalString(), b.price.toDecimalString()].sort().join("|")}`;
+        if (seen.has(pairKey)) continue;
+        const delta = b.price.percentDifferenceFrom(a.price);
+        if (delta.compareTo(threshold) > 0) {
+          seen.add(pairKey);
+          found.push({
+            instrumentId: a.instrumentId,
+            asOf: a.asOf,
+            quoteType: a.quoteType,
+            providerA: a.providerId,
+            providerB: b.providerId,
+            priceA: a.price,
+            priceB: b.price,
+            deltaPercent: delta,
+          });
+        }
+      }
+    }
+  }
+  return found;
+}
 
 /* ═══ Provider errors ═════════════════════════════════════════════════ */
 
@@ -468,6 +575,19 @@ export interface PriceResolution {
   /** Days between `pricedOn` and `requestedOn`. */
   readonly ageDays: Days;
   readonly isStale: boolean;
+  /**
+   * F38: trading sessions missed between `pricedOn` and `requestedOn` on the
+   * instrument's calendar, for classes in `STALENESS_TRADING_SESSIONS`; `null`
+   * where staleness is still counted in calendar days.
+   */
+  readonly tradingSessionsMissed: number | null;
+  /**
+   * F37: true when current quotes from different providers for `pricedOn`
+   * disagree beyond the divergence threshold. The price shown is still the
+   * highest-priority provider's; the UI should mark it "sources disagree".
+   */
+  readonly diverged: boolean;
+  readonly divergences: readonly PriceDivergence[];
   /** Plain-language explanation, for the UI to show instead of a number. */
   readonly reason: string | null;
 }
@@ -509,7 +629,8 @@ export class PriceBook {
     /** In priority order: the first that is healthy and capable is the golden source. */
     private readonly providers: readonly QuoteProviderPort[],
     private readonly quotes: QuoteRepository,
-    private readonly divergenceThreshold: Percentage = Percentage.of(1),
+    /** F37: disagreement above 0.5% between providers is flagged. */
+    private readonly divergenceThreshold: Percentage = Percentage.of("0.5"),
   ) {}
 
   /** The provider order, for a UI that wants to show which source won. */
@@ -577,7 +698,20 @@ export class PriceBook {
       }
     }
 
-    const divergences = this.findDivergences(toPersist);
+    // F37: compare against what is already stored for the same instrument, date
+    // and quote type — not only within this batch. Stored rows are read, never
+    // rewritten (A6); both sides survive and the pair is recorded.
+    const stored: Quote[] = [];
+    const keys = new Set<string>();
+    for (const quote of toPersist) {
+      const key = `${quote.instrumentId}|${quote.asOf.toISO()}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      stored.push(...(await this.quotes.findRange(
+        quote.instrumentId, request.quoteType, DateRange.of(quote.asOf, quote.asOf),
+      )).filter((row) => row.quoteType === request.quoteType));
+    }
+    const divergences = findQuoteDivergences([...toPersist, ...stored], this.divergenceThreshold, new Set(toPersist));
 
     if (toPersist.length > 0) await this.quotes.append(toPersist);
     for (const divergence of divergences) await this.quotes.recordDivergence(divergence);
@@ -601,46 +735,13 @@ export class PriceBook {
   }
 
   /**
-   * Compares every provider pair on the same `(instrument, as_of, quote_type)`.
-   *
-   * Pairwise rather than "each against the golden record", because a third provider
-   * agreeing with neither of the first two is exactly the case worth seeing, and
-   * comparing only against the winner hides it.
+   * F37 read contract for the UI: recorded-or-not, every current provider pair
+   * that disagrees for this instrument on `asOf`. Empty when sources agree or
+   * only one provider priced the day.
    */
-  private findDivergences(quotes: readonly Quote[]): PriceDivergence[] {
-    const groups = new Map<string, Quote[]>();
-    for (const quote of quotes) {
-      const key = `${quote.instrumentId}|${quote.asOf.toISO()}|${quote.quoteType}`;
-      const bucket = groups.get(key);
-      if (bucket) bucket.push(quote);
-      else groups.set(key, [quote]);
-    }
-
-    const found: PriceDivergence[] = [];
-    for (const group of groups.values()) {
-      for (let i = 0; i < group.length; i += 1) {
-        for (let j = i + 1; j < group.length; j += 1) {
-          const [a, b] = [group[i], group[j]];
-          if (a.providerId === b.providerId) continue;
-          if (a.price.currency.code !== b.price.currency.code) continue;
-          if (!a.price.isPositive) continue;
-          const delta = b.price.percentDifferenceFrom(a.price);
-          if (delta.compareTo(this.divergenceThreshold) > 0) {
-            found.push({
-              instrumentId: a.instrumentId,
-              asOf: a.asOf,
-              quoteType: a.quoteType,
-              providerA: a.providerId,
-              providerB: b.providerId,
-              priceA: a.price,
-              priceB: b.price,
-              deltaPercent: delta,
-            });
-          }
-        }
-      }
-    }
-    return found;
+  async divergencesOn(ref: InstrumentRef, asOf: CalendarDate, quoteType: QuoteType = "CLOSE"): Promise<readonly PriceDivergence[]> {
+    const rows = await this.quotes.findRange(ref.instrumentId, quoteType, DateRange.of(asOf, asOf));
+    return findQuoteDivergences(rows, this.divergenceThreshold);
   }
 
   /**
@@ -665,6 +766,9 @@ export class PriceBook {
         sourceType: null,
         ageDays: Days(0),
         isStale: true,
+        tradingSessionsMissed: null,
+        diverged: false,
+        divergences: [],
         reason:
           `No price for ${ref.symbol} on or before ${asOf.toISO()}. Reported as unavailable ` +
           `rather than as zero: a zero here is a number someone would act on.`,
@@ -683,7 +787,15 @@ export class PriceBook {
 
     const ageDays = Days(chosen.asOf.daysUntil(asOf));
     const threshold = STALENESS_DAYS[ref.assetClass];
-    const isStale = ageDays > threshold;
+    const sessionLimit = STALENESS_TRADING_SESSIONS[ref.assetClass];
+    const tradingSessionsMissed = sessionLimit === undefined
+      ? null
+      : tradingSessionsBetween(chosen.asOf, asOf, tradingCalendarFor(ref));
+    const isStale = tradingSessionsMissed === null ? ageDays > threshold : tradingSessionsMissed > (sessionLimit ?? 0);
+    const limitText = tradingSessionsMissed === null
+      ? `the ${threshold}-day limit`
+      : `${tradingSessionsMissed} missed trading sessions (limit ${sessionLimit})`;
+    const divergences = findQuoteDivergences(sameDay, this.divergenceThreshold);
     const rung: PriceRung = ageDays === 0 ? "EXACT" : isStale ? "STALE" : "CARRIED_FORWARD";
 
     return {
@@ -696,11 +808,14 @@ export class PriceBook {
       sourceType: rung === "EXACT" ? chosen.sourceType : "CARRIED_FORWARD",
       ageDays,
       isStale,
+      tradingSessionsMissed,
+      diverged: divergences.length > 0,
+      divergences,
       reason:
         rung === "EXACT"
           ? null
           : `Priced from ${chosen.asOf.toISO()}, ${ageDays} day${ageDays === 1 ? "" : "s"} before ` +
-            `${asOf.toISO()}${isStale ? `, which is past the ${threshold}-day limit for ${ref.assetClass} — treat as stale` : ""}.`,
+            `${asOf.toISO()}${isStale ? `, which is past ${limitText} for ${ref.assetClass} — treat as stale` : ""}.`,
     };
   }
 

@@ -92,6 +92,7 @@ export function ActionForm({
     if (!state || reported.current === state) return;
     reported.current = state;
     if (state.ok) {
+      formRef.current?.reset();
       if (!quiet) toast.success(state.message);
     } else {
       toast.error(state.message);
@@ -100,11 +101,19 @@ export function ActionForm({
   }, [state, quiet, onResult]);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    const pressed = (event.nativeEvent as SubmitEvent).submitter;
     if (!confirm || accepted.current) {
       accepted.current = false;
+      // Submitted by hand rather than through `<form action>`: React 19 resets
+      // an action-bound form after every submit, failures included, which wiped
+      // what the user typed whenever the server refused it. The form is reset
+      // only on success (see the effect above).
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form, pressed instanceof HTMLElement ? pressed : null);
+      React.startTransition(() => formAction(data));
       return;
     }
-    const pressed = (event.nativeEvent as SubmitEvent).submitter;
     submitter.current = pressed instanceof HTMLElement ? pressed : null;
     event.preventDefault();
     setAsking(true);

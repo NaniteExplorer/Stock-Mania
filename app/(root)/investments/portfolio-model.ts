@@ -12,7 +12,8 @@
  */
 
 import type { Money } from "@/core/money";
-import { Percentage } from "@/core/numeric";
+import type { Percentage } from "@/core/numeric";
+import { returnFigures } from "@/app/investing.usecases";
 import { groupLabel, groupOf, type AssetGroup } from "@/domain/asset-groups";
 import type { MarketInstrument } from "@/domain/instruments";
 import { sumReporting } from "../platforms/totals";
@@ -26,6 +27,10 @@ export interface PositionInput {
   readonly reportingCostBasis: Money | null;
   readonly reportingMarketValue: Money | null;
   readonly isStale: boolean;
+  /** Price-only cost in INR (avg-buy-price-incl-excl-tax.md); absent on older inputs. */
+  readonly reportingCostGross?: Money | null;
+  /** Open lots whose buy recorded no charges (UNKNOWN). */
+  readonly unknownChargeLots?: number;
 }
 
 export interface PlatformName {
@@ -40,10 +45,19 @@ export interface PortfolioFilters {
 }
 
 export interface Totals {
+  /** All-in cost (Net view). */
   readonly invested: Money | null;
   readonly value: Money | null;
+  /** Net P/L · after charges. */
   readonly gain: Money | null;
   readonly gainPercent: Percentage | null;
+  /** Price-only cost (Gross view); null where any member lacks it. */
+  readonly investedGross: Money | null;
+  /** Gross P/L · before charges. */
+  readonly gainGross: Money | null;
+  readonly gainGrossPercent: Percentage | null;
+  /** Open lots, across the members, whose charges were not recorded. */
+  readonly unknownChargeLots: number;
 }
 
 export interface PlatformCard extends Totals {
@@ -85,9 +99,21 @@ export interface PortfolioView {
 function totalsOf(members: readonly PositionInput[]): Totals {
   const invested = sumReporting(members.map((p) => p.reportingCostBasis));
   const value = sumReporting(members.map((p) => p.reportingMarketValue));
-  const gain = invested && value ? value.minus(invested) : null;
-  const gainPercent = gain && invested && !invested.isZero ? Percentage.ratio(gain, invested) : null;
-  return { invested, value, gain, gainPercent };
+  // F27: the single definition of invested and absolute return.
+  const investedGross = members.every((p) => p.reportingCostGross !== undefined)
+    ? sumReporting(members.map((p) => p.reportingCostGross ?? null))
+    : null;
+  const figures = returnFigures({ costOfHoldings: invested, marketValue: value, costGross: investedGross });
+  return {
+    invested,
+    value,
+    gain: figures.unrealisedGain,
+    gainPercent: figures.absoluteReturn,
+    investedGross,
+    gainGross: figures.gross?.unrealisedGain ?? null,
+    gainGrossPercent: figures.gross?.absoluteReturn ?? null,
+    unknownChargeLots: members.reduce((n, p) => n + (p.unknownChargeLots ?? 0), 0),
+  };
 }
 
 const platformOf = (p: PositionInput) => p.instrument.institutionId?.value ?? UNASSIGNED;

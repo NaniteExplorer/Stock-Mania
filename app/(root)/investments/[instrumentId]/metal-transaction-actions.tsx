@@ -8,6 +8,7 @@ import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export default function MetalTransactionActions({
   instrumentId,
   tradeId,
@@ -36,7 +37,9 @@ export default function MetalTransactionActions({
   const [editing, setEditing] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
   const [updateState, update, updating] = React.useActionState<InvestingActionState | null, FormData>(updateMetalHoldingAction, null);
+  const updateKept = useKeptForm(update, updateState);
   const [deleteState, remove, deleting] = React.useActionState<InvestingActionState | null, FormData>(deleteMetalHoldingAction, null);
+  const removeKept = useKeptForm(remove, deleteState);
   const state = updateState ?? deleteState;
   return (
     <div className="space-y-2">
@@ -44,7 +47,7 @@ export default function MetalTransactionActions({
         <Button type="button" variant="outline" size="xs" onClick={() => { setEditing(!editing); setConfirming(false); }}>{editing ? "Cancel" : "Edit"}</Button>
         <Button type="button" variant="outline" size="xs" className="text-(--loss)" onClick={() => { setConfirming(!confirming); setEditing(false); }}>{confirming ? "Cancel" : "Delete"}</Button>
       </div>
-      {editing && <form action={update} className="grid min-w-80 gap-3 rounded-xl border border-(--border) p-3 sm:grid-cols-3">
+      {editing && <form {...updateKept} className="grid min-w-80 gap-3 border border-(--border) p-3 sm:grid-cols-3">
         <input type="hidden" name="instrumentId" value={instrumentId} /><input type="hidden" name="tradeId" value={tradeId} />
         <Field name={`grams-${tradeId}`} label="Grams">{(props) => <Input {...props} name="grams" className="tnum" inputMode="decimal" defaultValue={grams} required />}</Field>
         <Field name={`invested-${tradeId}`} label="Invested">{(props) => <Input {...props} name="invested" className="tnum" inputMode="decimal" defaultValue={invested} required />}</Field>
@@ -56,7 +59,7 @@ export default function MetalTransactionActions({
         <Field name={`date-${tradeId}`} label="Date">{(props) => <DatePicker {...props} name="recordedOn" defaultValue={recordedOn} required />}</Field>
         <div className="sm:col-span-3"><Button type="submit" variant="default" size="sm" disabled={updating}>{updating ? "Saving…" : "Save changes"}</Button></div>
       </form>}
-      {confirming && <form action={remove} className="flex items-center justify-end gap-2 rounded-xl border border-(--loss)/30 p-3">
+      {confirming && <form {...removeKept} className="flex items-center justify-end gap-2 border border-(--loss)/30 p-3">
         <input type="hidden" name="instrumentId" value={instrumentId} /><input type="hidden" name="tradeId" value={tradeId} />
         <span className="text-xs text-(--fg-secondary)">Permanently remove this investment?</span><Button type="submit" variant="outline" size="xs" className="text-(--loss)" disabled={deleting}>{deleting ? "Deleting…" : "Confirm delete"}</Button>
       </form>}

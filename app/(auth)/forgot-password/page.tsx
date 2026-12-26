@@ -79,7 +79,7 @@ const ForgotPassword = () => {
           validation={{
             required: "Email is required",
             pattern: {
-              value: /^\w+@\w+\.\w+$/,
+              value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
               message: "Enter a valid email",
             },
           }}

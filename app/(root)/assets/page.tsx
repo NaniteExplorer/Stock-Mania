@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Money } from "@/core/money";
 import { todayInIST } from "@/core/time/today";
@@ -14,6 +15,7 @@ import { DecliningBalance, StraightLine, type DepreciationModel } from "@/domain
 import type { Percentage } from "@/core/numeric";
 import { removeAssetAction, unlinkAcquisitionAction } from "./actions";
 import { AddAssetForm, LinkAcquisitionForm, ModelForm, ValuationForm, type ModelDefaults } from "./asset-forms";
+import { formatIsoDate } from "../investments/display-format";
 
 const percentText = (p: Percentage) => p.toFixed(4).replace(/\.?0+$/, "");
 
@@ -60,7 +62,7 @@ export default async function Page() {
   }
   const candidateResult = await links.candidates.execute({ userId });
   const candidates = candidateResult.ok
-    ? candidateResult.value.map((c) => ({ postingId: c.postingId, label: `${c.on.toISO()} · ${c.description} · ${c.accountName} · ${rupee(c.amount)}` }))
+    ? candidateResult.value.map((c) => ({ postingId: c.postingId, label: `${formatIsoDate(c.on.toISO())} · ${c.description} · ${c.accountName} · ${rupee(c.amount)}` }))
     : [];
 
   const rows = records.map((record) => ({
@@ -82,6 +84,7 @@ export default async function Page() {
         subtitle="Property, vehicles and other purchases, valued by dated assertion rather than by a market quote."
         hero={total ? rupee(total) : unknown("No asset has a valuation yet")}
       />
+      <p className="text-sm text-(--fg-secondary)"><Link href="/family" className="hover:underline">Bought for family — items held by family members, not counted here →</Link></p>
 
       <KpiStrip>
         <Kpi label="Asserted value" value={total ? rupee(total) : unknown("Nothing valued")} detail="Latest valuation of each asset" />
@@ -113,7 +116,7 @@ export default async function Page() {
                 const id = record.asset.id.value;
                 return (
                   <TableRow key={id}>
-                    <TextCell secondary={record.asset.purchase ? `Bought ${record.asset.purchase.on.toISO()} for ${rupee(record.asset.purchase.price)}` : undefined}>
+                    <TextCell secondary={record.asset.purchase ? `Bought ${formatIsoDate(record.asset.purchase.on.toISO())} for ${rupee(record.asset.purchase.price)}` : undefined}>
                       {record.asset.displayName}
                     </TextCell>
                     <TextCell>{KIND_LABELS[record.asset.kind]}</TextCell>
@@ -128,10 +131,14 @@ export default async function Page() {
                       ? <FigureCell value={modelled.value} title={`${modelled.model}: ${modelled.terms}. ${modelled.basis}`} />
                       : <TextCell className="text-right">—</TextCell>}
                     <ActionCell className="text-right">
-                      <form action={removeAssetAction}>
-                        <input type="hidden" name="accountId" value={id} />
-                        <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${record.asset.displayName}`}>Remove</Button>
-                      </form>
+                      {/* Two-step confirm without a client island: open the disclosure, then confirm. */}
+                      <details className="inline-block">
+                        <summary className="cursor-pointer list-none text-sm text-(--fg-muted) hover:text-(--fg) focus-brand" aria-label={`Remove ${record.asset.displayName}`}>Remove</summary>
+                        <form action={removeAssetAction} className="mt-1 flex items-center justify-end gap-2">
+                          <input type="hidden" name="accountId" value={id} />
+                          <Button type="submit" variant="destructive" size="sm" aria-label={`Confirm remove ${record.asset.displayName}`}>Confirm remove</Button>
+                        </form>
+                      </details>
                     </ActionCell>
                   </TableRow>
                 );
@@ -154,7 +161,7 @@ export default async function Page() {
                   <div className="flex flex-wrap items-center gap-3 text-sm">
                     <p>
                       Paid by <span className="font-medium">{acquisition.description}</span> on{" "}
-                      <span className="tabular-nums">{acquisition.on.toISO()}</span> for{" "}
+                      <span className="tabular-nums">{formatIsoDate(acquisition.on.toISO())}</span> for{" "}
                       <span className="tabular-nums">{rupee(acquisition.cost)}</span>.
                     </p>
                     <form action={unlinkAcquisitionAction}>

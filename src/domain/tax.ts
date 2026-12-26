@@ -34,6 +34,20 @@ export type TaxCategory =
   | "DEBT_LEGACY"
   | "UNLISTED_EQUITY"
   | "GOLD"
+  /**
+   * Gold that is a *listed security* on an Indian exchange — a sovereign gold
+   * bond sold on the exchange, a listed gold ETF. Separate from `GOLD` because
+   * from 23 Jul 2024 §2(42A) gives listed securities a 12-month line and other
+   * gold a 24-month one (Budget 2024-25 Memorandum, "Simplification and
+   * rationalisation of capital gains").
+   */
+  | "GOLD_LISTED"
+  /**
+   * Shares not listed on a recognised Indian exchange because they are listed
+   * abroad. Taxed as an "other" asset: 24-month line, STCG at slab, LTCG under
+   * §112 (no §112A exemption, no STT, no 2018 grandfathering).
+   */
+  | "FOREIGN_EQUITY"
   | "VDA"
   | "EXEMPT_SCHEME"
   /**
@@ -98,6 +112,37 @@ export interface TaxableEvent {
   readonly fmvOnGrandfatherDate: Money | null;
   readonly sourceTransactionId: string;
   readonly sourceLotId: string | null;
+  /**
+   * Set by the producer when the disposal is not a transfer at all, so the gain
+   * is exempt outright. Today the only value is `SGB_RBI_REDEMPTION` (§47(viic):
+   * redemption of a sovereign gold bond by RBI, at maturity or early). A
+   * secondary-market sale of the same bond must leave this unset. Optional so
+   * existing producers keep compiling; absent means "taxable as categorised".
+   */
+  readonly exemptReason?: ExemptReason | null;
+}
+
+export type ExemptReason = "SGB_RBI_REDEMPTION";
+
+/**
+ * Whether a holding is long-term: held for **more than** N months.
+ *
+ * §2(42A) speaks in months, not days, so the test is `sold > acquired + N
+ * months`. A 365-day count is wrong across a leap day: 2023-03-01 → 2024-03-01
+ * is 366 days but exactly 12 months, which is *not* "more than twelve months".
+ * `longTermDays` in a regime row (365/730/1095) is read as 12/24/36 months.
+ * Falls back to the day count only when the acquisition date is unknown.
+ */
+export function isLongTermHolding(
+  acquiredOn: CalendarDate | null,
+  soldOn: CalendarDate,
+  holdingDays: Days | null,
+  longTermDays: Days | null,
+): boolean {
+  if (longTermDays === null) return false;
+  if (acquiredOn === null) return (holdingDays ?? 0) > longTermDays;
+  const months = Math.round((longTermDays * 12) / 365);
+  return soldOn.isAfter(acquiredOn.plusMonths(months));
 }
 
 /** User circumstances the rules need but cannot derive. */
@@ -359,7 +404,7 @@ export class ExemptRule extends TaxRule {
   readonly priority = Ordinal(100);
 
   appliesTo(event: TaxableEvent): boolean {
-    return event.taxCategory === "EXEMPT_SCHEME";
+    return event.taxCategory === "EXEMPT_SCHEME" || (event.exemptReason ?? null) !== null;
   }
 
   compute(event: TaxableEvent, ctx: AssessmentContext): void {
@@ -369,9 +414,14 @@ export class ExemptRule extends TaxRule {
     acc.bucket = "EXEMPT";
     acc.taxable = Money.zero(acc.gain.currency);
     acc.rate = Percentage.of("0");
+    const sgb = event.exemptReason === "SGB_RBI_REDEMPTION";
     this.emit(event, ctx, {
-      label: "Exempt scheme",
-      inputs: { reason: "PPF/EPF/SGB-at-maturity are exempt under the Act" },
+      label: sgb ? "SGB redeemed by RBI — not a transfer" : "Exempt scheme",
+      inputs: {
+        reason: sgb
+          ? "§47(viic): redemption of a sovereign gold bond by an individual is not a transfer"
+          : "PPF/EPF/SGB-at-maturity are exempt under the Act",
+      },
     });
   }
 }
@@ -439,7 +489,7 @@ export class IndexationRule extends TaxRule {
     if (!ctx.regime.indexationAllowedFor(event.taxCategory)) return false;
     if (!event.acquiredOn || !event.costBasis || !event.proceeds) return false;
     const longTermDays = ctx.regime.longTermDaysFor(event.taxCategory);
-    return longTermDays !== null && (event.holdingDays ?? 0) > longTermDays;
+    return isLongTermHolding(event.acquiredOn, event.onDate, event.holdingDays, longTermDays);
   }
 
   compute(event: TaxableEvent, ctx: AssessmentContext): void {
@@ -501,7 +551,7 @@ export class CapitalGainClassificationRule extends TaxRule {
       return;
     }
 
-    const isLongTerm = longTermDays !== null && (event.holdingDays ?? 0) > longTermDays;
+    const isLongTerm = isLongTermHolding(event.acquiredOn, event.onDate, event.holdingDays, longTermDays);
     acc.term = isLongTerm ? "LONG_TERM" : "SHORT_TERM";
     acc.bucket = isLongTerm
       ? isEquity
@@ -891,6 +941,53 @@ export class IndiaFY2024 extends TaxRegime {
       exemptionLimit: null,
       flatRate: null,
     }],
+    // Same as UNLISTED_EQUITY: a share listed only abroad is not listed on a
+    // recognised Indian exchange, so §2(42A) gives it 24 months and §112 20%
+    // with indexation for transfers before 23 Jul 2024.
+    ["FOREIGN_EQUITY", {
+      longTermDays: Days(730),
+      ltcgRate: PERCENT("20"),
+      stcgRate: null,
+      indexationAllowed: true,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
+    // Bonds, debentures and gold were 36 months, 20% with indexation, before
+    // 23 Jul 2024 (Budget 2024-25 Memorandum: "will reduce from 36 months to
+    // 24 months"; "for other assets it was 20% with indexation").
+    ["GOLD", {
+      longTermDays: Days(1095),
+      ltcgRate: PERCENT("20"),
+      stcgRate: null,
+      indexationAllowed: true,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
+    // UNVERIFIED nuance: before 2024 a listed SGB (a listed security other than
+    // a unit) had a 12-month line. Modelled as other gold here until verified
+    // against the pre-2024 §2(42A) proviso text.
+    ["GOLD_LISTED", {
+      longTermDays: Days(1095),
+      ltcgRate: PERCENT("20"),
+      stcgRate: null,
+      indexationAllowed: true,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
+    // §50AA (Finance Act 2023): specified MFs acquired from 1 Apr 2023 are
+    // short-term whatever the holding period — slab.
+    ["DEBT", {
+      longTermDays: null,
+      ltcgRate: null,
+      stcgRate: null,
+      indexationAllowed: false,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
     ["VDA", {
       longTermDays: null,
       ltcgRate: PERCENT("30"),
@@ -971,11 +1068,33 @@ export class IndiaFY2025 extends TaxRegime {
       exemptionLimit: null,
       flatRate: null,
     }],
+    // Pre-Apr-2023 debt sold from 23 Jul 2024: 24 months, 12.5%, no indexation
+    // (Budget 2024-25 Memorandum: 24-month line for other assets, 12.5% for all
+    // categories, indexation under §48 second proviso removed).
     ["DEBT_LEGACY", {
-      longTermDays: Days(1095),
-      ltcgRate: PERCENT("20"),
+      longTermDays: Days(730),
+      ltcgRate: PERCENT("12.5"),
       stcgRate: null,
-      indexationAllowed: true,
+      indexationAllowed: false,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
+    // Listed security: 12-month line (§2(42A) as amended, 23 Jul 2024).
+    ["GOLD_LISTED", {
+      longTermDays: Days(365),
+      ltcgRate: PERCENT("12.5"),
+      stcgRate: null,
+      indexationAllowed: false,
+      grandfatherDate: null,
+      exemptionLimit: null,
+      flatRate: null,
+    }],
+    ["FOREIGN_EQUITY", {
+      longTermDays: Days(730),
+      ltcgRate: PERCENT("12.5"),
+      stcgRate: null,
+      indexationAllowed: false,
       grandfatherDate: null,
       exemptionLimit: null,
       flatRate: null,
@@ -1106,6 +1225,12 @@ export class TaxEngine {
   ): TaxAssessment {
     const currency = events[0]?.gain ?? Money.zero();
     const ordered = [...events].sort((a, b) => {
+      // Losses first: a same-year loss sets off a same-year gain whichever came
+      // first in the calendar. Ordering by date alone let a loss booked after the
+      // gain go to carry-forward instead, so the tax owed depended on trade order.
+      const aLoss = a.gain.isNegative ? 0 : 1;
+      const bLoss = b.gain.isNegative ? 0 : 1;
+      if (aLoss !== bLoss) return aLoss - bLoss;
       const byDate = a.onDate.compareTo(b.onDate);
       if (byDate !== 0) return byDate;
       const byInstrument = (a.instrumentId ?? "").localeCompare(b.instrumentId ?? "");
@@ -1113,9 +1238,12 @@ export class TaxEngine {
       return (a.sourceLotId ?? a.id).localeCompare(b.sourceLotId ?? b.id);
     });
 
-    const regime = this.registry.forDate(
-      ordered[0]?.onDate ?? financialYear.range.end,
-    );
+    // The regime in force at the FY's *end* sets the year's exemption limit and
+    // surcharge. §112A's limit is per year: FY2024-25 gets ₹1.25L for every
+    // disposal in it, including those before 23 Jul 2024 (Finance (No. 2) Bill
+    // 2024 Memorandum, Part III rate table: "exceeding one lakh twenty five
+    // thousand rupees" at 10% for pre-23-Jul transfers).
+    const regime = this.registry.forDate(financialYear.range.end);
     const exemption = new ExemptionLedger(regime.exemptionLimits());
     const losses = new LossLedger();
     const warnings: string[] = [];

@@ -6,6 +6,7 @@
 import { Money } from "@/core/money";
 import { rupee, signed } from "@/core/format";
 import { FLOW_CURRENCY, FLOW_FORMULA, shareOf, type FlowChild, type MoneyFlow } from "@/domain/money-flow";
+import { formatIsoDate } from "../investments/display-format";
 
 export interface FlowBarRow { key: string; label: string; amount: string; share: string; bar: number; negative: boolean }
 export interface FlowEntryRow { key: string; title: string; on: string; amount: string }
@@ -143,7 +144,7 @@ export function buildFlowView(flow: MoneyFlow): FlowView | null {
     steps.push({ key: s.key, label: s.label, amount: s.tone === "total" ? rupee(s.amount, 0) : signed(Money.fromMinor(-s.amount.minor, FLOW_CURRENCY)), x, width: Math.max(scale(s.to) - x, 0), tone: s.tone });
   }
   return {
-    window: `${flow.from.toISO()} to ${flow.to.toISO()}`,
+    window: `${formatIsoDate(flow.from.toISO())} to ${formatIsoDate(flow.to.toISO())}`,
     total: rupee(whole, 0),
     borrowed: flow.borrowed.minor > 0n ? rupee(flow.borrowed, 0) : null,
     groups,

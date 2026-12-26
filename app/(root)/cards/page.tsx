@@ -79,7 +79,9 @@ export default async function Page() {
               key={summary.card.id.value}
               title={summary.card.displayName}
               description={`Statement ${summary.statement.cycle.label} · ${
-                summary.daysToDue < 0
+                summary.settled
+                  ? "Paid"
+                  : summary.daysToDue < 0
                   ? `Overdue by ${Math.abs(summary.daysToDue)}d`
                   : `Due in ${summary.daysToDue}d`
               }`}

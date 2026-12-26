@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dropdown } from "@/components/ui/dropdown";
 import { Checkbox } from "@/components/ui/checkbox";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Add an instrument.
  *
@@ -38,6 +39,7 @@ export default function AddInstrumentForm({
     addInstrumentAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   const [category, setCategory] = React.useState<AssetGroup>("EQUITY");
   const [kind, setKind] = React.useState<InstrumentKind>("LISTED_EQUITY");
@@ -61,7 +63,7 @@ export default function AddInstrumentForm({
   const automaticName = `${metalName} - ${platformName || "Unassigned platform"}`;
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <div className="md:col-span-3 rounded-2xl border border-(--accent)/25 bg-(--accent)/[0.04] p-4">
         <div className="mb-4 flex items-center gap-3">
           <span className="flex size-8 items-center justify-center rounded-none bg-(--accent) text-sm font-bold text-(--fg)">1</span>
@@ -204,7 +206,7 @@ export default function AddInstrumentForm({
       </Field>
 
       {hint.tax && (
-        <p className="md:col-span-3 rounded-xl border border-(--border) px-3 py-2 text-xs text-(--fg-secondary)">
+        <p className="md:col-span-3 border border-(--border) px-3 py-2 text-xs text-(--fg-secondary)">
           <span className="font-medium text-(--fg-secondary)">How this is taxed. </span>
           {hint.tax}
         </p>

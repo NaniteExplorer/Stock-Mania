@@ -113,7 +113,7 @@ function Pending({ view }: { view: StandingView }) {
   </Banner>;
 }
 
-export function StandingScreen({ view, placement = [], credit }: { view: StandingView; placement?: readonly PlacementRow[]; credit?: CreditSlot }) {
+export function StandingScreen({ view, placement = [], credit, access }: { view: StandingView; placement?: readonly PlacementRow[]; credit?: CreditSlot; access?: ReactNode }) {
   const c = view.composite;
   return <Page>
     <Masthead title="Standing" />
@@ -143,6 +143,7 @@ export function StandingScreen({ view, placement = [], credit }: { view: Standin
         <Measures view={view} credit={credit} />
         {placement.length > 0 && <PlacementPanel rows={placement} revealed />}
       </GuessFirst>}
+    {access}
   </Page>;
 }
 

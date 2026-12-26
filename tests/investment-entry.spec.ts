@@ -90,7 +90,9 @@ async function main() {
   checkTrue("client preview uses the same signed formula", formSource.includes('input.side === "BUY" ? -(consideration + costs) : consideration - costs'));
   checkTrue("catalogue identity is hidden only after confirmation", formSource.includes('name="selectionConfirmed"'));
   checkTrue("actual execution price is collected", formSource.includes("Execution price per unit"));
-  checkTrue("tax withheld has its own field", formSource.includes('name="taxWithheld"'));
+  // 0051 (avg-buy-price-incl-excl-tax.md G4): the old "Tax withheld" charge is now a tax credit, outside cost.
+  checkTrue("tax credit (TCS/TDS) has its own field", formSource.includes('name="taxCredit"') && formSource.includes('name="taxCreditKind"'));
+  checkTrue("STT has its own field", formSource.includes('name="stt"'));
   checkTrue("submit waits for a confirmed and priceable identity", formSource.includes("disabled={pending || !addable || accounts.length === 0}"));
   checkTrue("the form reuses the shared priceability predicate", formSource.includes("addableReference(selected)"));
   checkTrue("manual entry is labelled not live-priced", formSource.includes("not live-priced"));

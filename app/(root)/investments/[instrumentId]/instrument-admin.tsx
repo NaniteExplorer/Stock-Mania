@@ -14,6 +14,7 @@ import { Input } from "../../../../components/ui/input";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Correct, close or remove a holding's registration.
  *
@@ -56,20 +57,23 @@ export default function InstrumentAdmin({
     InvestingActionState | null,
     FormData
   >(updateInstrumentAction, null);
+  const updateKept = useKeptForm(update, updateState);
   const [closeState, close, closing] = React.useActionState<InvestingActionState | null, FormData>(
     closeInstrumentAction,
     null,
   );
+  const closeKept = useKeptForm(close, closeState);
   const [deleteState, remove, removing] = React.useActionState<
     InvestingActionState | null,
     FormData
   >(deleteInstrumentAction, null);
+  const removeKept = useKeptForm(remove, deleteState);
 
   const errors = updateState?.fieldErrors ?? {};
 
   return (
     <div className="space-y-4">
-      <form action={update} className="grid gap-4 md:grid-cols-3">
+      <form {...updateKept} className="grid gap-4 md:grid-cols-3">
         <input type="hidden" name="instrumentId" value={instrumentId} />
 
         <Field name="name" label="Name" required error={errors.name?.[0]}>
@@ -151,7 +155,7 @@ export default function InstrumentAdmin({
       </form>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-(--border) pt-4">
-        <form action={close}>
+        <form {...closeKept}>
           <input type="hidden" name="instrumentId" value={instrumentId} />
           {isClosed && <input type="hidden" name="reopen" value="on" />}
           <Button type="submit" variant="outline" size="sm" disabled={closing}>
@@ -174,7 +178,7 @@ export default function InstrumentAdmin({
 
       {canDelete && (
         <div className="flex flex-wrap items-center gap-3">
-          <form action={remove}>
+          <form {...removeKept}>
             <input type="hidden" name="instrumentId" value={instrumentId} />
             <Button
               type="submit"

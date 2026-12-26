@@ -9,7 +9,7 @@
 export default function GoldAdvisoryNote({ isLeased }: { isLeased: boolean }) {
   return (
     <aside
-      className="mb-6 rounded-lg border border-(--warn)/40 bg-(--warn)/5 px-4 py-3"
+      className="mb-6 border border-(--warn)/40 bg-(--warn)/5 px-4 py-3"
       aria-label="Regulatory advisory"
     >
       <p className="text-xs font-semibold text-(--warn)">

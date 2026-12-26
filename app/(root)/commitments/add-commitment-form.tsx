@@ -10,6 +10,7 @@ import type { ActionState } from "@/ui/action-state";
 import { CADENCE_LABELS, KIND_LABELS } from "./model";
 import styles from "./commitments.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 type Action = (previous: ActionState | null, formData: FormData) => Promise<ActionState>;
 
 function Field({ name, label, hint, error, children }: { name: string; label: string; hint?: string; error?: string; children: React.ReactNode }) {
@@ -23,13 +24,14 @@ function Field({ name, label, hint, error, children }: { name: string; label: st
 /** The action is passed in by the page, so this form renders in tests without the container. */
 export default function AddCommitmentForm({ action }: { action: Action }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const errors = state?.fieldErrors ?? {};
   const aria = (name: string, hint?: boolean) => ({
     id: name, name, "aria-invalid": errors[name] ? true : undefined,
     "aria-describedby": errors[name] ? `${name}-error` : hint ? `${name}-hint` : undefined,
   });
 
-  return <form action={formAction} className={styles.form} id="add-commitment">
+  return <form {...formActionKept} className={styles.form} id="add-commitment">
     <Field name="name" label="Name" error={errors.name?.[0]}><Input {...aria("name")} required placeholder="Netflix" /></Field>
     <Field name="kind" label="Kind" error={errors.kind?.[0]}>
       <NativeSelect {...aria("kind")} defaultValue="STREAMING">{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>

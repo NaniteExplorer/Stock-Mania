@@ -23,7 +23,9 @@ import {
 import { defaultHorizon, reconcile, worth, type Horizon, type WorthBreakdown, type WorthReconciliation } from "@/domain/horizon";
 import type { AccountBalance } from "@/domain/transactions";
 import type { BalanceQuery } from "@/domain/transactions";
-import type { ValuePortfolio } from "@/app/investing.usecases";
+import type { RecordBuyInput, RecordBuyOutput, ValuePortfolio } from "@/app/investing.usecases";
+import type { Quantity } from "@/core/numeric";
+import { InstrumentId } from "@/domain/instruments";
 import type { ScheduleAction, ScheduleTerms } from "@/domain/contribution-schedule";
 
 /* ═══ Ports (implemented in src/infra/investment-plans.ts) ═════════════ */
@@ -335,13 +337,44 @@ export class ActOnSchedule implements UseCase<{ userId: UserId; scheduleId: stri
  * account (class A, through `RecordTransaction`), then records PAID with the
  * transaction id. Idempotent: the fingerprint `schedule:<id>:<dueOn>` is unique,
  * so a rerun — or a crash between the two writes — finds the posting already there
- * and only completes the PAID record. A SIP posts the cash; units are confirmed
- * against the statement later, never guessed here.
+ * and only completes the PAID record. A cash SIP posts the cash; a SIP bound to an
+ * instrument records a buy of the NAV/units the owner typed (P10-4), never guessed.
  */
 export type PostOutcome =
   | { readonly status: "POSTED"; readonly transactionId: string }
   | { readonly status: "ALREADY_POSTED" }
   | { readonly status: "SKIPPED"; readonly reason: string };
+
+/* ═══ F36 / P10-4: holding accounts and instrument-bound SIPs (Batch J2) ═══ */
+
+export const HOLDING_ACCOUNT_REFUSAL =
+  "That account holds an investment's units. A schedule can only move cash, so it would " +
+  "credit the holding with no units bought. Choose a bank, RD, NPS, PPF or EPF account. " +
+  "To invest in a fund, record each instalment as a buy on the holding page.";
+
+export const PURCHASE_NEEDED = "Enter the NAV and the units allotted, from the fund statement, to confirm this instalment.";
+
+/** The asset accounts that belong to an instrument (each instrument's `assetAccountId`). */
+export interface HoldingAccounts {
+  holdingAccountIds(userId: UserId): Promise<ReadonlySet<string>>;
+}
+
+/** Structurally `RecordBuy` — an instrument-bound instalment is a fund purchase. */
+export interface InstalmentBuyer {
+  execute(input: RecordBuyInput): Promise<Result<RecordBuyOutput, AppError>>;
+}
+
+/** What the statement says the instalment bought. */
+export interface InstalmentPurchase {
+  readonly units: Quantity;
+  readonly nav: Money;
+}
+
+interface PostOptions {
+  readonly holdings?: ReadonlySet<string>;
+  readonly buyer?: InstalmentBuyer;
+  readonly purchase?: InstalmentPurchase;
+}
 
 export const instalmentFingerprint = (scheduleId: string, dueOn: CalendarDate) => `schedule:${scheduleId}:${dueOn.toISO()}`;
 
@@ -351,10 +384,13 @@ async function postInstalment(
   userId: UserId,
   schedule: StoredSchedule,
   instalment: Instalment,
+  options: PostOptions = {},
 ): Promise<PostOutcome> {
   if (schedule.fundingAccountId === null) {
     return { status: "SKIPPED", reason: "Choose the account it is paid from to post it automatically." };
   }
+  if (schedule.instrumentId !== null) return buyInstalment(writer, userId, schedule, instalment, options);
+  if (options.holdings?.has(schedule.accountId)) return { status: "SKIPPED", reason: HOLDING_ACCOUNT_REFUSAL };
   const fingerprint = instalmentFingerprint(schedule.id, instalment.dueOn);
   const result = await record.execute({
     userId,
@@ -379,15 +415,69 @@ async function postInstalment(
   return { status: "SKIPPED", reason: result.error.message };
 }
 
+/**
+ * P10-4: an instrument-bound SIP instalment is a purchase of fund units through
+ * `RecordBuy`. The cash leg is the instalment's exact amount (`consideration`),
+ * never units × NAV, so the bank line matches the statement to the paisa.
+ */
+/** The idempotency key an instrument-bound SIP instalment buys with: schedule id + due date. */
+export function instalmentIdempotencyKey(scheduleId: string, dueOn: CalendarDate): string {
+  return `sip:${scheduleId}:${dueOn.toISO()}`;
+}
+
+async function buyInstalment(
+  writer: ScheduleWriter,
+  userId: UserId,
+  schedule: StoredSchedule,
+  instalment: Instalment,
+  options: PostOptions,
+): Promise<PostOutcome> {
+  const { buyer, purchase } = options;
+  if (!buyer || !purchase) return { status: "SKIPPED", reason: PURCHASE_NEEDED };
+  if (!purchase.units.isPositive) return { status: "SKIPPED", reason: "Units allotted must be more than zero." };
+  if (!purchase.nav.isPositive) return { status: "SKIPPED", reason: "NAV must be more than zero." };
+  const result = await buyer.execute({
+    userId,
+    instrumentId: InstrumentId.from(schedule.instrumentId!),
+    fromAccountId: AccountId.from(schedule.fundingAccountId!),
+    quantity: purchase.units,
+    pricePerUnit: purchase.nav,
+    consideration: instalment.expected,
+    tradedOn: instalment.dueOn,
+    narration: `${schedule.label} · SIP instalment due ${instalment.dueOn.toISO()}`,
+    /*
+     * Round 2: deterministic per instalment, so a retry after a crash between the
+     * buy and the PAID append returns the stored buy instead of buying twice; the
+     * PAID entry is then appended against that same transaction.
+     */
+    idempotencyKey: instalmentIdempotencyKey(schedule.id, instalment.dueOn),
+  });
+  if (!result.ok) return { status: "SKIPPED", reason: result.error.message };
+  const paid: ScheduleAction = { type: "PAID", dueOn: instalment.dueOn, paidOn: instalment.dueOn, amount: instalment.expected };
+  await writer.append(userId, schedule.id, paid, result.value.transactionId);
+  return { status: "POSTED", transactionId: result.value.transactionId };
+}
+
+export interface ConfirmInstalmentInput {
+  userId: UserId;
+  scheduleId: string;
+  dueOn: CalendarDate;
+  asOf: CalendarDate;
+  /** Needed when the schedule is bound to an instrument (P10-4). */
+  purchase?: InstalmentPurchase;
+}
+
 /** One tap: post one due instalment now. */
-export class ConfirmInstalment implements UseCase<{ userId: UserId; scheduleId: string; dueOn: CalendarDate; asOf: CalendarDate }, PostOutcome> {
+export class ConfirmInstalment implements UseCase<ConfirmInstalmentInput, PostOutcome> {
   constructor(
     private readonly reader: ScheduleReader,
     private readonly writer: ScheduleWriter,
     private readonly record: RecordTransaction,
+    private readonly buyer?: InstalmentBuyer,
+    private readonly holdings?: HoldingAccounts,
   ) {}
 
-  async execute(input: { userId: UserId; scheduleId: string; dueOn: CalendarDate; asOf: CalendarDate }): Promise<Result<PostOutcome, AppError>> {
+  async execute(input: ConfirmInstalmentInput): Promise<Result<PostOutcome, AppError>> {
     const schedule = (await this.reader.list(input.userId)).find((s) => s.id === input.scheduleId);
     if (!schedule) return Err(new NotFoundError("Schedule", input.scheduleId));
     const target = instalments(schedule.terms, schedule.actions, input.asOf, input.dueOn).find((i) => i.dueOn.equals(input.dueOn));
@@ -395,7 +485,8 @@ export class ConfirmInstalment implements UseCase<{ userId: UserId; scheduleId: 
     if (target.status === "PAID" || target.status === "LATE") return Ok({ status: "ALREADY_POSTED" });
     if (target.status === "SKIPPED") return Ok({ status: "SKIPPED", reason: "That instalment was skipped." });
     if (target.dueOn.isAfter(input.asOf)) return Ok({ status: "SKIPPED", reason: "That instalment is not due yet." });
-    return Ok(await postInstalment(this.record, this.writer, input.userId, schedule, target));
+    const holdings = this.holdings ? await this.holdings.holdingAccountIds(input.userId) : undefined;
+    return Ok(await postInstalment(this.record, this.writer, input.userId, schedule, target, { holdings, buyer: this.buyer, purchase: input.purchase }));
   }
 }
 
@@ -415,6 +506,7 @@ export class AutoPostDueInstalments {
     private readonly writerFor: (userId: UserId) => ScheduleWriter,
     private readonly record: RecordTransaction,
     private readonly clock: Clock,
+    private readonly holdings?: HoldingAccounts,
   ) {}
 
   async execute(): Promise<AutoPostReport> {
@@ -439,14 +531,19 @@ export class AutoPostDueInstalments {
   async forUser(userId: UserId, asOf: CalendarDate): Promise<PostOutcome[]> {
     const writer = this.writerFor(userId);
     const out: PostOutcome[] = [];
+    const holdings = this.holdings ? await this.holdings.holdingAccountIds(userId) : new Set<string>();
     for (const schedule of await this.reader.list(userId)) {
       if (!schedule.autoConfirm || schedule.fundingAccountId === null) continue;
       if (scheduleState(schedule.terms, schedule.actions, asOf) !== "ACTIVE") continue;
+      // F36 / P10-4: never auto-post into a holding account, and never guess units.
+      const refusal = schedule.instrumentId !== null ? PURCHASE_NEEDED : holdings.has(schedule.accountId) ? HOLDING_ACCOUNT_REFUSAL : null;
       const due = instalments(schedule.terms, schedule.actions, asOf, asOf)
         // Back-dated schedules: instalments due before the schedule was added are
         // shown for review and confirmed one tap at a time, not posted in bulk.
         .filter((i) => (i.status === "DUE" || i.status === "MISSED") && !i.dueOn.isAfter(asOf) && !i.dueOn.isBefore(schedule.createdOn));
-      for (const instalment of due) out.push(await postInstalment(this.record, writer, userId, schedule, instalment));
+      for (const instalment of due) {
+        out.push(refusal ? { status: "SKIPPED", reason: refusal } : await postInstalment(this.record, writer, userId, schedule, instalment, { holdings }));
+      }
     }
     return out;
   }

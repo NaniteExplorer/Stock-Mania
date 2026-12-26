@@ -459,12 +459,28 @@ export class Bonus extends CorporateAction {
     }
   }
 
-  /** Units issued, given what is held. */
-  get issuedQuantity(): Quantity {
+  /** The exact entitlement, before the issuer rounds it down to whole shares. */
+  get exactEntitlement(): Quantity {
     return Quantity.fromRatio(
       this.context.heldQuantity.scaled * this.ratio.received.scaled,
       this.ratio.held.scaled * 10n ** 8n,
     );
+  }
+
+  /**
+   * Units issued, given what is held — **whole shares only** (F32). An issuer never
+   * creates a fraction of a share; the fraction is settled as cash in lieu, which
+   * is {@link fractionalEntitlement} and is not booked here (its amount is unknown).
+   */
+  get issuedQuantity(): Quantity {
+    const exact = this.exactEntitlement.scaled;
+    const unit = 10n ** 8n;
+    return Quantity.fromScaled((exact / unit) * unit);
+  }
+
+  /** The part of the entitlement settled as cash in lieu rather than shares. */
+  get fractionalEntitlement(): Quantity {
+    return this.exactEntitlement.minus(this.issuedQuantity);
   }
 
   lotEffects(): readonly LotEffect[] {
@@ -482,14 +498,16 @@ export class Bonus extends CorporateAction {
     ];
   }
 
+  /**
+   * The market restates the price by the ratio alone — `held:(held+received)` —
+   * whatever this user happened to hold (F32). Basing it on the user's holding
+   * gave a factor of 1 to someone holding nothing, and a fake crash on the chart.
+   */
   priceAdjustment(): PriceAdjustment {
-    const totalAfter = this.context.heldQuantity.plus(this.issuedQuantity);
     return {
       effectiveFrom: this.context.exDate,
-      factor: this.context.heldQuantity.isZero
-        ? Quantity.fromString("1")
-        : this.context.heldQuantity.ratioTo(totalAfter),
-      note: "Prices before the ex-date scaled by the pre-bonus share of the enlarged holding",
+      factor: this.ratio.held.ratioTo(this.ratio.held.plus(this.ratio.received)),
+      note: "Prices before the ex-date scaled by held:(held+received)",
     };
   }
 }
@@ -936,6 +954,15 @@ export interface CorporateActionRepository {
   ): Promise<readonly StoredCorporateAction[]>;
   save(action: StoredCorporateAction): Promise<void>;
   markApplied(id: string, transactionId: string, at: Date): Promise<void>;
+}
+
+/**
+ * What the position held at the close of the day before the ex-date (F29): the
+ * remaining units of lots acquired strictly before it. A lot bought on or after
+ * the ex-date is already in post-action terms and takes no part in the action.
+ */
+export function heldBeforeExDate(lots: readonly Lot[], exDate: CalendarDate): Quantity {
+  return Quantity.sum(lots.filter((lot) => lot.acquiredOn.isBefore(exDate)).map((lot) => lot.remaining));
 }
 
 /** Lots affected by an action, for the caller that has to persist the result. */

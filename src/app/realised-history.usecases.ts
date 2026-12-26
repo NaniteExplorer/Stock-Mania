@@ -34,6 +34,7 @@ import { AssetGroup, groupOf, groupLabel } from "@/domain/asset-groups";
 import { InstitutionRepository } from "@/domain/institutions";
 import { InstrumentRepository } from "@/domain/instruments";
 import { Disposal, LotRepository } from "@/domain/lots";
+import { disposalsInReportingCurrency, type ReportingCurrencyConverter } from "@/app/investing.usecases";
 
 /** The earliest date worth scanning. Before any Indian retail portfolio existed. */
 const BEGINNING = CalendarDate.parse("1970-01-01");
@@ -73,6 +74,12 @@ export interface RealisedHistoryOutput {
    * disagreeing about the same year.
    */
   readonly unattributed: number;
+  /**
+   * Round 4 (D-R4-1): foreign-currency disposals that could not be converted to
+   * INR (no lot FX stamp or no sale-date rate). Left out of every bucket above —
+   * the screen lists them rather than guessing a number.
+   */
+  readonly unconverted: readonly Disposal[];
 }
 
 export class RealisedGainsHistory
@@ -82,19 +89,23 @@ export class RealisedGainsHistory
     private readonly lots: LotRepository,
     private readonly instruments: InstrumentRepository,
     private readonly institutions: InstitutionRepository,
+    private readonly fx: ReportingCurrencyConverter | null = null,
   ) {}
 
   async execute(input: RealisedHistoryInput): Promise<Result<RealisedHistoryOutput, AppError>> {
     const from = input.financialYear?.start ?? BEGINNING;
     const to = input.financialYear?.end ?? input.asOf;
 
-    const [disposals, instruments, platforms] = await Promise.all([
+    const [stored, instruments, platforms] = await Promise.all([
       this.lots.disposalsWithin(input.userId, from, to),
       // Closed holdings included: a position you have exited is exactly the one
       // whose realised gain you want to look back at.
       this.instruments.list(input.userId, { includeClosed: true }),
       this.institutions.list(input.userId, { includeArchived: true }),
     ]);
+
+    // Buckets start from an INR zero, so only INR (or FX-converted) disposals may enter them.
+    const { converted: disposals, unconverted } = await disposalsInReportingCurrency(stored, this.fx, input.userId);
 
     const byId = new Map(instruments.map((instrument) => [instrument.id.value, instrument]));
     const platformNames = new Map(
@@ -147,6 +158,7 @@ export class RealisedGainsHistory
       instruments: byInstrument.rows(byTotalDescending),
       total: total.snapshot(),
       unattributed,
+      unconverted,
     });
   }
 }

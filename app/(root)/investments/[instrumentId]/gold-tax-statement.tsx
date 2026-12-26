@@ -2,6 +2,7 @@ import type { GoldAnalytics } from "@/app/gold-analytics.usecases";
 import { FigureText } from "@/components/ui/data-cell";
 import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
+import { formatIsoDate } from "../display-format";
 
 /**
  * What a return filing needs from this holding, by financial year.
@@ -30,7 +31,7 @@ export default function GoldTaxStatement({
     <Panel
       title="For your return"
       description="Financial years run April to March. Lease credits are Income from Other Sources, valued at the buy-back rate on the credit date."
-      actions={<span className="text-xs text-(--fg-muted)">as of {analytics.asOf.toISO()}</span>}
+      actions={<span className="text-xs text-(--fg-muted)">as of {formatIsoDate(analytics.asOf.toISO())}</span>}
     >
       {rows.length === 0 ? (
         <p className="text-sm text-(--fg-muted)">

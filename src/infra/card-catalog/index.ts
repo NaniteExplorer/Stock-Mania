@@ -27,3 +27,6 @@ export function catalogChoices(): readonly { id: string; label: string; issuer: 
 export function suggestCatalogCardFor(accountName: string, institution: string | null): CatalogCard | null {
   return suggestCatalogCard(cards, accountName, institution);
 }
+
+/** Point-in-time catalog for the access-tier history (access-tier-history.md D2). */
+export { catalogAt, CATALOG_EDITIONS } from "./editions";

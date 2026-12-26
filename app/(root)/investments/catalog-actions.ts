@@ -14,6 +14,8 @@ import type { CatalogSearchCandidateOutput, CatalogSearchOutput } from "@/domain
 import { InstrumentId, type InstrumentKind } from "@/domain/instruments";
 import { catalogPortfolioIdentity } from "./entry-identity";
 import { isPurityOf, metalDisplayName, metalPricing, type MetalKind } from "./new/metal-identity";
+import { refusalState, type FormFieldMap } from "./trade-action-errors";
+import { parseChargeFields, type ParsedCharges } from "./charge-fields";
 
 export interface InvestmentEntryActionState {
   ok: boolean;
@@ -96,9 +98,32 @@ const entrySchema = z.object({
   exchangeFees: OPTIONAL_MONEY.optional().or(z.literal("")),
   statutoryCharges: OPTIONAL_MONEY.optional().or(z.literal("")),
   taxWithheld: OPTIONAL_MONEY.optional().or(z.literal("")),
+  /* 0051 (avg-buy-price-incl-excl-tax.md): charges by component, the fused fallback, the tax credit. */
+  stt: OPTIONAL_MONEY.optional().or(z.literal("")),
+  stampDuty: OPTIONAL_MONEY.optional().or(z.literal("")),
+  gst: OPTIONAL_MONEY.optional().or(z.literal("")),
+  exchangeTxn: OPTIONAL_MONEY.optional().or(z.literal("")),
+  sebiFee: OPTIONAL_MONEY.optional().or(z.literal("")),
+  dpCharges: OPTIONAL_MONEY.optional().or(z.literal("")),
+  otherCharges: OPTIONAL_MONEY.optional().or(z.literal("")),
+  chargesFused: z.enum(["yes"]).optional(),
+  fusedCharges: OPTIONAL_MONEY.optional().or(z.literal("")),
+  noCharges: z.enum(["yes"]).optional(),
+  taxCredit: OPTIONAL_MONEY.optional().or(z.literal("")),
+  taxCreditKind: z.enum(["TCS_LRS", "TDS"]).optional().or(z.literal("")),
   deductibleCharges: OPTIONAL_MONEY.optional().or(z.literal("")),
   method: z.enum(["FIFO", "LIFO", "HIFO", "AVERAGE_COST", "SPECIFIC_ID"]).optional(),
+  /* Sent by the shared trade forms; accepted and ignored here (Batch J2). */
+  idempotencyKey: z.string().trim().max(64).optional(),
 });
+
+/** Use-case field names → this form's field names (Batch J2, like actions.ts). */
+const CATALOG_FORM_FIELDS: FormFieldMap = {
+  fromAccountId: "settlementAccountId",
+  toAccountId: "settlementAccountId",
+  pricePerUnit: "unitPrice",
+};
+const CATALOG_METAL_FORM_FIELDS: FormFieldMap = { ...CATALOG_FORM_FIELDS, pricePerUnit: "totalAmount" };
 
 type EntryInput = z.infer<typeof entrySchema>;
 
@@ -196,9 +221,13 @@ export async function recordInvestmentEntryAction(
     return { ok: false, message: (error as Error).message };
   }
   const currency = Currency.of(identity.currency);
-  const pricing = resolvePricing(values, currency);
+  const charges = chargesFrom(values, currency);
+  if (!charges.ok) {
+    return { ok: false, message: "Check the charges.", fieldErrors: { [charges.field]: [charges.message] } };
+  }
+  const pricing = resolvePricing(values, currency, charges);
   if (!pricing.ok) return pricing.state;
-  const preview = cashPreview(values, pricing.quantity, pricing.pricePerUnit, currency);
+  const preview = cashPreview(values.side, charges.total, pricing.quantity, pricing.pricePerUnit);
   if (!preview.ok) return { ok: false, message: preview.message };
 
   const { currentUserId, ensureSeeded, services } = await import("@/infra/container");
@@ -234,11 +263,9 @@ export async function recordInvestmentEntryAction(
     });
   }
 
-  const totalCharges = money(values.brokerage, currency)
-    .plus(money(values.exchangeFees, currency))
-    .plus(money(values.statutoryCharges, currency))
-    .plus(money(values.taxWithheld, currency));
-  const { quantity, pricePerUnit } = pricing;
+  // The tax credit (TCS/TDS) is not a charge: it is neither cost nor cash identity (G4).
+  const totalCharges = charges.total;
+  const { quantity, pricePerUnit, consideration } = pricing;
   const tradedOn = CalendarDate.parse(values.tradedOn);
 
   /*
@@ -287,6 +314,9 @@ export async function recordInvestmentEntryAction(
       charges: totalCharges,
       transactionId: position.id.value,
       settlementAccountId: settlement.openingAccount.id.value,
+      chargeBreakdown: charges.breakdown,
+      chargesStatus: charges.status,
+      taxCredit: charges.taxCredit,
     });
     await serviceBag.repositories.lots.saveLots(userId, [
       Lot.open({
@@ -295,6 +325,7 @@ export async function recordInvestmentEntryAction(
         originalQuantity: quantity,
         cost: total.minus(totalCharges),
         buyCharges: totalCharges,
+        nonDeductibleBuyCharges: charges.breakdown.stt,
         openedByTransactionId: position.id.value,
       }),
     ]);
@@ -323,8 +354,13 @@ export async function recordInvestmentEntryAction(
         fromAccountId: settlement.accountId,
         quantity,
         pricePerUnit,
+        // F34: the receipt's exact paise, not grams × a rounded rate.
+        consideration,
         tradedOn,
-        charges: totalCharges.isPositive ? totalCharges : undefined,
+        chargeBreakdown: charges.breakdown,
+        chargesStatus: charges.status,
+        taxCredit: charges.taxCredit ?? undefined,
+        idempotencyKey: values.idempotencyKey || undefined,
       })
     : await serviceBag.investing.recordSell.execute({
         userId,
@@ -333,14 +369,20 @@ export async function recordInvestmentEntryAction(
         quantity,
         pricePerUnit,
         tradedOn,
-        charges: totalCharges.isPositive ? totalCharges : undefined,
+        chargeBreakdown: charges.breakdown,
+        chargesStatus: charges.status,
+        taxCredit: charges.taxCredit ?? undefined,
+        // Blank = everything but STT (0051); a fused total stays fully deductible, flagged FUSED.
         deductibleCharges: values.deductibleCharges
           ? Money.fromRupees(values.deductibleCharges, currency)
           : undefined,
         method: values.method,
+        idempotencyKey: values.idempotencyKey || undefined,
       });
 
-  if (!result.ok) return { ok: false, message: result.error.message };
+  if (!result.ok) {
+    return refusalState(result.error, values.identityMode === "METAL" ? CATALOG_METAL_FORM_FIELDS : CATALOG_FORM_FIELDS);
+  }
 
   revalidatePath("/investments");
   revalidatePath(`/investments/${added.value.instrumentId.value}`);
@@ -590,21 +632,18 @@ async function resolvePlatform(
  * number shown to the user and the number posted to the ledger cannot drift.
  */
 function cashPreview(
-  input: Pick<EntryInput, "side" | "brokerage" | "exchangeFees" | "statutoryCharges" | "taxWithheld">,
+  side: EntryInput["side"],
+  costs: Money,
   quantity: Quantity,
   unitPrice: Money,
-  currency: Currency,
 ): { ok: true; value: { signed: Money; display: string } } | { ok: false; message: string } {
   try {
     if (!quantity.isPositive || !unitPrice.isPositive) {
       return { ok: false, message: "Quantity and execution price must be positive." };
     }
-    const costs = money(input.brokerage, currency)
-      .plus(money(input.exchangeFees, currency))
-      .plus(money(input.statutoryCharges, currency))
-      .plus(money(input.taxWithheld, currency));
+    // Charges only — a tax credit (TCS/TDS) is not part of the trade's cash identity (0051).
     const consideration = quantity.valueAt(unitPrice, "HALF_UP");
-    const signed = input.side === "BUY"
+    const signed = side === "BUY"
       ? consideration.plus(costs).negated()
       : consideration.minus(costs);
     return { ok: true, value: { signed, display: signed.toString() } };
@@ -628,7 +667,8 @@ function cashPreview(
 function resolvePricing(
   input: EntryInput,
   currency: Currency,
-): { ok: true; quantity: Quantity; pricePerUnit: Money } | { ok: false; state: InvestmentEntryActionState } {
+  charges: Extract<ParsedCharges, { ok: true }>,
+): { ok: true; quantity: Quantity; pricePerUnit: Money; consideration?: Money } | { ok: false; state: InvestmentEntryActionState } {
   const invalid = (field: string, message: string): { ok: false; state: InvestmentEntryActionState } => ({
     ok: false,
     state: { ok: false, message: "Check the investment entry.", fieldErrors: { [field]: [message] } },
@@ -649,12 +689,7 @@ function resolvePricing(
     side: input.side,
     grams: input.quantity,
     total: input.totalAmount,
-    charges: [
-      input.brokerage ?? "",
-      input.exchangeFees ?? "",
-      input.statutoryCharges ?? "",
-      input.taxWithheld ?? "",
-    ],
+    charges: [charges.total.toDecimalString()],
   });
   if (!priced.ok) return invalid("totalAmount", priced.message);
 
@@ -662,9 +697,26 @@ function resolvePricing(
     ok: true,
     quantity,
     pricePerUnit: Money.fromMinor(Number(priced.value.ratePerGramMinor), currency),
+    // bigint straight through: no Number() precision loss.
+    consideration: Money.fromMinor(priced.value.considerationMinor, currency),
   };
 }
 
-function money(value: string | undefined, currency: Currency): Money {
-  return value ? Money.fromRupees(value, currency) : Money.zero(currency);
+/**
+ * The form's charge fields, read once. The metal lane always shows its two fields
+ * (platform charges, GST), so an empty pair there is a plain zero; every other lane
+ * must say "No charges" before an empty set is saved as an explicit zero (D3).
+ */
+function chargesFrom(values: EntryInput, currency: Currency): ParsedCharges {
+  // Legacy `taxWithheld` is the tax credit's old name: a credit, never a charge (G4).
+  const legacyCredit = values.taxWithheld && !values.taxCredit;
+  return parseChargeFields(
+    {
+      ...values,
+      taxCredit: legacyCredit ? values.taxWithheld : values.taxCredit,
+      taxCreditKind: legacyCredit ? (values.taxCreditKind || "TDS") : values.taxCreditKind,
+    },
+    currency,
+    { requireExplicitZero: values.identityMode !== "METAL" },
+  );
 }

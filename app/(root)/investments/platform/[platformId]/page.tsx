@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { todayInIST } from "@/core/time/today";
@@ -57,7 +58,16 @@ export default async function Page({ params, searchParams }: {
         title={card.name}
         subtitle={`${count(card.holdings)} holding${card.holdings === 1 ? "" : "s"}${group ? ` · ${classes.find((g) => g.group === group)?.label ?? ""}` : ""}`}
         hero={totals.value ? rupee(totals.value) : unknown(UNPRICED)}
-        side={<InstitutionMark institution={platformId === UNASSIGNED ? null : card.name} size={44} />}
+        side={
+          <div className="flex flex-wrap items-center gap-3">
+            {card.holdings === 1 && view.holdings.length === 1 && (
+              <Button asChild>
+                <Link href={`/investments/${view.holdings[0].instrumentId}/record`}>Record transaction</Link>
+              </Button>
+            )}
+            <InstitutionMark institution={platformId === UNASSIGNED ? null : card.name} size={44} />
+          </div>
+        }
       />
 
       <KpiStrip>
@@ -96,11 +106,12 @@ export default async function Page({ params, searchParams }: {
               <TableHead className="text-right">Invested</TableHead>
               <TableHead className="text-right">Current</TableHead>
               <TableHead className="text-right">Gain</TableHead>
+              <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {view.holdings.length === 0 && (
-              <TableRow><TableCell colSpan={4} className="text-(--fg-muted)">No holdings in this class. <Link href={base} className="underline">Show all</Link></TableCell></TableRow>
+              <TableRow><TableCell colSpan={5} className="text-(--fg-muted)">No holdings in this class. <Link href={base} className="underline">Show all</Link></TableCell></TableRow>
             )}
             {view.holdings.map((h) => (
               <TableRow key={h.instrumentId}>
@@ -112,6 +123,11 @@ export default async function Page({ params, searchParams }: {
                 <TableCell className="text-right tabular-nums">{h.unpriced ? "No price" : text(money(h.value))}</TableCell>
                 <TableCell className={`text-right tabular-nums ${!h.gain || h.gain.isZero ? "" : h.gain.isNegative ? "text-(--loss)" : "text-(--gain)"}`}>
                   {h.gain ? `${text(signed(h.gain))}${h.gainPercent ? ` (${text(percentage(h.gainPercent))})` : ""}` : "—"}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button asChild variant="ghost" size="xs">
+                    <Link href={`/investments/${h.instrumentId}/record`} aria-label={`Record a transaction for ${h.name}`}>Record</Link>
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}

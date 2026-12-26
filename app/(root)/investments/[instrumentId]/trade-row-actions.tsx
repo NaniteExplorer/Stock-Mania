@@ -12,6 +12,7 @@ import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface TradeRowAccount {
   id: string;
   label: string;
@@ -59,10 +60,12 @@ export default function TradeRowActions({
     InvestingActionState | null,
     FormData
   >(correctTradeAction, null);
+  const correctKept = useKeptForm(correct, correctState);
   const [voidState, undo, undoing] = React.useActionState<InvestingActionState | null, FormData>(
     voidTradeAction,
     null,
   );
+  const undoKept = useKeptForm(undo, voidState);
 
   const state = correctState ?? voidState;
 
@@ -94,13 +97,13 @@ export default function TradeRowActions({
       </div>
 
       {confirming && (
-        <div className="space-y-2 rounded-xl border border-(--border) p-3">
+        <div className="space-y-2 border border-(--border) p-3">
           <p className="max-w-md text-xs text-(--fg-secondary)">
             Two different things, and only one of them is true. <strong>Reverse</strong> says the
             trade happened and was recorded wrongly — it posts the mirror entry and leaves both on
             the statement. <strong>Delete</strong> says it never happened, and takes it off.
           </p>
-          <form action={undo} className="flex flex-wrap items-center gap-2">
+          <form {...undoKept} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="instrumentId" value={instrumentId} />
             <input type="hidden" name="tradeId" value={tradeId} />
             <Dropdown
@@ -127,7 +130,7 @@ export default function TradeRowActions({
       )}
 
       {editing && (
-        <form action={correct} className="grid gap-3 rounded-xl border border-(--border) p-3 md:grid-cols-3">
+        <form {...correctKept} className="grid gap-3 border border-(--border) p-3 md:grid-cols-3">
           <input type="hidden" name="instrumentId" value={instrumentId} />
           <input type="hidden" name="tradeId" value={tradeId} />
 

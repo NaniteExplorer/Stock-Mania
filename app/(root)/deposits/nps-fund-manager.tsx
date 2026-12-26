@@ -9,6 +9,7 @@ import { Sheet } from "./deposit-lifecycle";
 import { useRowMenuItem } from "./row-menu";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface NpsFundManagerOption {
   readonly id: string;
   readonly name: string;
@@ -28,12 +29,13 @@ export function NpsFundManager({ accountId, name, pfmId, pfms, unitsPending }: {
 }) {
   const [open, setOpen] = React.useState(false);
   const [state, formAction, pending] = React.useActionState(setNpsFundManagerAction, null);
+  const formActionKept = useKeptForm(formAction, state);
   const current = pfms?.find((pfm) => pfm.id === pfmId)?.name ?? null;
   useRowMenuItem("nps-pfm", { label: pfmId ? "Fund manager" : "Set fund manager", order: 47, onSelect: () => setOpen(true) });
 
   return (
     <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Fund manager" title={name}>
-      <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+      <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
         <input type="hidden" name="accountId" value={accountId} />
         <p className={styles.lede}>
           Your pension fund manager (on your NPS statement, e.g. SBI, HDFC, UTI) decides which daily NAV prices your units.

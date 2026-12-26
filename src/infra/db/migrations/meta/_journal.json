@@ -344,6 +344,41 @@
       "when": 1798396800000,
       "tag": "0048_journal_family_support",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798483200000,
+      "tag": "0049_card_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798569600000,
+      "tag": "0050_trade_idempotency_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1798656000000,
+      "tag": "0051_charge_breakdown_tax_credit",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1798742400000,
+      "tag": "0052_family_held_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1798828800000,
+      "tag": "0053_journal_for_whom",
+      "breakpoints": true
     }
   ]
 }

@@ -38,7 +38,7 @@ export const TABLE_NAMES = Object.freeze([
   "physical_assets", "physical_asset_valuations", "scheme_rates", "session", "target_allocations", "tax_rules", "tax_settings", "tier_history", "trades", "transactions", "txn_type_legality",
   "user", "verification", "wallet_links", "wallet_account_map", "statement_passwords", "card_product_links", "card_benefit_uses", "insurance_wallet_records", "deposit_events", "scheme_contributions", "official_scheme_rates",
   "employments", "compensation_revisions", "compensation_components", "money_journal_entries",
-  "credit_score_snapshots", "credit_events", "credit_attestations",
+  "credit_score_snapshots", "credit_events", "credit_attestations", "card_lifecycle_events", "family_held_items",
 ] as const);
 
 export type TableName = (typeof TABLE_NAMES)[number];
@@ -100,6 +100,8 @@ export const MUTATION_CLASSES: Readonly<Record<TableName, Classification>> = Obj
   credit_score_snapshots: classed("B", "Owner-entered bureau score (credit-health.md, 0046); create, tombstone, restore; never posted."),
   credit_events: classed("B", "Owner-entered late payment or hard enquiry (credit-health.md, 0046); display-only facts; tombstoned, never posted."),
   credit_attestations: classed("B", "Owner statement that an event list is complete (credit-health.md, 0046); tombstoned, never posted."),
+  card_lifecycle_events: classed("B", "Owner assertions about a card's life (opened, product change, closed, inactive, add-on) for the display-only access-tier history (access-tier-history.md D4, 0049); create, update, tombstone, restore; never posted, never read by Health."),
+  family_held_items: classed("B", "Family register (family-held-assets-feasibility.md, 0052): owner-tagged family spend, family-held asset or liability taken for family; create, update, tombstone, restore. The money is an ordinary ledger transaction; the row is never summed into net worth."),
   asset_acquisitions: classed("B", "Owner-stated link from an acquisition posting to a physical asset (1.8); a side table so L12 holds. The posting itself is A."),
 
   // C — system (ARCHITECTURE §10)

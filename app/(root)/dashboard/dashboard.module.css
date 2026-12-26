@@ -65,4 +65,5 @@
 .waiting li{display:grid;gap:4px;justify-items:end}
 .waitingName{font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--fg)}
 .waitingBar{display:block;width:160px;height:3px;background:var(--border-subtle)}
-.waitingBar>span{display:block;height:100%;background:var(--fg-muted)}
+.waitingBar>svg{display:block;width:100%;height:100%}
+.waitingBar rect{fill:var(--fg-muted)}

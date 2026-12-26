@@ -94,8 +94,8 @@ export default function GoldProfitChart({
           aria-pressed={range === option.id}
           className={
             range === option.id
-              ? "focus-brand rounded-lg border border-(--border-control) bg-(--bg-hover) px-2.5 py-1 text-xs font-medium text-(--fg)"
-              : "focus-brand rounded-lg border border-(--border) px-2.5 py-1 text-xs font-medium text-(--fg-secondary) transition-colors hover:text-(--fg)"
+              ? "focus-brand border border-(--border-control) bg-(--bg-hover) px-2.5 py-1 text-xs font-medium text-(--fg)"
+              : "focus-brand border border-(--border) px-2.5 py-1 text-xs font-medium text-(--fg-secondary) transition-colors hover:text-(--fg)"
           }
         >
           {option.id}

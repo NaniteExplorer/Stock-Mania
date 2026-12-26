@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, services } from "@/infra/container";
 import LoanPaymentForms from "./loan-payment-forms";
+import { formatIsoDate } from "../../investments/display-format";
 
 export const metadata: Metadata = { title: "Loan" };
 
@@ -146,10 +147,10 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
           </TableHeader>
           <TableBody>
             {schedule.rows.slice(0, ROWS_SHOWN).map((row, index) => (
-              <TableRow key={`${row.period}-${row.on.toISO()}-${index}`}>
+              <TableRow key={`${row.period}-${formatIsoDate(row.on.toISO())}-${index}`}>
                 <TextCell className="tabular-nums">{row.period}</TextCell>
                 <TextCell className="tabular-nums" secondary={row.note ?? undefined}>
-                  {row.on.toISO()}
+                  {formatIsoDate(row.on.toISO())}
                 </TextCell>
                 <FigureCell value={row.opening} />
                 <FigureCell value={row.instalment} />

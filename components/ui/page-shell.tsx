@@ -55,7 +55,9 @@ export function Panel({ title, href, description, actions, children, flush = fal
   }
   return <section className={styles.panel}>
     <header className={styles.panelHeader}><div><h2>{href ? <Link href={href} className={styles.titleLink}>{title}</Link> : title}</h2>{description && <p>{description}</p>}</div>{actions && <div className={styles.actions}>{actions}</div>}</header>
-    <div className={flush ? styles.tableBody : styles.panelBody}>{children}</div>
+    {flush
+      ? <div className={styles.tableBody} role="region" tabIndex={0} aria-label={title}>{children}</div>
+      : <div className={styles.panelBody}>{children}</div>}
   </section>;
 }
 

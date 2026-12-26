@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { Money } from "@/core/money";
 import { Count } from "@/core/units";
 import { Percentage, Quantity, UnitPrice } from "@/core/numeric";
+import { returnFigures } from "@/app/investing.usecases";
 import { todayInIST } from "@/core/time/today";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Bond, InstrumentId, SovereignGoldBond } from "@/domain/instruments";
@@ -27,10 +28,11 @@ import { rupee, signed, unknown, type FigureValue } from "@/core/format";
 import { formatMoney, formatPercent } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, services } from "@/infra/container";
-import TradeForms from "./trade-forms";
+import { BonusForm, DividendForm, SplitForm } from "./trade-forms";
+import { Button } from "@/components/ui/button";
+import { formatGrams, formatIsoDate } from "../display-format";
 import TradeRowActions from "./trade-row-actions";
 import InstrumentAdmin from "./instrument-admin";
-import MetalHoldingForm from "./metal-holding-form";
 import RefreshPricesButton from "../refresh-prices-button";
 import MetalTransactionActions from "./metal-transaction-actions";
 import DigitalGoldLeaseForm from "./digital-gold-lease-form";
@@ -45,6 +47,7 @@ import InvestmentActivity from "./investment-activity";
 import HoldingNav, { normalizeHoldingView, type HoldingViewSearchParams } from "./holding-nav";
 import PriceHistoryChart, { type PriceHistoryGap, type PriceHistoryPoint } from "./price-history-chart";
 import ReturnsPanel, { type HoldingReturns } from "./returns-panel";
+import { buildHoldingCostViews } from "./holding-cost-views";
 import HoldingGrowthChart from "./holding-growth-chart";
 import { growthPriceSeries, type GrowthTrade } from "./holding-growth-model";
 import { XirrValue } from "./gold-xirr";
@@ -184,10 +187,11 @@ export default async function Page({
   const currentValue = currentQuotes[0]?.price.times(open.quantity) ?? null;
   const investedValue = open.cost.plus(open.charges);
   const averageBuyRate = open.quantity.isPositive ? open.quantity.perUnit(investedValue) : null;
-  const unrealisedValue = currentValue ? currentValue.minus(investedValue) : null;
-  const absoluteReturn = unrealisedValue && investedValue.isPositive
-    ? Percentage.ratio(unrealisedValue, investedValue)
-    : null;
+  // F27: one definition of invested and absolute return, from the use-case layer.
+  const { unrealisedGain: unrealisedValue, absoluteReturn } = returnFigures({
+    costOfHoldings: investedValue,
+    marketValue: currentValue,
+  });
   const rateSpread = currentRate && averageBuyRate ? currentRate.minus(averageBuyRate) : null;
   const rateSpreadPercent = rateSpread && averageBuyRate && averageBuyRate.isPositive
     ? Percentage.ratio(rateSpread, averageBuyRate)
@@ -283,15 +287,14 @@ export default async function Page({
   const cashAverageBuyRate = isDigitalMetal
     ? (analytics?.effectiveCostPerGram?.toMoney() ?? null)
     : averageBuyRate;
-  const metalUnrealised = metalValue ? metalValue.minus(cashInvestedValue) : unrealisedValue;
-  const metalReturn = metalUnrealised && cashInvestedValue.isPositive
-    ? Percentage.ratio(metalUnrealised, cashInvestedValue)
-    : absoluteReturn;
+  const metalFigures = returnFigures({ costOfHoldings: cashInvestedValue, marketValue: metalValue });
+  const metalUnrealised = metalValue ? metalFigures.unrealisedGain : unrealisedValue;
+  const metalReturn = metalValue ? (metalFigures.absoluteReturn ?? absoluteReturn) : absoluteReturn;
   const holdingMarketValue = isDigitalMetal ? metalValue : (position?.marketValue ?? null);
-  const holdingUnrealised = holdingMarketValue ? holdingMarketValue.minus(cashInvestedValue) : null;
-  const holdingReturn = holdingUnrealised && cashInvestedValue.isPositive
-    ? Percentage.ratio(holdingUnrealised, cashInvestedValue)
-    : null;
+  const { unrealisedGain: holdingUnrealised, absoluteReturn: holdingReturn } = returnFigures({
+    costOfHoldings: cashInvestedValue,
+    marketValue: holdingMarketValue,
+  });
   const nonDigitalFamily: NonDigitalHoldingFamily = [
     "INDEX_FUND",
     "MUTUAL_FUND",
@@ -304,7 +307,9 @@ export default async function Page({
       ? "FIXED_INCOME"
       : "EQUITY";
   const holdingPlatform = platformRows.find((platform) => platform.id.equals(instrument.institutionId))?.name ?? null;
-  const cashSettledTrades = trades.filter((trade) => trade.settlementAccountId !== null);
+  // Purchases only: this list is labelled "Invested" and its edit form records a
+  // buy, so a sale listed here would be shown as money in and re-saved as a buy.
+  const cashSettledTrades = trades.filter((trade) => trade.side === "BUY" && trade.settlementAccountId !== null);
   const lifecycleFacts = instrument instanceof Bond && instrument.terms
     ? [
         { label: "Face value", value: instrument.terms.faceValue.toDecimalString() },
@@ -429,6 +434,21 @@ export default async function Page({
     ? await investing.returns.execute({ userId, asOf: today, instrumentId: id })
     : null;
 
+  /* Average cost and P/L, with and without charges (avg-buy-price-incl-excl-tax.md). */
+  const lotFxRates = showMarketPanels && repositories.lots.lotFxRates
+    ? await repositories.lots.lotFxRates(userId, id)
+    : undefined;
+  const holdingCostViews = returnsResult?.ok
+    ? buildHoldingCostViews({
+        lots: openLots,
+        trades,
+        currency: instrument.currency,
+        fxRates: lotFxRates,
+        marketValue: position?.marketValue ?? null,
+        realisedNet: position?.realisedNet ?? null,
+        realisedGross: position?.realisedGross ?? null,
+      })
+    : undefined;
   const holdingReturns: HoldingReturns | null = returnsResult?.ok
     ? {
         currency: instrument.currency.code,
@@ -455,6 +475,7 @@ export default async function Page({
         unpricedReason: position?.unpricedReason ?? null,
         unconverted: position?.reportingCostBasis === null,
         asOf: today.toISO(),
+        costViews: holdingCostViews,
       }
     : null;
   const returnsError = returnsResult && !returnsResult.ok ? returnsResult.error.message : null;
@@ -491,7 +512,7 @@ export default async function Page({
   const lastSyncedAt = latestQuote?.ingestedAt ?? null;
   const marketDateAgeDays = latestQuote ? latestQuote.asOf.daysUntil(today) : null;
   const priceUpdatedHint = latestQuote
-    ? `Rate for ${latestQuote.asOf.toISO()}` +
+    ? `Rate for ${formatIsoDate(latestQuote.asOf.toISO())}` +
       (marketDateAgeDays && marketDateAgeDays > 0
         ? ` (${marketDateAgeDays} day${marketDateAgeDays === 1 ? "" : "s"} old — the last one published)`
         : "") +
@@ -501,13 +522,15 @@ export default async function Page({
   return (
     <PageShell>
       <Masthead
-        title={`${instrument.symbol} — ${instrument.name}`}
+        title={instrument.name}
+        subtitle={instrument.symbol !== instrument.name ? instrument.symbol : undefined}
         side={
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-(--fg-muted)">
               {profile.lockInMonths ? `${profile.lockInMonths / 12}-year lock-in` : instrument.unit.toLowerCase()}
             </span>
-            <Link href="/investments" className="ghost-btn h-10 px-4 text-xs">All holdings</Link>
+            <Button asChild variant="outline"><Link href="/investments">All holdings</Link></Button>
+            <Button asChild><Link href={`/investments/${instrumentId}/record`}>Record transaction</Link></Button>
             <RefreshPricesButton instrumentId={instrumentId} auto={isDigitalMetal} lastSyncedAt={lastSyncedAt?.toISOString() ?? null} />
           </div>
         }
@@ -533,7 +556,7 @@ export default async function Page({
           <Kpi
             label="Market value"
             value={moneyFigure(position?.marketValue ?? null, position?.unpricedReason ?? "No price")}
-            detail={position?.pricedOn ? `Priced ${position.pricedOn.toISO()}${position.isStale ? " · stale" : ""}` : undefined}
+            detail={position?.pricedOn ? `Priced ${formatIsoDate(position.pricedOn.toISO())}${position.isStale ? " · stale" : ""}` : undefined}
           />
           {isDigitalMetal ? (
             <Kpi label="Realised" value={signed(position?.realisedGain ?? Money.zero())} detail="Gains already taken" />
@@ -595,28 +618,28 @@ export default async function Page({
           >
             <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-(--border) p-4">
+                <div className="border border-(--border) p-4">
                   <p className="text-xs font-medium text-(--fg-muted)">Price spread / gram</p>
                   <p className="mt-2 text-xl font-semibold text-(--fg)">{rateSpread ? <FigureText value={rateSpread} tone="change" /> : "—"}</p>
                   <p className="mt-1 text-xs text-(--fg-muted)">{rateSpreadPercent ? `${formatPercent(rateSpreadPercent)} versus average buy rate` : "Needs current price and buy history"}</p>
                 </div>
-                <div className="rounded-lg border border-(--border) p-4">
+                <div className="border border-(--border) p-4">
                   <p className="text-xs font-medium text-(--fg-muted)">Lease deployment</p>
                   <p className="mt-2 text-xl font-semibold text-(--fg)">{formatQuantityPercent(leaseDeployment)}</p>
                   <p className="mt-1 text-xs text-(--fg-muted)">{leasedGrams.toDecimalString()}g leased, {unleasedGramsValue.toDecimalString()}g idle</p>
                 </div>
-                <div className="rounded-lg border border-(--border) p-4">
+                <div className="border border-(--border) p-4">
                   <p className="text-xs font-medium text-(--fg-muted)">Weighted lease rate</p>
                   <p className="mt-2 text-xl font-semibold text-(--fg)">{weightedLeaseRate ? `${weightedLeaseRate.toFixed(2)}% p.a.` : "-"}</p>
                   <p className="mt-1 text-xs text-(--fg-muted)">{activeLeaseRows.length} active lease{activeLeaseRows.length === 1 ? "" : "s"}</p>
                 </div>
-                <div className="rounded-lg border border-(--border) p-4">
+                <div className="border border-(--border) p-4">
                   <p className="text-xs font-medium text-(--fg-muted)">Due to add</p>
                   <p className="mt-2 text-xl font-semibold text-(--warn)">{leasePortfolio?.unpostedGrams.toDecimalString() ?? "0"}g</p>
                   <p className="mt-1 text-xs text-(--fg-muted)">Gold interest earned but not yet added to holding lots</p>
                 </div>
               </div>
-              <div className="rounded-lg border border-(--border) p-4">
+              <div className="border border-(--border) p-4">
                 <p className="text-xs font-medium text-(--fg-muted)">Gold deployment</p>
                 <div className="mt-4 space-y-4">
                   <GramBar label="Leased and earning" value={leasedGrams} total={open.quantity} />
@@ -642,13 +665,13 @@ export default async function Page({
                 description="Measured against cash actually paid, charges and taxes included. Grams credited by a lease cost nothing out of pocket, so everything they are worth is profit — the two halves below add to the total exactly."
                 actions={
                   <span className="text-xs text-(--fg-muted)">
-                    {analytics.pricedOn ? `Priced ${analytics.pricedOn.toISO()}` : "No price"}
+                    {analytics.pricedOn ? `Priced ${formatIsoDate(analytics.pricedOn.toISO())}` : "No price"}
                   </span>
                 }
               >
 
                 {analytics.benchmarkValue && (
-                  <div className="mb-4 rounded-lg border border-(--border) p-4">
+                  <div className="mb-4 border border-(--border) p-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 text-sm">
                       <span className="text-(--fg-secondary)">
                         Benchmark value
@@ -703,12 +726,12 @@ export default async function Page({
                 )}
 
                 {analytics.unpricedReason && (
-                  <p className="mb-4 rounded-lg border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
+                  <p className="mb-4 border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
                     {analytics.unpricedReason}
                   </p>
                 )}
                 {analytics.leaseGramsReconcile && (
-                  <p className="mb-4 rounded-lg border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
+                  <p className="mb-4 border border-(--warn)/40 bg-(--warn)/5 px-3 py-2 text-xs text-(--warn)">
                     {analytics.leaseGramsReconcile}
                   </p>
                 )}
@@ -741,7 +764,7 @@ export default async function Page({
                 </KpiStrip>
 
                 <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_1fr]">
-                  <div className="rounded-lg border border-(--border) p-4">
+                  <div className="border border-(--border) p-4">
                     <p className="text-xs font-medium text-(--fg-muted)">Grams in the holding, by where they came from</p>
                     <div className="mt-4 space-y-4">
                       <GramBar label="Bought with money" value={analytics.purchasedGrams} total={analytics.totalGrams} />
@@ -752,7 +775,7 @@ export default async function Page({
                       lowers both bars and the profit split above without any separate adjustment.
                     </p>
                   </div>
-                  <div className="rounded-lg border border-(--border) p-4">
+                  <div className="border border-(--border) p-4">
                     <p className="text-xs font-medium text-(--fg-muted)">Lease gram flow</p>
                     <dl className="mt-3 space-y-2 text-xs">
                       <div className="flex items-baseline justify-between gap-3">
@@ -832,8 +855,8 @@ export default async function Page({
               <TableBody>{cashSettledTrades.map((trade) => {
                 const invested = trade.quantity.valueAt(trade.pricePerUnit, "HALF_EVEN").plus(trade.charges);
                 return <TableRow key={trade.id}>
-                  <TextCell className="tnum">{trade.tradedOn.toISO()}</TextCell>
-                  <TableCell className="tnum text-right text-(--fg)">{trade.quantity.toDecimalString()}g</TableCell>
+                  <TextCell className="tnum">{formatIsoDate(trade.tradedOn.toISO())}</TextCell>
+                  <TableCell className="tnum text-right text-(--fg)">{formatGrams(trade.quantity.toDecimalString())}</TableCell>
                   <FigureCell value={invested} />
                   <FigureCell value={trade.pricePerUnit} />
                   <ActionCell><MetalTransactionActions instrumentId={instrumentId} tradeId={trade.id} grams={trade.quantity.toDecimalString()} invested={invested.toDecimalString()} charges={trade.charges.toDecimalString()} recordedOn={trade.tradedOn.toISO()} accounts={settlementAccounts} fundingAccountId={trade.settlementAccountId} /></ActionCell>
@@ -844,9 +867,12 @@ export default async function Page({
           {activeView === "activity" && (
             <InvestmentActivity events={ledgerEvents} unit="g" />
           )}
-          {activeView === "activity" && <Panel title="Add investment transaction" description="Record each monthly investment separately with its grams, invested amount and acquisition date. The average buy rate and all portfolio totals are recalculated automatically.">
-            <MetalHoldingForm instrumentId={instrumentId} defaultDate={today.toISO()} accounts={settlementAccounts} />
-          </Panel>}
+          {activeView === "activity" && (
+            <Banner tone="info" title="Add a purchase or sale">
+              <p>Each monthly buy is recorded on its own, and the totals above recalculate.</p>
+              <Button asChild size="sm" className="mt-2"><Link href={`/investments/${instrumentId}/record`}>Record transaction</Link></Button>
+            </Banner>
+          )}
           {activeView === "income-leases" && instrument.kind === "DIGITAL_GOLD" && (
             <Panel
               title="Gold leases"
@@ -863,7 +889,7 @@ export default async function Page({
                   </TableRow></TableHeader>
                   <TableBody>{leaseRows.map((row) => (
                     <TableRow key={row.lease.id.value} className="border-b border-(--border)/50 align-top last:border-0">
-                      <TableCell><span className="font-medium text-(--fg)">{row.lease.reference}</span><p className="flex items-center gap-2 text-xs text-(--fg-muted)"><InstitutionMark institution={row.lease.props.platform} /><span>{row.lease.props.platform} · {row.lease.props.startOn.toISO()} → {row.lease.props.closesOn.toISO()}</span></p></TableCell>
+                      <TableCell><span className="font-medium text-(--fg)">{row.lease.reference}</span><p className="flex items-center gap-2 text-xs text-(--fg-muted)"><InstitutionMark institution={row.lease.props.platform} /><span>{row.lease.props.platform} · {formatIsoDate(row.lease.props.startOn.toISO())} → {formatIsoDate(row.lease.props.closesOn.toISO())}</span></p></TableCell>
                       <TableCell className="tnum text-right text-(--fg)">{row.lease.quantity.toDecimalString()}g</TableCell>
                       <TableCell className="tnum text-right text-(--fg-secondary)">{row.lease.props.startOn.daysUntil(row.lease.props.closesOn)} days</TableCell>
                       <TableCell className="tnum text-right text-(--fg-secondary)">{row.lease.props.annualRate.toFixed(2)}% p.a.</TableCell>
@@ -1017,7 +1043,7 @@ export default async function Page({
                 const locked = instrument.disposalBlockedOn(lot.acquiredOn, today);
                 return (
                   <TableRow key={lot.id.value} className="border-b border-(--border)/50 last:border-0">
-                    <TableCell className="tnum text-(--fg-secondary)">{lot.acquiredOn.toISO()}</TableCell>
+                    <TableCell className="tnum text-(--fg-secondary)">{formatIsoDate(lot.acquiredOn.toISO())}</TableCell>
                     <TableCell className="tnum text-right text-(--fg-secondary)">
                       {lot.props.originalQuantity.toDecimalString()}
                     </TableCell>
@@ -1077,7 +1103,7 @@ export default async function Page({
                     <BadgeCell tone={trade.side === "BUY" ? "gain" : "warning"}>
                       {trade.side === "BUY" ? "Bought" : "Sold"}
                     </BadgeCell>
-                    <TableCell className="tnum text-(--fg-secondary)">{trade.tradedOn.toISO()}</TableCell>
+                    <TableCell className="tnum text-(--fg-secondary)">{formatIsoDate(trade.tradedOn.toISO())}</TableCell>
                     <TableCell className="tnum text-right text-(--fg-secondary)">
                       {trade.quantity.toDecimalString()}
                     </TableCell>
@@ -1144,7 +1170,7 @@ export default async function Page({
               <li key={action.id} className="flex items-baseline justify-between gap-3">
                 <span className="text-(--fg-secondary)">{action.kind.replace(/_/g, " ")}</span>
                 <span className="tnum text-xs text-(--fg-muted)">
-                  ex {action.exDate.toISO()}
+                  ex {formatIsoDate(action.exDate.toISO())}
                   {action.appliedAt ? " · applied" : " · pending"}
                 </span>
               </li>
@@ -1153,17 +1179,25 @@ export default async function Page({
         </Panel>
       )}
 
-      {!isDigitalMetal && activeView === "activity" && <Panel
-        title="Record a trade"
-        description="A trade is a ledger transaction first; the lot is derived from it, so the portfolio can always be rebuilt from the journal."
-      >
-        <TradeForms
-          instrumentId={instrumentId}
-          accounts={settlementAccounts}
-          defaultDate={today.toISO()}
-          heldUnits={open.quantity.toDecimalString()}
-       />
-      </Panel>}
+      {!isDigitalMetal && activeView === "activity" && (
+        <Banner tone="info" title="Record a buy or sell">
+          <p>A trade is a ledger transaction first; lots are derived from it.</p>
+          <Button asChild size="sm" className="mt-2"><Link href={`/investments/${instrumentId}/record`}>Record transaction</Link></Button>
+        </Banner>
+      )}
+      {!isDigitalMetal && activeView === "activity" && (
+        <Panel title="Corporate actions — split" description="Apply a stock split as an event, so it can be undone.">
+          <SplitForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+        </Panel>
+      )}
+      {!isDigitalMetal && activeView === "activity" && (
+        <Panel title="Corporate actions — bonus and dividend" description="A bonus adds nil-cost shares dated the ex-date; a dividend is booked to the ledger as income.">
+          <div className="space-y-6">
+            <BonusForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+            <DividendForm instrumentId={instrumentId} defaultDate={today.toISO()} accounts={settlementAccounts} />
+          </div>
+        </Panel>
+      )}
 
       {activeView === "settings" && <Panel
         title="This holding's details"

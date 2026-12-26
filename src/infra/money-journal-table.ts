@@ -15,6 +15,8 @@ import { incomeStreams, physicalAssets, postings, users } from "./db/schema";
 const IN = ["SALARY", "BONUS", "VARIABLE_PAY", "ARREARS", "LEAVE_ENCASHMENT", "ESOP_RSU_SALE", "JOINING_RETENTION_BONUS", "FREELANCE", "GRATUITY", "PF_WITHDRAWAL", "REFUND_REIMBURSEMENT", "GIFT", "INTEREST_DIVIDEND", "ASSET_SALE", "OTHER_IN"] as const;
 const OUT = ["GADGET_ELECTRONICS", "EDUCATION", "HEALTH_FITNESS", "TRAVEL", "VEHICLE", "PROPERTY_HOME", "FURNITURE_APPLIANCE", "JEWELLERY_GOLD", "WEDDING_EVENT", "MEDICAL", "GIFT_GIVEN", "LOAN_REPAYMENT_LUMP", "TAX_PAID", "FAMILY_SUPPORT", "OTHER_OUT"] as const;
 export const MONEY_JOURNAL_CATEGORY_VALUES = [...IN, ...OUT] as const;
+/** Mirrors `RELATIONS` in `src/domain/family-held.ts`; `tests/money-journal-migration-0053.spec.ts` checks they agree. */
+export const BENEFICIARY_RELATION_VALUES = ["SPOUSE", "CHILD", "PARENT", "SIBLING", "GRANDPARENT", "GRANDCHILD", "PARENT_IN_LAW", "SIBLING_SPOUSE", "OTHER_RELATIVE", "NON_RELATIVE"] as const;
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(",");
 const nonNegativeInt = (column: string) => `(${column} IS NULL OR (typeof(${column}) = 'integer' AND ${column} >= 0))`;
 const dateRule = "length(occurred_on) = 10 AND occurred_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(occurred_on, '+0 days') IS occurred_on";
@@ -40,6 +42,12 @@ export const moneyJournalEntries = sqliteTable("money_journal_entries", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(sql`(unixepoch() * 1000)`),
   deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  // Migration 0053 (P12, D-MJ6/7): for whom. Column CHECKs live in the migration SQL (added by
+  // ALTER TABLE, so they are column constraints); the SELF⇔null / FAMILY⇔set rule is enforced
+  // by the domain and store (SQLite cannot add a table CHECK by ALTER).
+  forWhom: text("for_whom", { enum: ["SELF", "FAMILY"] }).notNull().default("SELF"),
+  beneficiaryName: text("beneficiary_name"),
+  beneficiaryRelation: text("beneficiary_relation", { enum: BENEFICIARY_RELATION_VALUES }),
 }, (t) => [
   index("money_journal_entries_user_live_idx").on(t.userId, t.deletedAt, t.occurredOn),
   check("money_journal_entries_direction_check", sql.raw(`(direction = 'IN' AND category IN (${list(IN)})) OR (direction = 'OUT' AND category IN (${list(OUT)}))`)),
@@ -78,6 +86,9 @@ export const MONEY_JOURNAL_DDL = [
     created_at integer DEFAULT (unixepoch() * 1000) NOT NULL,
     updated_at integer DEFAULT (unixepoch() * 1000) NOT NULL,
     deleted_at integer,
+    for_whom text DEFAULT 'SELF' NOT NULL CHECK (for_whom IN ('SELF','FAMILY')),
+    beneficiary_name text CHECK (beneficiary_name IS NULL OR (length(trim(beneficiary_name)) BETWEEN 1 AND 60)),
+    beneficiary_relation text CHECK (beneficiary_relation IS NULL OR beneficiary_relation IN (${list(BENEFICIARY_RELATION_VALUES)})),
     CONSTRAINT money_journal_entries_direction_check CHECK((direction = 'IN' AND category IN (${list(IN)})) OR (direction = 'OUT' AND category IN (${list(OUT)}))),
     CONSTRAINT money_journal_entries_amounts_check CHECK(typeof(gross_minor) = 'integer' AND gross_minor >= 0 AND ${nonNegativeInt("tds_minor")} AND ${nonNegativeInt("other_deductions_minor")} AND ${nonNegativeInt("net_minor")} AND coalesce(tds_minor,0) + coalesce(other_deductions_minor,0) <= gross_minor),
     CONSTRAINT money_journal_entries_currency_check CHECK(currency = 'INR'),

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CalendarDate } from "@/core/time";
 import { moneyJournalServices } from "@/infra/money-journal-wiring";
+import { BENEFICIARY_RELATIONS, relationLabel } from "@/domain/money-journal";
 import { buildJournalView, parseFilter, type JournalSearch } from "./journal-model";
 import { JournalEmpty, JournalScreen } from "./journal-view";
 import QuickAddForm from "./quick-add-form";
@@ -16,10 +17,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const params = await searchParams;
   const search: JournalSearch = { dir: one(params.dir), cat: one(params.cat), fy: one(params.fy), tag: one(params.tag), q: one(params.q) };
   const filter = parseFilter(search);
-  const { userId, clock, overview } = await moneyJournalServices();
+  const { userId, clock, overview, beneficiaries } = await moneyJournalServices();
   const today = CalendarDate.parse(clock.today());
-  const view = buildJournalView(await overview.execute({ userId, filter, asOf: today }), filter);
-  const form = <QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} />;
+  const [data, names] = await Promise.all([overview.execute({ userId, filter, asOf: today }), beneficiaries.execute({ userId })]);
+  const view = buildJournalView(data, filter);
+  const relations = BENEFICIARY_RELATIONS.map((value) => ({ value, label: relationLabel(value) }));
+  const suggestions = names.map((s) => ({ name: s.name, relation: s.relation, label: `${s.name} · ${relationLabel(s.relation)}` }));
+  const form = <QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} relations={relations} suggestions={suggestions} />;
   if (!view.hasEntries) return <JournalEmpty form={form} removed={view.removed} />;
   return <JournalScreen view={view} search={search} form={form} />;
 }

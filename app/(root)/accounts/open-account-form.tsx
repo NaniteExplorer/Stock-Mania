@@ -11,6 +11,7 @@ import { openCashAccountAction, type ActionState } from "./actions";
 import { ACCOUNT_KINDS } from "./kinds";
 import { suggestAccountName } from "./accounts-view";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 const CURRENCIES = [
   { value: "INR", label: "INR — Indian rupee" },
   { value: "USD", label: "USD — US dollar" },
@@ -72,10 +73,11 @@ export default function OpenAccountForm({
     return result;
   };
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(submit, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form key={formKey} action={action} className={styles.form}>
+    <form key={formKey} {...actionKept} className={styles.form}>
       <div className={styles.formBody}>
         {/* Cash in hand lives at home: no bank, no statement, every entry is manual. */}
         {kind !== "CASH" && (

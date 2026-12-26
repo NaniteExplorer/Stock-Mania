@@ -73,7 +73,7 @@ export function FilterBar({
       {searchPlaceholder && (
         <div className="relative min-w-56 flex-1">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-(--fg-muted)"
             aria-hidden
           />
           {/*
@@ -96,7 +96,7 @@ export function FilterBar({
               type="button"
               onClick={() => setText("")}
               aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:text-gray-300 focus-visible:outline focus-visible:outline-2"
+              className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-(--fg-muted) hover:text-(--fg-secondary) focus-visible:outline focus-visible:outline-2"
             >
               <X className="h-3.5 w-3.5" aria-hidden />
             </button>

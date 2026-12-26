@@ -24,7 +24,7 @@ import { LEGACY_ROW_PREFIX, actualInterestByFinancialYear, deriveSipConfigRows, 
 import { Loan, LoanStore, LoanTermsInput, StoredLoanTerms, loanFor } from "@/domain/loans";
 import { InstrumentId, InstrumentKind, InstrumentProps, InstrumentRepository, MarketInstrument } from "@/domain/instruments";
 import { Institution, InstitutionId, InstitutionKind, InstitutionRepository, normaliseInstitutionName } from "@/domain/institutions";
-import { Disposal, Lot, LotId, LotRepository, StoredLotMatch, TradeVoidPlan, TradeRecord } from "@/domain/lots";
+import { Disposal, Lot, LotFxStamp, LotId, LotRepository, StoredLotMatch, TradeVoidPlan, TradeRecord } from "@/domain/lots";
 import { CorporateActionRepository, StoredCorporateAction } from "@/domain/corporate";
 import type { InvestmentActivityQuery, InvestmentEvent } from "@/domain/investment-activity";
 import { StoredTaxSettings, TaxSettingsRepository } from "@/domain/tax";
@@ -5008,13 +5008,22 @@ export class DrizzleLotRepository implements LotRepository {
       tradedOn: trade.tradedOn.toISO(),
       quantity: trade.quantity.toScaledNumber(),
       pricePerUnitMinor: trade.pricePerUnit.toMinorNumber(),
-      // The charge breakdown's own columns stay zero until a contract note is
-      // imported: `otherChargesMinor` is the honest home for a single total, and
+      // 0051: a breakdown, when the caller has one, lands component by component.
+      // Without one, `otherChargesMinor` is the honest home for a single total —
       // pretending it was all brokerage would make it deductible when some of it
-      // (STT) is not.
-      otherChargesMinor: trade.charges.toMinorNumber(),
+      // (STT) may not be — and the status says FUSED (or ENTERED for an explicit 0).
+      ...chargeColumns(trade),
+      chargesStatus: trade.chargesStatus ?? (trade.chargeBreakdown || trade.charges.isZero ? "ENTERED" : "FUSED"),
+      taxCreditMinor: trade.taxCredit ? trade.taxCredit.amount.toMinorNumber() : 0,
+      taxCreditKind: trade.taxCredit && trade.taxCredit.amount.isPositive ? trade.taxCredit.kind : null,
       transactionId: trade.transactionId,
       settlementAccountId: trade.settlementAccountId,
+      // Batch C (0050): the submit nonce and the metadata a correction needs to replay the trade.
+      idempotencyKey: trade.idempotencyKey ?? null,
+      isRbiRedemption: trade.isRbiRedemption ?? false,
+      lotMethod: trade.lotMethod ?? null,
+      chargeTreatment: trade.chargeTreatment ?? null,
+      deductibleChargesMinor: trade.deductibleCharges ? trade.deductibleCharges.toMinorNumber() : null,
     };
     await this.db
       .insert(trades)
@@ -5022,7 +5031,7 @@ export class DrizzleLotRepository implements LotRepository {
       .onConflictDoUpdate({ target: trades.id, set: { ...row, id: undefined } });
   }
 
-  async openLots(userId: UserId, instrumentId: InstrumentId): Promise<readonly Lot[]> {
+  async openLots(userId: UserId, instrumentId: InstrumentId, asOf?: CalendarDate): Promise<readonly Lot[]> {
     const rows = await this.db
       .select()
       .from(lots)
@@ -5032,6 +5041,8 @@ export class DrizzleLotRepository implements LotRepository {
           isNull(lots.deletedAt),
           eq(lots.instrumentId, instrumentId.value),
           sql`${lots.remainingQuantity} > 0`,
+          // F1 at the source: a sale dated `asOf` can only see lots held by then.
+          asOf ? lte(lots.acquiredOn, asOf.toISO()) : undefined,
         ),
       )
       .orderBy(asc(lots.acquiredOn));
@@ -5090,6 +5101,8 @@ export class DrizzleLotRepository implements LotRepository {
         costBasisMinor: disposal.costBasis.toMinorNumber(),
         buyChargesMinor: disposal.buyCharges.toMinorNumber(),
         sellChargesMinor: disposal.sellCharges.toMinorNumber(),
+        nonDeductibleBuyChargesMinor: disposal.nonDeductibleBuyCharges?.toMinorNumber() ?? 0,
+        nonDeductibleSellChargesMinor: disposal.nonDeductibleSellCharges?.toMinorNumber() ?? 0,
         realizedGainMinor: disposal.gain.toMinorNumber(),
         holdingDays: disposal.holdingDays,
         // The tier is fixed at the moment of sale, per the schema's own note: a
@@ -5107,9 +5120,16 @@ export class DrizzleLotRepository implements LotRepository {
     to: CalendarDate,
   ): Promise<readonly Disposal[]> {
     const rows = await this.db
-      .select({ match: lotMatches, trade: trades })
+      .select({
+        match: lotMatches,
+        trade: trades,
+        lotFxRate: lots.fxRate,
+        // 0051: the buy trade's charge status, so a match on a FUSED/UNKNOWN buy is flagged.
+        buyChargesStatus: sql<string | null>`(SELECT bt.breakdown_status FROM trades bt WHERE bt.id = ${lots.buyTradeId})`,
+      })
       .from(lotMatches)
-      .innerJoin(trades, eq(lotMatches.sellTradeId, trades.id))
+      .innerJoin(trades, and(eq(lotMatches.sellTradeId, trades.id), eq(trades.userId, userId.value)))
+      .leftJoin(lots, and(eq(lots.id, lotMatches.lotId), eq(lots.userId, userId.value)))
       .where(
         and(
           eq(lotMatches.userId, userId.value),
@@ -5127,7 +5147,7 @@ export class DrizzleLotRepository implements LotRepository {
         ),
       );
 
-    return rows.map(({ match, trade }) => ({
+    return rows.map(({ match, trade, lotFxRate, buyChargesStatus }) => ({
       lotId: LotId.from(match.lotId),
       instrumentId: InstrumentId.from(trade.instrumentId),
       quantity: Quantity.fromScaled(match.quantity),
@@ -5137,8 +5157,13 @@ export class DrizzleLotRepository implements LotRepository {
       costBasis: Money.fromMinor(match.costBasisMinor, Currency.of(match.currency)),
       buyCharges: Money.fromMinor(match.buyChargesMinor, Currency.of(match.currency)),
       sellCharges: Money.fromMinor(match.sellChargesMinor, Currency.of(match.currency)),
+      nonDeductibleBuyCharges: Money.fromMinor(match.nonDeductibleBuyChargesMinor, Currency.of(match.currency)),
+      nonDeductibleSellCharges: Money.fromMinor(match.nonDeductibleSellChargesMinor, Currency.of(match.currency)),
       gain: Money.fromMinor(match.realizedGainMinor, Currency.of(match.currency)),
       holdingDays: DaySpan(match.holdingDays),
+      redeemedByRbi: trade.isRbiRedemption,
+      chargesBreakdownUnknown: isUnsplitStatus(trade.chargesStatus) || isUnsplitStatus(buyChargesStatus),
+      lotFxRate: lotFxRate === null || lotFxRate === undefined ? null : Quantity.fromScaled(lotFxRate),
     }));
   }
 
@@ -5154,6 +5179,62 @@ export class DrizzleLotRepository implements LotRepository {
       )
       .limit(1);
     return row ? TradeMapper.toDomain(row.trade, row.currency) : null;
+  }
+
+  async findTradeByIdempotencyKey(
+    userId: UserId,
+    key: string,
+  ): Promise<(TradeRecord & { readonly voided: boolean }) | null> {
+    // Voided rows included on purpose: the unique index covers them, so a retry of
+    // a submit whose trade was since voided must be told so, not re-posted.
+    const [row] = await this.db
+      .select({ trade: trades, currency: instruments.currency })
+      .from(trades)
+      .innerJoin(instruments, eq(trades.instrumentId, instruments.id))
+      .where(and(eq(trades.userId, userId.value), eq(trades.idempotencyKey, key)))
+      .limit(1);
+    return row ? { ...TradeMapper.toDomain(row.trade, row.currency), voided: row.trade.deletedAt !== null } : null;
+  }
+
+  async taxCreditsWithin(userId: UserId, from: CalendarDate, to: CalendarDate): Promise<Money> {
+    const [row] = await this.db
+      .select({ total: sql<number | null>`SUM(${trades.taxCreditMinor})` })
+      .from(trades)
+      .where(
+        and(
+          eq(trades.userId, userId.value),
+          isNull(trades.deletedAt),
+          gte(trades.tradedOn, from.toISO()),
+          lte(trades.tradedOn, to.toISO()),
+        ),
+      );
+    return Money.fromMinor(Number(row?.total ?? 0), Currency.INR);
+  }
+
+  async lotFxRates(userId: UserId, instrumentId: InstrumentId): Promise<ReadonlyMap<string, Quantity>> {
+    const rows = await this.db
+      .select({ id: lots.id, fxRate: lots.fxRate })
+      .from(lots)
+      .where(
+        and(
+          eq(lots.userId, userId.value),
+          eq(lots.instrumentId, instrumentId.value),
+          isNull(lots.deletedAt),
+          isNotNull(lots.fxRate),
+        ),
+      );
+    return new Map(rows.flatMap((row) => (row.fxRate === null ? [] : [[row.id, Quantity.fromScaled(row.fxRate)] as const])));
+  }
+
+  async stampLotFx(userId: UserId, lotId: LotId, stamp: LotFxStamp): Promise<void> {
+    await this.db
+      .update(lots)
+      .set({
+        inrCostMinor: stamp.inrCost.toMinorNumber(),
+        fxRate: stamp.rate.toScaledNumber(),
+        fxSource: stamp.source,
+      })
+      .where(and(eq(lots.userId, userId.value), eq(lots.id, lotId.value)));
   }
 
   async tradesFor(userId: UserId, instrumentId: InstrumentId): Promise<readonly TradeRecord[]> {
@@ -5313,9 +5394,62 @@ const TradeMapper = {
        */
       transactionId: row.transactionId ?? row.id,
       settlementAccountId: row.settlementAccountId,
+      idempotencyKey: row.idempotencyKey,
+      isRbiRedemption: row.isRbiRedemption,
+      lotMethod: row.lotMethod,
+      chargeTreatment: row.chargeTreatment,
+      deductibleCharges:
+        row.deductibleChargesMinor === null ? null : Money.fromMinor(row.deductibleChargesMinor, currency),
+      chargeBreakdown: {
+        brokerage: Money.fromMinor(row.brokerageMinor, currency),
+        stt: Money.fromMinor(row.sttMinor, currency),
+        exchangeTxn: Money.fromMinor(row.exchangeTxnChargeMinor, currency),
+        sebiFee: Money.fromMinor(row.sebiTurnoverFeeMinor, currency),
+        stampDuty: Money.fromMinor(row.stampDutyMinor, currency),
+        gst: Money.fromMinor(row.gstMinor, currency),
+        dp: Money.fromMinor(row.dpChargesMinor, currency),
+        other: Money.fromMinor(row.otherChargesMinor, currency),
+      },
+      chargesStatus: row.chargesStatus,
+      taxCredit:
+        row.taxCreditMinor > 0 && row.taxCreditKind
+          ? { amount: Money.fromMinor(row.taxCreditMinor, Currency.INR), kind: row.taxCreditKind }
+          : null,
     };
   },
 };
+
+/** 0051: a status whose charges cannot be split into deductible and STT. */
+function isUnsplitStatus(status: string | null | undefined): boolean {
+  return status === "FUSED" || status === "UNKNOWN";
+}
+
+/** 0051: the per-component charge columns for a trade row. */
+function chargeColumns(trade: TradeRecord) {
+  const b = trade.chargeBreakdown;
+  if (!b) {
+    return {
+      brokerageMinor: 0,
+      sttMinor: 0,
+      exchangeTxnChargeMinor: 0,
+      sebiTurnoverFeeMinor: 0,
+      stampDutyMinor: 0,
+      gstMinor: 0,
+      dpChargesMinor: 0,
+      otherChargesMinor: trade.charges.toMinorNumber(),
+    };
+  }
+  return {
+    brokerageMinor: b.brokerage.toMinorNumber(),
+    sttMinor: b.stt.toMinorNumber(),
+    exchangeTxnChargeMinor: b.exchangeTxn.toMinorNumber(),
+    sebiTurnoverFeeMinor: b.sebiFee.toMinorNumber(),
+    stampDutyMinor: b.stampDuty.toMinorNumber(),
+    gstMinor: b.gst.toMinorNumber(),
+    dpChargesMinor: b.dp.toMinorNumber(),
+    otherChargesMinor: b.other.toMinorNumber(),
+  };
+}
 
 function toStoredMatch(row: typeof lotMatches.$inferSelect): StoredLotMatch {
   return {
@@ -5345,6 +5479,7 @@ export const LotMapper = {
         ? originalQuantity.valueAt(Money.fromMinor(row.costPerUnitMinor, currency), "HALF_EVEN")
         : Money.fromMinor(row.costMinor, currency),
       buyCharges: Money.fromMinor(row.buyChargesMinor, currency),
+      nonDeductibleBuyCharges: Money.fromMinor(row.nonDeductibleBuyChargesMinor, currency),
       openedByTransactionId: row.buyTradeId,
     });
   },
@@ -5361,6 +5496,7 @@ export const LotMapper = {
       costPerUnitMinor: lot.costPerUnit.toMinorNumber(),
       costMinor: lot.props.cost.toMinorNumber(),
       buyChargesMinor: lot.props.buyCharges.toMinorNumber(),
+      nonDeductibleBuyChargesMinor: lot.nonDeductibleBuyCharges.toMinorNumber(),
       currency: lot.currency.code,
     };
   },

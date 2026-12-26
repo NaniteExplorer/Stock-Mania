@@ -16,6 +16,7 @@
 import { Days, Months } from "@/core/units";
 import { AppError, Err, NotFoundError, Ok, Result, UseCase, UserId } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
+import { realisedViews } from "@/domain/cost-views";
 import { Percentage } from "@/core/numeric";
 import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
 import { AccountRepository, AccountTypeName } from "@/domain/accounts";
@@ -23,7 +24,7 @@ import { CardTermsRepository, CashAsset, liquidPositions, totalLiquid } from "@/
 import { BalanceQuery } from "@/domain/transactions";
 import { LoanStore } from "@/domain/loans";
 import { InstrumentRepository } from "@/domain/instruments";
-import { LotBook, LotRepository } from "@/domain/lots";
+import { Disposal, LotBook, LotRepository } from "@/domain/lots";
 import { PriceLookup } from "@/domain/instruments";
 import {
   AllocationBucket,
@@ -45,11 +46,13 @@ import {
 } from "@/domain/reports";
 import {
   CarryForward,
+  RegimeRegistry,
   TaxAssessment,
   TaxEngine,
   TaxSettings,
   TaxableEvent,
 } from "@/domain/tax";
+import { classifyDisposal, disposalsInReportingCurrency, type ReportingCurrencyConverter } from "@/app/investing.usecases";
 
 /* ═══ Shared ══════════════════════════════════════════════════════════ */
 
@@ -414,12 +417,44 @@ export interface TaxReportInput {
   settings: TaxSettings;
   /** Losses brought forward from earlier years. */
   broughtForward?: readonly CarryForward[];
+  /** Whether a sovereign gold bond disposal was a redemption by RBI (§47(viic)). Same hook as `RealisedGains`. */
+  rbiRedemption?: (disposal: Disposal) => boolean;
 }
 
 export interface TaxReportOutput {
   readonly assessment: TaxAssessment;
   /** Every taxable event that went in, so a line can be traced to a disposal. */
   readonly events: readonly TaxableEvent[];
+  /**
+   * Round 3: foreign-currency disposals with no INR conversion available (no lot
+   * FX stamp or sale-date rate). Not in `events` or the assessment — flagged, not guessed.
+   */
+  readonly unconverted: readonly Disposal[];
+  /**
+   * 0051: STT paid on the year's converted disposals, both sides. A real cost that is
+   * never deducted (Income-tax Act 2025 s.72; s.48 before 1-Apr-2026). Zero on
+   * disposals recorded before 0051, whose split is unknown.
+   */
+  readonly sttNotDeducted?: Money;
+  /** 0051: TCS/TDS recorded on trades dated in the year — claimable credit, never a cost. */
+  readonly taxCredits?: Money;
+  /** 0051: each converted disposal, Gross and Net beside the taxable gain (never instead of it). */
+  readonly realised?: readonly RealisedHistoryRow[];
+}
+
+export interface RealisedHistoryRow {
+  readonly instrumentId: string;
+  readonly disposedOn: CalendarDate;
+  readonly proceeds: Money;
+  /** Proceeds − price-only cost. */
+  readonly gross: Money;
+  /** Every charge on the match, both sides, STT included. */
+  readonly charges: Money;
+  /** Gross − charges. */
+  readonly net: Money;
+  /** The stored taxable gain. */
+  readonly taxable: Money;
+  readonly breakdownUnknown: boolean;
 }
 
 /**
@@ -430,33 +465,47 @@ export interface TaxReportOutput {
  * budget produces last year's number. That is the property the whole
  * regime-versioning design exists for, and it would be lost if the report
  * recomputed holding periods against today's thresholds.
+ *
+ * Each disposal's category and exemption come from `classifyDisposal`, the same
+ * function the realised-gains screen uses, so the two screens cannot disagree
+ * about §50AA gold funds or an SGB redeemed by RBI.
  */
 export class TaxReport implements UseCase<TaxReportInput, TaxReportOutput> {
+  private readonly engine: TaxEngine;
+
   constructor(
     private readonly lots: LotRepository,
     private readonly instruments: InstrumentRepository,
-    private readonly engine: TaxEngine = new TaxEngine(),
-  ) {}
+    engine?: TaxEngine,
+    private readonly regimes: RegimeRegistry = new RegimeRegistry(),
+    private readonly fx: ReportingCurrencyConverter | null = null,
+  ) {
+    this.engine = engine ?? new TaxEngine(regimes);
+  }
 
   async execute(input: TaxReportInput): Promise<Result<TaxReportOutput, AppError>> {
-    const disposals = await this.lots.disposalsWithin(
+    const stored = await this.lots.disposalsWithin(
       input.userId,
       input.financialYear.start,
       input.financialYear.end,
     );
+    const { converted: disposals, unconverted } = await disposalsInReportingCurrency(stored, this.fx, input.userId);
     const instruments = await this.instruments.list(input.userId, { includeClosed: true });
     const byId = new Map(instruments.map((instrument) => [instrument.id.value, instrument]));
 
     const events: TaxableEvent[] = disposals.map((disposal, index) => {
       const instrument = byId.get(disposal.instrumentId.value);
-      const profile = instrument?.taxProfile();
+      const classified = classifyDisposal(instrument, disposal, {
+        regimes: this.regimes,
+        redeemedByRbi: input.rbiRedemption?.(disposal) ?? disposal.redeemedByRbi ?? false,
+      });
       return {
         id: `${disposal.lotId?.value ?? "avg"}-${index}`,
         kind: "CAPITAL_GAIN",
         onDate: disposal.disposedOn,
         // The instrument's own answer, which is where the difference between a debt
         // fund and an equity fund lives. The engine never learns what either is.
-        taxCategory: profile?.category ?? "LISTED_EQUITY",
+        taxCategory: classified.category ?? "LISTED_EQUITY",
         instrumentId: disposal.instrumentId.value,
         acquiredOn: disposal.acquiredOn,
         holdingDays: Days(disposal.holdingDays),
@@ -464,18 +513,49 @@ export class TaxReport implements UseCase<TaxReportInput, TaxReportOutput> {
         costBasis: disposal.costBasis,
         gain: disposal.gain,
         // Only the deductible part — STT is a real cost and never deductible.
-        deductibleCharges: disposal.buyCharges.plus(disposal.sellCharges),
+        // 0051: buy-side STT sits inside buyCharges and is taken back out here.
+        deductibleCharges: disposal.buyCharges
+          .minus(disposal.nonDeductibleBuyCharges ?? Money.zero(disposal.buyCharges.currency))
+          .plus(disposal.sellCharges),
         fmvOnGrandfatherDate: null,
         sourceTransactionId: disposal.lotId?.value ?? "average-cost",
         sourceLotId: disposal.lotId?.value ?? null,
+        exemptReason: classified.exemptReason,
       };
     });
+
+    const inr = Currency.reporting;
+    const sttNotDeducted = Money.total(
+      disposals
+        .filter((d) => d.proceeds.currency.code === inr.code)
+        .map((d) => (d.nonDeductibleBuyCharges ?? Money.zero(inr)).plus(d.nonDeductibleSellCharges ?? Money.zero(inr))),
+      inr,
+    );
+    const taxCredits = this.lots.taxCreditsWithin
+      ? await this.lots.taxCreditsWithin(input.userId, input.financialYear.start, input.financialYear.end)
+      : Money.zero(inr);
 
     return Ok({
       assessment: this.engine.assess(input.financialYear, events, input.settings, {
         broughtForwardLosses: input.broughtForward,
       }),
       events,
+      unconverted,
+      sttNotDeducted,
+      taxCredits,
+      realised: disposals.map((d) => {
+        const views = realisedViews(d, d.chargesBreakdownUnknown ?? false);
+        return {
+          instrumentId: d.instrumentId.value,
+          disposedOn: d.disposedOn,
+          proceeds: d.proceeds,
+          gross: views.gross,
+          charges: views.charges,
+          net: views.net,
+          taxable: views.taxable,
+          breakdownUnknown: views.breakdownUnknown,
+        };
+      }),
     });
   }
 }

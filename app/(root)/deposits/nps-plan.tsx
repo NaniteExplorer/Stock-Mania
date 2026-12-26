@@ -19,6 +19,7 @@ import { setNpsPlanAction, type DepositActionState } from "./actions";
 import { NPS_CHOICE_LABEL, NPS_CLASSES, NPS_CLASS_LABEL, NPS_SUBSCRIBER_LABEL, bpsToPercent, percentToBps, type NpsClass } from "./nps-plan-schema";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /** Serializable plan for the sheet; shares and returns as percent text. */
 export interface NpsPlanView {
   readonly tier: "TIER_I" | "TIER_II";
@@ -35,6 +36,7 @@ const EMPTY: Record<NpsClass, string> = { E: "", C: "", G: "", A: "" };
 /** The "Investment plan" sheet body for one NPS account. */
 export function NpsPlanForm({ accountId, plan }: { accountId: string; plan: NpsPlanView }) {
   const [state, formAction, pending] = React.useActionState<DepositActionState | null, FormData>(setNpsPlanAction, null);
+  const formActionKept = useKeptForm(formAction, state);
   const [choice, setChoice] = React.useState<string>(plan.choice ?? "");
   const [alloc, setAlloc] = React.useState<Record<NpsClass, string>>(plan.allocation ?? EMPTY);
   const error = (field: string) => state?.fieldErrors?.[field]?.[0];
@@ -44,7 +46,7 @@ export function NpsPlanForm({ accountId, plan }: { accountId: string; plan: NpsP
   const sum = NPS_CLASSES.reduce((total, c) => total + (percentToBps(alloc[c]) ?? 0), 0);
 
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined}>
       <input type="hidden" name="accountId" value={accountId} />
       <p className={styles.lede}>
         Used only to estimate this account&apos;s value at exit. It changes no balance and nothing in net worth.

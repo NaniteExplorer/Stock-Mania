@@ -130,7 +130,7 @@ export default async function LiveDataPage() {
             </Panel>
           ))}
         </div>
-        <div className="flex gap-3 rounded-xl border border-(--warn)/25 bg-(--warn)/[0.06] p-4" role="note">
+        <div className="flex gap-3 border border-(--warn)/25 bg-(--warn)/[0.06] p-4" role="note">
           <ShieldCheck className="mt-0.5 size-5 shrink-0 text-(--warn)" aria-hidden />
           <div>
             <p className="text-sm font-semibold text-(--fg)">Execution boundary</p>

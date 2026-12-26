@@ -134,12 +134,12 @@ section("the ladder: exact, carried forward, stale, unavailable");
   check("the price is still Friday's", monday.price?.toDecimalString(), "1543.25");
   check("it reports the date it actually came from", monday.pricedOn?.toISO(), "2026-08-21");
 
-  // Six days later is past the four-day equity threshold.
+  // Six days later is four missed sessions, past the two-session equity limit (F38).
   const stale = await book.priceOn(infy, on("2026-08-27"));
   check("rung 3: stale", stale.rung, "STALE");
   check("age is 6 days", stale.ageDays, 6);
   check("...and it says so", stale.isStale, true);
-  checkTrue("the reason names the limit", (stale.reason ?? "").includes("4-day limit"));
+  checkTrue("the reason names the limit", (stale.reason ?? "").includes("(limit 2)"));
   check("but the price is still returned, not withheld", stale.price?.toDecimalString(), "1543.25");
 
   // Before any quote exists there is nothing to carry forward.

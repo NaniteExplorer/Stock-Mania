@@ -27,17 +27,17 @@ const Sidebar = ({ summary, debt }: { summary?: SidebarSummary; debt?: DebtHeade
       {summary && (
         <Link
           href="/dashboard"
-          className="mt-5 block rounded-2xl border border-gray-600 bg-gray-700/50 p-4 transition-colors hover:border-brand-500/40"
+          className="mt-5 block border border-(--border) bg-(--bg-subtle) p-4 transition-colors hover:border-brand-500/40"
         >
-          <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-(--fg-muted)">
             Net worth
           </p>
-          <p className="mt-1 text-xl font-bold tracking-tight text-gray-100 tnum">
+          <p className="mt-1 text-xl font-bold tracking-tight text-(--fg) tnum">
             {summary.netWorth}
           </p>
           <p
             className={`mt-1 inline-flex items-center gap-1 text-xs font-semibold ${
-              summary.positive ? "text-green-500" : "text-red-500"
+              summary.positive ? "text-(--gain)" : "text-(--loss)"
             }`}
           >
             {summary.positive ? (

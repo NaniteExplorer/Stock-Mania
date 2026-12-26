@@ -84,10 +84,10 @@ check("pre-effective equity trades apply no newer charges", historicalEquity?.to
 checkTrue("historical fallback names the missing dated schedule", historicalEquity?.note.includes("trade date") === true);
 
 section("discoverable safe lifecycle controls");
-const depositPage = readFileSync("app/(root)/deposits/page.tsx", "utf8");
+const depositPage = readFileSync("app/(root)/deposits/[depositId]/page.tsx", "utf8");
 const instrumentAdmin = readFileSync("app/(root)/investments/[instrumentId]/instrument-admin.tsx", "utf8");
 const tradeActions = readFileSync("app/(root)/investments/[instrumentId]/trade-row-actions.tsx", "utf8");
-checkTrue("deposit rows link to the existing close/correct workflow", depositPage.includes("Close or correct") && depositPage.includes("/accounts/"));
+checkTrue("deposit detail links to the existing close/correct workflow", depositPage.includes("Close or correct") && depositPage.includes("/accounts/"));
 checkTrue("never-traded holdings expose removal", instrumentAdmin.includes("Remove holding"));
 checkTrue("trade rows expose an undo choice", tradeActions.includes("Undo the trade"));
 

@@ -186,7 +186,7 @@ check("and keep long-term treatment", debtLegacy.taxProfile().slabTaxedAlways, f
 section("an ETF's treatment follows what it holds");
 
 check("an equity ETF", new Etf(props("NIFTYBEES")).taxProfile().category, "EQUITY_MUTUAL_FUND");
-check("a gold ETF", new Etf(props("GOLDBEES"), "GOLD").taxProfile().category, "GOLD");
+check("a gold ETF", new Etf(props("GOLDBEES"), "GOLD").taxProfile().category, "GOLD_LISTED");
 check("a debt ETF", new Etf(props("LIQUIDBEES"), "DEBT").taxProfile().category, "DEBT");
 check("and a debt ETF is slab-taxed", new Etf(props("LIQUIDBEES"), "DEBT").taxProfile().slabTaxedAlways, true);
 
@@ -227,7 +227,7 @@ const sgb = new SovereignGoldBond(props("SGBAUG29", "SGB 2021-22 Series IV"), {
   issuedOn: on("2021-08-01"),
   maturesOn: on("2029-08-01"),
 });
-check("gold, for tax", sgb.taxProfile().category, "GOLD");
+check("listed gold, for tax (12-month line, F20)", sgb.taxProfile().category, "GOLD_LISTED");
 check("exempt at maturity", sgb.taxProfile().exemptOnMaturity, true);
 check("a sale before maturity is not a redemption", sgb.isMaturityRedemption(on("2027-01-01")), false);
 check("on or after maturity it is", sgb.isMaturityRedemption(on("2029-08-01")), true);
@@ -326,7 +326,7 @@ const goldEtfStored = MarketInstrument.of("ETF", {
   ...props("GOLDBEES"),
   metadata: { underlying: "GOLD" },
 });
-check("a gold ETF read back is still gold", goldEtfStored.taxProfile().category, "GOLD");
+check("a gold ETF read back is still gold", goldEtfStored.taxProfile().category, "GOLD_LISTED");
 
 const equityEtfStored = MarketInstrument.of("ETF", props("NIFTYBEES"));
 check(

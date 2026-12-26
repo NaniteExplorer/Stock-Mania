@@ -2,6 +2,7 @@ import type { GoldAnalytics } from "@/app/gold-analytics.usecases";
 import { Panel } from "../../../../components/ui/page-shell";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
+import { formatIsoDate } from "../display-format";
 
 /**
  * Every open lot, oldest first, with the day it turns long-term and how far off
@@ -27,8 +28,8 @@ export default function GoldLotLadder({
       title="Lots, and when each turns long-term"
       description={
         threshold === null
-          ? `No shipped tax regime gives ${category} a long-term holding period on ${analytics.asOf.toISO()}, so no lot below can be counted down to one.`
-          : `Long-term after more than ${threshold} days held, for ${category}, on ${analytics.asOf.toISO()}. Day ${threshold} is still short-term — the rule is strictly greater, so eligibility starts the day after.`
+          ? `No shipped tax regime gives ${category} a long-term holding period on ${formatIsoDate(analytics.asOf.toISO())}, so no lot below can be counted down to one.`
+          : `Long-term after more than ${threshold} days held, for ${category}, on ${formatIsoDate(analytics.asOf.toISO())}. Day ${threshold} is still short-term — the rule is strictly greater, so eligibility starts the day after.`
       }
       actions={<span className="text-xs text-(--fg-muted)">{rows.length} open lot{rows.length === 1 ? "" : "s"}</span>}
     >
@@ -58,7 +59,7 @@ export default function GoldLotLadder({
               {rows.map((row) => (
                 <TableRow key={row.lotId} className="border-b border-(--border)/50 align-top last:border-0">
                   <TableHead scope="row" className="tnum font-normal text-(--fg-secondary)">
-                    {row.acquiredOn.toISO()}
+                    {formatIsoDate(row.acquiredOn.toISO())}
                   </TableHead>
                   <TableCell className="tnum text-right text-(--fg)">
                     {row.grams.toDecimalString()}
@@ -89,11 +90,11 @@ export default function GoldLotLadder({
                   <TableCell className="text-xs">
                     {row.isLongTerm ? (
                       <span className="text-(--gain)">
-                        Eligible{row.longTermOn ? ` since ${row.longTermOn.toISO()}` : ""}
+                        Eligible{row.longTermOn ? ` since ${formatIsoDate(row.longTermOn.toISO())}` : ""}
                       </span>
                     ) : row.longTermOn ? (
                       <span className="text-(--fg-secondary)">
-                        {row.longTermOn.toISO()}
+                        {formatIsoDate(row.longTermOn.toISO())}
                         {row.daysToLongTerm === null ? "" : ` · ${row.daysToLongTerm}d to go`}
                       </span>
                     ) : (

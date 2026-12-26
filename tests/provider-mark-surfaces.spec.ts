@@ -79,8 +79,9 @@ section("the 404 path ends in the branded badge, never a generic square");
     checkTrue("badge carries the provider's monogram", html.includes(">PP<")); // "Public Provident Fund"
     checkTrue(
       "badge uses the logo's neutral frame, not a brand gradient",
-      html.includes("bg-white/5") &&
-        html.includes("rounded-md") &&
+      html.includes("bg-(--bg-subtle)") &&
+        html.includes("ring-(--border-subtle)") &&
+        !html.includes("rounded-") &&
         !html.includes("linear-gradient") &&
         !html.includes(ppf.colors[0]) &&
         !html.includes(ppf.colors[1]),

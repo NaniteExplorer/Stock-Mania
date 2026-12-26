@@ -193,7 +193,11 @@ export function planSync(
   }
   const planned = withOccurrences(unsigned).map((entry) => ({ ...entry, signature: sign(entry) }));
 
-  // Opening balances: once per mapped account; never replaced or removed here.
+  // Opening balances: one per mapped account, keyed by walletOpeningExternalId.
+  // Amendment 2026-12-25: an opening follows the same rules as any synced entry.
+  // A changed signature (initial edited in Wallet) → replace (reversal + new
+  // entry, never edited in place); initial now zero → removal through the normal
+  // removal path, so the mass-removal hold still applies; same signature → no-op.
   const earliest = new Map<string, string>();
   for (const entry of planned) {
     const seen = earliest.get(entry.koshAccountId);
@@ -201,11 +205,18 @@ export function planSync(
   }
   const localByExternal = new Map(local.map((entry) => [entry.externalId, entry]));
   const openings: PlannedEntry[] = [];
+  const openingReplace: { old: LocalWalletEntry; next: PlannedEntry }[] = [];
+  const openingRemove: LocalWalletEntry[] = [];
+  let openingUnchanged = 0;
   for (const account of remote.accounts) {
     const koshAccountId = mapping.get(account.id);
-    if (!koshAccountId || isZero(account.initial)) continue;
+    if (!koshAccountId) continue; // unmapped: leave whatever was imported alone
     const externalId = walletOpeningExternalId(account.id);
-    if (localByExternal.has(externalId)) continue;
+    const existing = localByExternal.get(externalId);
+    if (isZero(account.initial)) {
+      if (existing) openingRemove.push(existing);
+      continue;
+    }
     const first = earliest.get(koshAccountId);
     const base = {
       walletAccountId: account.id,
@@ -219,12 +230,15 @@ export function planSync(
       occurrence: Ordinal(0),
       updatedAt: null,
     };
-    openings.push({ ...base, signature: sign(base) });
+    const next = { ...base, signature: sign(base) };
+    if (!existing) openings.push(next);
+    else if (existing.signature === next.signature) openingUnchanged += 1;
+    else openingReplace.push({ old: existing, next });
   }
 
   const create: PlannedEntry[] = [...openings];
-  const replace: { old: LocalWalletEntry; next: PlannedEntry }[] = [];
-  let unchanged = 0;
+  const replace: { old: LocalWalletEntry; next: PlannedEntry }[] = [...openingReplace];
+  let unchanged = openingUnchanged;
   const plannedIds = new Set<string>();
   for (const entry of planned) {
     plannedIds.add(entry.externalId);
@@ -234,7 +248,7 @@ export function planSync(
     else replace.push({ old: existing, next: entry });
   }
 
-  const remove: LocalWalletEntry[] = [];
+  const remove: LocalWalletEntry[] = [...openingRemove];
   for (const entry of local) {
     if (!entry.externalId.startsWith(WALLET_RECORD_PREFIX)) continue;
     if (plannedIds.has(entry.externalId)) continue;

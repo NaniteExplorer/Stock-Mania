@@ -524,3 +524,9 @@ indexed in [`artifacts.md`](artifacts.md).
 
 ## Wallet grouped connections amendment (2026-12-14)
 The owner approved many Wallet debt sources to one Kosh liability destination through the existing pulled-source/shared statement-import pipeline. Remote source assignment remains unique; destination reuse is permitted only after whole-draft validation for eligible same-currency debt groups. Internal group transfers net to zero; cross-account transfers retain ledger semantics. Balances are derived, summed exactly and compared once per group. Historic moves that cannot preserve audited openings/history must be refused explicitly. No synthetic billing/loan contract is inferred. This supersedes prior one-to-one Wallet destination assumptions; see _architecture/requirements/wallet-sync.md.
+
+## Cost views — Net vs Gross (2026-12-26, plan `avg-buy-price-incl-excl-tax.md`)
+- A trade keeps its charges per component (`trades.*_minor`) plus `breakdown_status` (ENTERED | CONTRACT_NOTE | FUSED | UNKNOWN) and an INR `tax_credit_minor/kind` (TCS/TDS — never cost). Migration 0051, class A, additive.
+- A lot keeps `buy_charges_minor` (all-in) and `non_deductible_buy_charges_minor` (its STT). A lot match keeps the deductible sell charges in `sell_charges_minor` and the STT of both sides in `non_deductible_{buy,sell}_charges_minor`. The stored `realized_gain_minor` is the taxable gain (STT excluded both sides).
+- `src/domain/cost-views.ts` is the one place the views are computed: CostGross = ΣC, CostNet = Σ(C+B), averages HALF_EVEN for display only, Unrealised Net = MV − CostNet (sell charges never estimated), Realised Gross = P − C, Realised Net = P − all charges − C. `returnFigures()` gains an optional `gross` block; without gross inputs its output is unchanged.
+- Labels live in `src/domain/pl-labels.ts` ("Gross P/L · before charges", never "Total").

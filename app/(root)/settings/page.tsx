@@ -82,9 +82,9 @@ export default async function SettingsPage() {
         />
       </Panel>
 
-      {/* Anchor for "Sync from Wallet" on a deposit row (DUI.5). */}
+      {/* Anchor kept for older "/settings#wallet-sync" links (DUI.5); the console is at /settings/integrations/wallet. */}
       <div id="wallet-sync" className="scroll-mt-6">
-        <Panel title="Wallet sync" description="Pull transactions from the Wallet app (BudgetBakers) into the Kosh accounts you choose.">
+        <Panel title="Integrations" description="Optional connections you switch on yourself. Everything else is manual.">
           <Suspense fallback={<WalletSyncPanelLoading />}>
             <WalletSyncPanel />
           </Suspense>
@@ -92,11 +92,7 @@ export default async function SettingsPage() {
       </div>
 
       <Banner title="Manual mode is active.">
-        <p>
-          No broker, mailbox or cloud drive is connected — and none is planned. The
-          one optional exception is Wallet sync above, which you switch on yourself.
-          Everything else is entered by you or imported from a file you already have.
-        </p>
+        <p>No broker, mailbox or cloud drive is connected, and none is planned. Wallet sync is the one optional exception.</p>
       </Banner>
     </Page>
   );

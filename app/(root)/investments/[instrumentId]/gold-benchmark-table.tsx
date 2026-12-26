@@ -4,6 +4,7 @@ import { Banner } from "../../../../components/ui/banner";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
 import { XirrValue } from "./gold-xirr";
+import { formatIsoDate } from "../display-format";
 
 /**
  * The same rupees, on the same dates, into each alternative — post-tax.
@@ -30,7 +31,7 @@ export default function GoldBenchmarkTable({
     <Panel
       title="Was digital gold the right vehicle?"
       description="Your own dated outflows replayed into each alternative, taxed at the holding period each dated purchase implies."
-      actions={<span className="text-xs text-(--fg-muted)">as of {comparison.asOf.toISO()}</span>}
+      actions={<span className="text-xs text-(--fg-muted)">as of {formatIsoDate(comparison.asOf.toISO())}</span>}
     >
       {unavailable.length > 0 && (
         <Banner tone="warning" title="Not compared, and why">

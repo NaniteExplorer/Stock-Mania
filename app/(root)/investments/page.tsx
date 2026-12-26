@@ -8,12 +8,16 @@ import { ASSET_GROUPS, groupLabel } from "@/domain/asset-groups";
 import { count, percentage, rupee, signed, unknown, type FigureValue } from "@/core/format";
 import { Page as Shell, Masthead, KpiStrip, Kpi, Panel } from "@/components/ui/page-shell";
 import { Banner } from "@/components/ui/banner";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Button } from "@/components/ui/button";
 import { FilterLinks } from "@/components/ui/filter-links";
 import { PlatformTile, PlatformTileGrid } from "@/components/ui/platform-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { parseFilters, portfolioView, UNASSIGNED, type PortfolioFilters, type Totals } from "./portfolio-model";
+import { GrossOnly, NetOnly, PlViewSwitch } from "./pl-view";
+import { PL_LABELS, PL_TOOLTIPS, chargesNotRecordedTag, chargesNotRecordedTooltip } from "@/domain/pl-labels";
 
 export const metadata: Metadata = { title: "Investments" };
 
@@ -73,9 +77,27 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       <KpiStrip>
         <Kpi label="Invested" value={money(view.totals.invested)} detail="Cost of what you still hold, after charges" />
         <Kpi label="Current" value={money(view.totals.value)} detail="At the latest resolved price" />
-        <Kpi label="Gain" value={gainFigure(view.totals)} detail={view.totals.gainPercent ? percentage(view.totals.gainPercent) : "—"} />
+        <Kpi
+          label={PL_LABELS.netPl}
+          info={PL_TOOLTIPS.net}
+          value={gainFigure(view.totals)}
+          detail={
+            <>
+              {view.totals.gainPercent ? text(percentage(view.totals.gainPercent)) : "—"}
+              {" · "}
+              {PL_LABELS.grossPl} {view.totals.gainGross ? text(signed(view.totals.gainGross)) : "—"}
+              {view.totals.gainGrossPercent ? ` (${text(percentage(view.totals.gainGrossPercent))})` : ""}
+            </>
+          }
+        />
         <Kpi label="Holdings" value={count(view.holdings.length)} detail={`${count(view.platforms.length)} platforms`} />
       </KpiStrip>
+
+      {view.totals.unknownChargeLots > 0 && (
+        <p className="text-xs text-(--warn)" role="note" title={chargesNotRecordedTooltip(view.totals.unknownChargeLots)}>
+          {chargesNotRecordedTag(view.totals.unknownChargeLots)} — {PL_LABELS.netPl} may be overstated until they are added from the contract notes.
+        </p>
+      )}
 
       {(view.unpricedCount > 0 || view.staleCount > 0) && (
         <Banner title="Some prices need attention">
@@ -112,6 +134,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
         ]}
       />
 
+      <PlViewSwitch caption=" · Invested and Gain columns follow this switch">
       <Panel title={`Holdings · ${scope}`} flush>
         <Table aria-label={`Holdings, ${scope}, with platform, invested, current value and gain`}>
           <TableHeader>
@@ -121,12 +144,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
               <TableHead className="text-right">Invested</TableHead>
               <TableHead className="text-right">Current</TableHead>
               <TableHead className="text-right">Gain</TableHead>
+              <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {view.holdings.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-(--fg-muted)">
+                <TableCell colSpan={6} className="text-(--fg-muted)">
                   No holdings match these filters. <Link href="/investments" className="underline">Clear filters</Link>
                 </TableCell>
               </TableRow>
@@ -138,19 +162,38 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                   <p className="text-xs text-(--fg-muted)">{h.groupLabel}{h.stale ? " · price out of date" : ""}</p>
                 </TableCell>
                 <TableCell>{h.platformName}</TableCell>
-                <TableCell className="text-right tabular-nums">{text(money(h.invested))}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <NetOnly>{text(money(h.invested))}</NetOnly>
+                  <GrossOnly>{h.investedGross ? text(rupee(h.investedGross)) : "—"}</GrossOnly>
+                  {h.unknownChargeLots > 0 && (
+                    <span className="ml-1" title={chargesNotRecordedTooltip(h.unknownChargeLots)} aria-label={chargesNotRecordedTag(h.unknownChargeLots)}>
+                      <StatusBadge tone="warning">!</StatusBadge>
+                    </span>
+                  )}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{h.unpriced ? "No price" : text(money(h.value))}</TableCell>
-                <TableCell className={`text-right tabular-nums ${!h.gain || h.gain.isZero ? "" : h.gain.isNegative ? "text-(--loss)" : "text-(--gain)"}`}>
-                  {h.gain ? `${text(signed(h.gain))}${h.gainPercent ? ` (${text(percentage(h.gainPercent))})` : ""}` : "—"}
+                <TableCell className="text-right tabular-nums">
+                  <NetOnly>
+                    <span className={toneClass(h.gain)}>{h.gain ? `${text(signed(h.gain))}${h.gainPercent ? ` (${text(percentage(h.gainPercent))})` : ""}` : "—"}</span>
+                  </NetOnly>
+                  <GrossOnly>
+                    <span className={toneClass(h.gainGross)}>{h.gainGross ? `${text(signed(h.gainGross))}${h.gainGrossPercent ? ` (${text(percentage(h.gainGrossPercent))})` : ""}` : "—"}</span>
+                  </GrossOnly>
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button asChild variant="ghost" size="xs">
+                    <Link href={`/investments/${h.instrumentId}/record`} aria-label={`Record a transaction for ${h.name}`}>Record</Link>
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Panel>
+      </PlViewSwitch>
 
       <p className="text-xs text-(--fg-muted)">
-        More views: <Link className="underline" href="/investments/holdings">all holdings</Link> · <Link className="underline" href="/investments/performance">performance</Link> · <Link className="underline" href="/investments/activity">activity</Link> · <Link className="underline" href="/platforms">manage platforms</Link>
+        More views: <Link className="underline" href="/investments/holdings">all holdings</Link> · <Link className="underline" href="/investments/performance">performance</Link> · <Link className="underline" href="/investments/activity">activity</Link> · <Link className="underline" href="/platforms">manage platforms</Link> · <Link className="underline" href="/investments/data">Advanced: live data status</Link>
       </p>
     </Shell>
   );
@@ -174,6 +217,10 @@ function money(value: Money | null): FigureValue {
   return value ? rupee(value) : unknown(UNPRICED);
 }
 
+function toneClass(gain: Money | null): string {
+  return !gain || gain.isZero ? "" : gain.isNegative ? "text-(--loss)" : "text-(--gain)";
+}
+
 function gainFigure(t: Totals): FigureValue {
   return t.gain ? signed(t.gain) : unknown(UNPRICED);
 }
@@ -185,9 +232,11 @@ function text(value: FigureValue): string {
 
 function AddInvestmentLink() {
   return (
-    <Link href="/investments/new" className="primary-btn h-10 px-4 text-xs">
-      <PlusCircle className="h-4 w-4" aria-hidden />
-      Add investment
-    </Link>
+    <Button asChild>
+      <Link href="/investments/new">
+        <PlusCircle className="h-4 w-4" aria-hidden />
+        Add investment
+      </Link>
+    </Button>
   );
 }

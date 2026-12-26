@@ -437,10 +437,12 @@ leftover[c,m]     = budgeted[c,m] + spent[c,m]
                     + (carryover[c,m−1] ? leftover[c,m−1] : leftover_pos[c,m−1])
 leftover_pos[c,m] = max(0, leftover[c,m])
 last_month_overspent[m] = Σ_c ( carryover[c,m−1] ? 0 : min(0, leftover[c,m−1]) )
-to_budget[m] = available_funds[m] + last_month_overspent[m] + total_budgeted[m] − buffered[m]
+to_budget[m] = available_funds[m] + last_month_overspent[m] − total_budgeted[m] − buffered[m]
 ```
 
-Sign convention: `spent` is negative (an outflow posting).
+Sign convention: `spent` is negative (an outflow posting). `budgeted` is stored
+positive (Actual stores it negative), so it is subtracted. Corrected 2026-12-26
+(defect audit): the earlier `+ total_budgeted` overstated To budget.
 
 The 10 template directives (`simple`, `by`, `spend`, `periodic`, `percentage`, `schedule`,
 `remainder`, `average`, `copy`, `goal`) are reimplemented from Actual's Peggy grammar, with

@@ -150,7 +150,7 @@ export function ProviderPicker({
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 py-1 shadow-xl"
+          className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto border border-(--border) bg-(--bg-raised) py-1 shadow-xl"
         >
           {matches.map((provider, index) => (
             <li key={provider.id}>
@@ -161,12 +161,12 @@ export function ProviderPicker({
                 onMouseEnter={() => setHighlighted(index)}
                 onClick={() => choose(provider)}
                 className={`flex w-full items-center gap-3 px-3 py-2 text-left text-sm ${
-                  index === highlighted ? "bg-gray-800 text-gray-50" : "text-gray-300"
+                  index === highlighted ? "bg-(--bg-hover) text-(--fg)" : "text-(--fg-secondary)"
                 }`}
               >
                 <ProviderMark provider={provider} size={22} />
                 <span className="flex-1 truncate">{provider.name}</span>
-                <span className="text-xs text-gray-500">{provider.shortName}</span>
+                <span className="text-xs text-(--fg-muted)">{provider.shortName}</span>
               </button>
             </li>
           ))}
@@ -200,13 +200,13 @@ export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvi
   }, [provider.id]);
 
   if (failed || (!provider.logo && !provider.domain)) {
-    // Same frame as the <img> below (size, radius, bg-white/5) so a monogram and
+    // Same frame as the <img> below (size, square frame, subtle bg) so a monogram and
     // a real logo read as one system side by side (ACC-004). Neutral colours on
     // purpose: a brand-coloured tile next to real logos looked like a fake one.
     return (
       <span
         aria-hidden
-        className="flex shrink-0 select-none items-center justify-center rounded-md bg-white/5 font-semibold uppercase leading-none text-gray-400 ring-1 ring-inset ring-white/10"
+        className="flex shrink-0 select-none items-center justify-center bg-(--bg-subtle) font-semibold uppercase leading-none text-(--fg-muted) ring-1 ring-inset ring-(--border-subtle)"
         style={{ ...box, fontSize: Math.max(8, Math.round(size * 0.4)) }}
       >
         {monogram(provider)}
@@ -227,7 +227,7 @@ export function ProviderMark({ provider, size = 24 }: { provider: FinancialProvi
       aria-hidden
       loading="lazy"
       onError={() => setFailed(true)}
-      className="shrink-0 rounded-md bg-white/5 object-contain ring-1 ring-inset ring-white/10"
+      className="shrink-0 bg-(--bg-subtle) object-contain ring-1 ring-inset ring-(--border-subtle)"
       style={box}
     />
   );

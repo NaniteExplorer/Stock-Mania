@@ -23,6 +23,14 @@ function Scope() {
   return <p className={styles.scope}>{NOT_IN_NET_WORTH}</p>;
 }
 
+/** Journal ↔ salary cycles; plain links so it works without JavaScript. */
+export function JournalTabs({ current }: { current: "journal" | "cycles" }) {
+  return <FilterLinks label="View" options={[
+    { href: "/earnings/journal", label: "Journal", current: current === "journal" },
+    { href: "/earnings/journal/cycles", label: "Salary cycles", current: current === "cycles" },
+  ]} />;
+}
+
 function Filters({ view, search }: { view: JournalView; search: JournalSearch }) {
   const o = view.filterOptions;
   return <div className={styles.filters}>
@@ -79,7 +87,7 @@ function EntriesTable({ view }: { view: JournalView }) {
       <TableCell><time dateTime={r.iso} className={styles.date}>{r.on}</time><span className={styles.meta}>{r.fy}</span></TableCell>
       <TableCell>
         <span className={styles.title}>{r.title}</span>
-        <span className={styles.entryMeta}><StatusBadge tone={r.direction === "IN" ? "gain" : "neutral"}>{r.direction === "IN" ? "In" : "Spend"}</StatusBadge>{r.category}{r.counterparty ? ` · ${r.counterparty}` : ""}</span>
+        <span className={styles.entryMeta}><StatusBadge tone={r.direction === "IN" ? "gain" : "neutral"}>{r.direction === "IN" ? "In" : "Spend"}</StatusBadge>{r.category}{r.counterparty ? ` · ${r.counterparty}` : ""} · For {r.forWhom}</span>
         {r.tags.length > 0 && <span className={styles.meta}>{r.tags.map((t) => `#${t}`).join(" ")}</span>}
       </TableCell>
       <TableCell data-align="right">
@@ -101,6 +109,7 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
       <MastFigure label="Left after major spends" value={l.left} />
       <MastFigure label="Recorded" value={l.entries} />
     </>} />
+    <div className={styles.tabsRow}><JournalTabs current="journal" /><a href="/earnings/journal/export" className={styles.link} download>Export CSV</a></div>
     <section className={styles.split} aria-label="Money in against major spends">
       <div className={styles.splitHead}>
         <span className={styles.eyebrow}>Where the money in went</span>
@@ -199,6 +208,7 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
 export function JournalEmpty({ form, removed }: { form: ReactNode; removed: JournalView["removed"] }) {
   return <Page>
     <Masthead title="Money journal" subtitle={NOT_IN_NET_WORTH} />
+    <JournalTabs current="journal" />
     <Banner title="Your journal is empty. Add your first salary, bonus or major purchase.">
       <p>It is a lifetime record kept beside the ledger. It never changes your balances or net worth.</p>
     </Banner>

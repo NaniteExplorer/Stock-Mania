@@ -12,6 +12,9 @@ import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
 import { Banner } from "../../../../components/ui/banner";
 import { InstitutionMark } from "@/ui/provider-picker";
 import type { RealisedBucket } from "@/app/realised-history.usecases";
+import type { Disposal } from "@/domain/lots";
+import { unconvertedSalesView } from "../../history/unconverted-sales";
+import { UnconvertedSalesBanner } from "../../history/unconverted-sales-banner";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 
 export const metadata: Metadata = { title: "Realised gains" };
@@ -60,10 +63,13 @@ export default async function Page({
   if (!scoped.ok) throw new Error(scoped.error.message);
 
   const view = scoped.value;
+  const unconvertedSales = await loadUnconvertedSales(userId, view.unconverted);
   const yearOptions = [...everything.value.years].sort((a, b) => b.key.localeCompare(a.key));
   const scope = selected ? selected.label : "since the beginning";
 
-  const netOfCharges = view.total.total.minus(view.total.charges);
+  // Each disposal's gain is already net of its charges, so the gross figure adds
+  // them back; subtracting them again would charge every sale twice.
+  const beforeCharges = view.total.total.plus(view.total.charges);
   const returnOnCost = view.total.costBasis.isZero
     ? null
     : Percentage.ratio(view.total.total, view.total.costBasis);
@@ -81,6 +87,7 @@ export default async function Page({
           </>
         }
       />
+      <UnconvertedSalesBanner view={unconvertedSales} />
       <p className="text-sm text-(--fg-muted)">Profit already taken, by year, category and platform. Settled at the moment of sale, so nothing here depends on a live price.</p>
 
       {view.total.disposals === 0 ? (
@@ -102,9 +109,9 @@ export default async function Page({
             />
             <Kpi label="Long term" value={rupee(view.total.longTerm)} detail="Held 365 days or more" />
             <Kpi
-              label="After charges"
-              value={rupee(netOfCharges)}
-              detail={`${view.total.charges.toString()} in brokerage and statutory charges`}
+              label="Before charges"
+              value={rupee(beforeCharges)}
+              detail={`Realised is after ${rupee(view.total.charges)} in brokerage and statutory charges`}
             />
           </KpiStrip>
 
@@ -306,6 +313,17 @@ function Breakdown({
       )}
     </Panel>
   );
+}
+
+/** Round 4: names the foreign sales `realisedHistory` left out of its totals for want of an FX rate. */
+async function loadUnconvertedSales(
+  userId: Awaited<ReturnType<typeof currentUserId>>,
+  unconverted: readonly Disposal[],
+) {
+  if (unconverted.length === 0) return null;
+  const instruments = await services().repositories.instruments.list(userId, { includeClosed: true });
+  const names = new Map(instruments.map((instrument) => [instrument.id.value, instrument.name]));
+  return unconvertedSalesView(unconverted, (id) => names.get(id));
 }
 
 /** A malformed `?fy=` is ignored rather than thrown on: it is a URL, not a form. */

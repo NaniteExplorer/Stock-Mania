@@ -25,6 +25,7 @@ import {
   TrendingUp,
   Coins,
   HandCoins,
+  Users,
   Banknote,
   ShieldCheck,
   Repeat,
@@ -87,6 +88,7 @@ export const NAV_GROUPS = [
     items: [
       { href: "/deposits", label: "Deposits", icon: PiggyBank },
       { href: "/assets", label: "Assets", icon: Gem },
+      { href: "/family", label: "Family", icon: Users },
     ],
   },
   {

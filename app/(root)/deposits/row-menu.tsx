@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { MoreHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
@@ -100,4 +101,11 @@ export function useRowMenuItem(id: string, item: RowMenuItem | null): void {
     register(id, { label, order, danger, onSelect: () => onSelect.current?.() });
     return () => register(id, null);
   }, [register, id, label, order, danger]);
+}
+
+/** "Open" entry for a deposit row: navigates to its detail page (audit D). */
+export function OpenRowMenuItem({ href }: { href: string }) {
+  const router = useRouter();
+  useRowMenuItem("open", { label: "Open", order: 0, onSelect: () => router.push(href) });
+  return null;
 }

@@ -533,6 +533,12 @@ export function legalityRows(): LegalityRow[] {
   add("INTEREST", ["INCOME"], [...SPENDABLE, "ASSET_DEPOSIT", "ASSET_RETIREMENT", "ASSET_BROKERAGE"]);
   add("CORPORATE_ACTION", ["ASSET_BROKERAGE"], ["ASSET_BROKERAGE", "EQUITY_ADJUSTMENT"]);
   add("CORPORATE_ACTION", ["EQUITY_ADJUSTMENT"], ["ASSET_BROKERAGE"]);
+  /*
+   * A return of capital: cash leaves the holding (its basis falls) and lands in a
+   * spendable account. Same destinations as a DIVIDEND, because it is the same
+   * money movement — only the tax meaning differs (round 2, review follow-up 2).
+   */
+  add("CORPORATE_ACTION", ["ASSET_BROKERAGE"], [...SPENDABLE]);
   add("FX_CONVERSION", [...ASSET_ROLES], [...ASSET_ROLES]);
 
   return rows;

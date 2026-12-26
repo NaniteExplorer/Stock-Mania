@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export interface PayFromOption {
   id: string;
   label: string;
@@ -99,14 +100,16 @@ export default function LoanPaymentForms({
     recordInstalmentAction,
     null,
   );
+  const emiActionKept = useKeptForm(emiAction, emiState);
   const [prepayState, prepayAction, prepaying] = React.useActionState<LoanActionState | null, FormData>(
     recordPrepaymentAction,
     null,
   );
+  const prepayActionKept = useKeptForm(prepayAction, prepayState);
 
   return (
     <div className="space-y-6">
-      <form action={emiAction} className="grid gap-4 md:grid-cols-4">
+      <form {...emiActionKept} className="grid gap-4 md:grid-cols-4">
         <input type="hidden" name="loanAccountId" value={loanAccountId} />
 
         <Field name="fromAccountId" label="Paid from" required>
@@ -145,7 +148,7 @@ export default function LoanPaymentForms({
         )}
       </form>
 
-      <form action={prepayAction} className="grid gap-4 border-t border-(--border) pt-5 md:grid-cols-4">
+      <form {...prepayActionKept} className="grid gap-4 border-t border-(--border) pt-5 md:grid-cols-4">
         <input type="hidden" name="loanAccountId" value={loanAccountId} />
 
         <Field name="fromAccountId" label="Prepay from" required>

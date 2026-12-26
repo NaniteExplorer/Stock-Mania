@@ -12,6 +12,9 @@ import { Banner } from "../../../components/ui/banner";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import NetWorthChart from "./net-worth-chart";
 import { reconciliationNotes, reconciliationRows } from "./reconciliation-model";
+import { unconvertedSalesView } from "./unconverted-sales";
+import { UnconvertedSalesBanner } from "./unconverted-sales-banner";
+import { RealisedHistory } from "./realised-history";
 
 export const metadata: Metadata = { title: "History" };
 
@@ -65,7 +68,7 @@ export default async function Page({
     },
   };
 
-  const [series, flows, tax, worth] = await Promise.all([
+  const [series, flows, tax, worth, instruments] = await Promise.all([
     reports.netWorthSeries.execute({ userId, months, asOf: today }),
     repositories.balances.monthlyFlows(
       userId,
@@ -78,10 +81,13 @@ export default async function Page({
     }),
     // Today's Book → Total line (owner Q2, 2026-12-24): past points stay at book.
     plans.worth.execute({ userId, asOf: today }),
+    repositories.instruments.list(userId, { includeClosed: true }),
   ]);
   if (!series.ok) throw new Error(series.error.message);
   if (!worth.ok) throw new Error(worth.error.message);
   const reconciliation = worth.value.reconciliation;
+  const instrumentNames = new Map(instruments.map((instrument) => [instrument.id.value, instrument.name]));
+  const unconvertedSales = tax.ok ? unconvertedSalesView(tax.value.unconverted, (id) => instrumentNames.get(id)) : null;
 
   const points = series.value.series;
   const flowByMonth = new Map(flows.map((flow) => [flow.month, flow]));
@@ -205,6 +211,7 @@ export default async function Page({
               : `Every line names the rule that produced it. Slab income is computed at your stored marginal rate of ${taxSettings.settings.slabRate.toFixed(2)}%.`
           }
         >
+          <UnconvertedSalesBanner view={unconvertedSales} />
           {tax.value.events.length === 0 ? (
             <p className="text-sm text-(--fg-muted)">
               Nothing was sold this financial year, so there is no capital gain to report.
@@ -249,6 +256,15 @@ export default async function Page({
                   ))}
                 </TableBody>
               </Table>
+
+              {tax.value.realised && tax.value.realised.length > 0 && (
+                <RealisedHistory
+                  rows={tax.value.realised}
+                  nameOf={(id) => instrumentNames.get(id)}
+                  sttNotDeducted={tax.value.sttNotDeducted ?? null}
+                  taxCredits={tax.value.taxCredits ?? null}
+                />
+              )}
 
               {tax.value.assessment.warnings.length > 0 && (
                 <ul className="mt-3 space-y-1 text-xs text-(--warn)">

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dropdown } from "@/components/ui/dropdown";
 import { assertValuationAction, createAssetAction, linkAcquisitionAction, replaceModelAction, type AssetActionState } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 function SourceSelect(props: Omit<React.ComponentProps<typeof Dropdown>, "options">) {
   return (
     <Dropdown {...props} name="source" defaultValue="SELF_ASSESSED" options={[{ value: "PROFESSIONAL_VALUATION", label: "Professional valuation" }, { value: "MARKET_COMPARABLE", label: "Market comparable" }, { value: "PURCHASE_PRICE", label: "Purchase price" }, { value: "SELF_ASSESSED", label: "Self-assessed" }]} />
@@ -22,9 +23,10 @@ function Status({ state }: { state: AssetActionState | null }) {
 /** Add an asset. A depreciation model is labelled a model; it never becomes the stored value. */
 export function AddAssetForm() {
   const [state, action, pending] = React.useActionState<AssetActionState | null, FormData>(createAssetAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <Field name="name" label="Name" required error={errors.name?.[0]}>
         {(props) => <Input {...props} name="name" placeholder="Hatchback" required />}
       </Field>
@@ -83,10 +85,11 @@ export interface ModelDefaults {
 /** Edit (or clear) one asset's depreciation model, wired to replaceModel. */
 export function ModelForm({ accountId, name, defaults }: { accountId: string; name: string; defaults: ModelDefaults }) {
   const [state, action, pending] = React.useActionState<AssetActionState | null, FormData>(replaceModelAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   const id = (field: string) => `model-${field}-${accountId}`;
   return (
-    <form action={action} className="grid gap-3 md:grid-cols-4" aria-label={`Depreciation model for ${name}`}>
+    <form {...actionKept} className="grid gap-3 md:grid-cols-4" aria-label={`Depreciation model for ${name}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <Field name="model" id={id("model")} label="Depreciation model" error={errors.model?.[0]}>
         {(props) => (
@@ -118,12 +121,13 @@ export interface CandidateOption {
 /** Link an expense posting as the asset's acquisition (1.8). */
 export function LinkAcquisitionForm({ accountId, name, candidates }: { accountId: string; name: string; candidates: readonly CandidateOption[] }) {
   const [state, action, pending] = React.useActionState<AssetActionState | null, FormData>(linkAcquisitionAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   if (candidates.length === 0) {
     return <p className="text-sm text-(--fg-secondary)">No expenses to link yet. Record the purchase as an expense first.</p>;
   }
   return (
-    <form action={action} className="grid gap-3 md:grid-cols-4" aria-label={`Link the purchase of ${name}`}>
+    <form {...actionKept} className="grid gap-3 md:grid-cols-4" aria-label={`Link the purchase of ${name}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <div className="md:col-span-3">
         <Field name="postingId" id={`posting-${accountId}`} label="Expense that paid for it" required error={errors.postingId?.[0]}>
@@ -143,10 +147,11 @@ export function LinkAcquisitionForm({ accountId, name, candidates }: { accountId
 /** Assert a new dated valuation for one asset. */
 export function ValuationForm({ accountId, name }: { accountId: string; name: string }) {
   const [state, action, pending] = React.useActionState<AssetActionState | null, FormData>(assertValuationAction, null);
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   const id = (field: string) => `${field}-${accountId}`;
   return (
-    <form action={action} className="grid gap-3 md:grid-cols-4" aria-label={`New valuation for ${name}`}>
+    <form {...actionKept} className="grid gap-3 md:grid-cols-4" aria-label={`New valuation for ${name}`}>
       <input type="hidden" name="accountId" value={accountId} />
       <Field name="valuedOn" id={id("valuedOn")} label="Valued on" required error={errors.valuedOn?.[0]}>
         {(props) => <DatePicker {...props} name="valuedOn" required />}

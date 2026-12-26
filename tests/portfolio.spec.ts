@@ -370,7 +370,8 @@ const valuations = [
   value("2025-07-01", "110000"),
   value("2025-10-01", "120000"),
 ];
-const periods = subPeriodsFrom(valuations, [flow("2025-07-01", "20000")]);
+// A deposit is negative from the investor's side (Cashflow convention, F28).
+const periods = subPeriodsFrom(valuations, [flow("2025-07-01", "-20000")]);
 check("one flow breaks the series into two periods", periods.length, 2);
 check("the first closes at the valuation before the flow", periods[0].closingValue.toDecimalString(), "110000.00");
 check("and the second opens after it", periods[1].openingValue.toDecimalString(), "130000.00");

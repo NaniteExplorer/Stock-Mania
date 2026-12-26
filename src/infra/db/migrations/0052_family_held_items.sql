@@ -1,0 +1,50 @@
+CREATE TABLE family_held_items (
+	id text PRIMARY KEY NOT NULL,
+	user_id text NOT NULL REFERENCES user(id) ON DELETE cascade,
+	record_type text NOT NULL,
+	beneficiary_name text NOT NULL,
+	relation text NOT NULL,
+	beneficiary_is_minor integer DEFAULT 0 NOT NULL,
+	kind text NOT NULL,
+	description text NOT NULL,
+	quantity_milli integer,
+	unit text,
+	purity_permille integer,
+	purchase_date text NOT NULL,
+	cost_minor integer NOT NULL,
+	charges_minor integer DEFAULT 0 NOT NULL,
+	currency text DEFAULT 'INR' NOT NULL,
+	treatment text NOT NULL,
+	expense_account_code text,
+	funding_txn_id text NOT NULL REFERENCES transactions(id) ON DELETE cascade,
+	funding_seq integer DEFAULT 1 NOT NULL,
+	idempotency_key text NOT NULL,
+	document_ref text,
+	valuation_mode text DEFAULT 'NONE' NOT NULL,
+	manual_value_minor integer,
+	manual_as_of text,
+	note text,
+	created_at integer DEFAULT (unixepoch() * 1000) NOT NULL,
+	updated_at integer DEFAULT (unixepoch() * 1000) NOT NULL,
+	deleted_at integer,
+	CONSTRAINT family_held_items_name_check CHECK(length(trim(beneficiary_name)) BETWEEN 1 AND 80),
+	CONSTRAINT family_held_items_relation_check CHECK(relation IN ('SPOUSE','CHILD','PARENT','SIBLING','GRANDPARENT','GRANDCHILD','PARENT_IN_LAW','SIBLING_SPOUSE','OTHER_RELATIVE','NON_RELATIVE')),
+	CONSTRAINT family_held_items_minor_check CHECK(beneficiary_is_minor IN (0,1) AND (beneficiary_is_minor = 0 OR relation IN ('CHILD','GRANDCHILD','SIBLING'))),
+	CONSTRAINT family_held_items_kind_check CHECK(record_type IN ('SPEND','ASSET','LIABILITY') AND kind IN ('GOLD','SILVER','LAND','PROPERTY','VEHICLE','EDUCATION','MEDICAL','HOUSEHOLD','EVENT','LOAN_EMI','OTHER')),
+	CONSTRAINT family_held_items_description_check CHECK(length(trim(description)) BETWEEN 1 AND 120),
+	CONSTRAINT family_held_items_quantity_check CHECK((quantity_milli IS NULL AND unit IS NULL) OR (record_type = 'ASSET' AND typeof(quantity_milli) = 'integer' AND quantity_milli > 0 AND unit IN ('GRAM','SQFT','SQM','ACRE','UNIT'))),
+	CONSTRAINT family_held_items_purity_check CHECK(purity_permille IS NULL OR (typeof(purity_permille) = 'integer' AND purity_permille BETWEEN 1 AND 1000 AND kind IN ('GOLD','SILVER'))),
+	CONSTRAINT family_held_items_date_check CHECK(length(purchase_date) = 10 AND date(purchase_date, '+0 days') IS purchase_date),
+	CONSTRAINT family_held_items_amounts_check CHECK(typeof(cost_minor) = 'integer' AND cost_minor > 0 AND typeof(charges_minor) = 'integer' AND charges_minor >= 0),
+	CONSTRAINT family_held_items_currency_check CHECK(currency = 'INR'),
+	CONSTRAINT family_held_items_treatment_check CHECK((treatment = 'GIFT' AND expense_account_code IN ('Expenses:Family','Expenses:Gifts')) OR (treatment = 'LOAN' AND expense_account_code IS NULL AND record_type IN ('SPEND','ASSET'))),
+	CONSTRAINT family_held_items_seq_check CHECK(typeof(funding_seq) = 'integer' AND funding_seq >= 1),
+	CONSTRAINT family_held_items_text_check CHECK(length(trim(idempotency_key)) > 0 AND (document_ref IS NULL OR length(document_ref) <= 64) AND (note IS NULL OR length(note) <= 500)),
+	CONSTRAINT family_held_items_valuation_check CHECK((valuation_mode = 'NONE' AND manual_value_minor IS NULL AND manual_as_of IS NULL) OR (valuation_mode = 'MANUAL' AND record_type = 'ASSET' AND typeof(manual_value_minor) = 'integer' AND manual_value_minor >= 0 AND manual_as_of IS NOT NULL AND date(manual_as_of, '+0 days') IS manual_as_of) OR (valuation_mode = 'METAL_FEED' AND record_type = 'ASSET' AND manual_value_minor IS NULL AND manual_as_of IS NULL AND kind IN ('GOLD','SILVER') AND quantity_milli IS NOT NULL AND unit = 'GRAM' AND purity_permille IS NOT NULL))
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX family_held_items_user_idem_uq ON family_held_items (user_id,idempotency_key);
+--> statement-breakpoint
+CREATE UNIQUE INDEX family_held_items_funding_uq ON family_held_items (funding_txn_id) WHERE deleted_at IS NULL;
+--> statement-breakpoint
+CREATE INDEX family_held_items_user_live_idx ON family_held_items (user_id,deleted_at,purchase_date DESC);

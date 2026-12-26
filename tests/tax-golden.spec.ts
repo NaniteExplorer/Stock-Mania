@@ -327,9 +327,10 @@ const vda = assess([
     holdingDays: Days(900),
   }),
 ]);
-check("flat rate ignores the holding period", rateLine(vda, 0).rate.toFixed(2), "30.00");
-check("tax on the gain", rupees(rateLine(vda, 0).tax), "30000.00");
-check("the loss is not offset against the gain", rupees(rateLine(vda, 0).taxableAmount), "100000.00");
+// Losses are assessed first (order-independent set-off), so the gain is line 1.
+check("flat rate ignores the holding period", rateLine(vda, 1).rate.toFixed(2), "30.00");
+check("tax on the gain", rupees(rateLine(vda, 1).tax), "30000.00");
+check("the loss is not offset against the gain", rupees(rateLine(vda, 1).taxableAmount), "100000.00");
 check("and is not carried forward", vda.lossesCarriedForward.length, 0);
 check(
   "which is stated rather than silent",
@@ -351,6 +352,7 @@ const gold = assess([
     proceeds: Money.fromRupees("700000"),
     costBasis: Money.fromRupees("500000"),
     gain: Money.fromRupees("200000"),
+    acquiredOn: CalendarDate.parse("2023-07-03"),
     holdingDays: Days(800),
   }),
 ]);
@@ -492,7 +494,7 @@ section("fy2024-vs-fy2025 — the same disposal, either side of 23 July 2024");
 
 /*
  * Identical long-term equity gain of ₹3,00,000.
- *   FY2024: exemption 1,00,000, taxable 2,00,000, rate 10%   -> 20,000
+ *   FY2024 rate, FY2024-25 limit: exemption 1,25,000, taxable 1,75,000, rate 10% -> 17,500
  *   FY2025: exemption 1,25,000, taxable 1,75,000, rate 12.5% -> 21,875
  * Two vintages of the same law, and both must remain computable.
  */
@@ -522,10 +524,16 @@ const after = assess(
   ],
   "2024-25",
 );
-check("the earlier disposal uses FY2024", before.regime, "IN-FY2024");
-check("exemption is ₹1,00,000", rupees(before.exemptionUsed), "100000.00");
+// F21 (2026-12-25): the §112A limit is per FY. FY2024-25 is ₹1.25L for every
+// disposal in it, including pre-23-Jul ones taxed at 10% — Finance (No. 2) Bill
+// 2024 Memorandum, Part III table: "exceeding one lakh twenty five thousand
+// rupees" at 10% for transfers before 23 Jul 2024.
+//   taxable 3,00,000 − 1,25,000 = 1,75,000 at 10% -> 17,500
+check("the earlier disposal is rated by FY2024", rateLine(before).ruleVersion, "IN-FY2024");
+check("the year's limit comes from the FY-end regime", before.regime, "IN-FY2025");
+check("exemption is ₹1,25,000 for all of FY2024-25", rupees(before.exemptionUsed), "125000.00");
 check("rate is 10%", rateLine(before).rate.toFixed(2), "10.00");
-check("tax", rupees(rateLine(before).tax), "20000.00");
+check("tax", rupees(rateLine(before).tax), "17500.00");
 
 check("the later disposal uses FY2025", after.regime, "IN-FY2025");
 check("exemption is ₹1,25,000", rupees(after.exemptionUsed), "125000.00");
@@ -569,5 +577,22 @@ check("July 22 2024 is the old regime", registry.forDate(CalendarDate.parse("202
 check("July 23 2024 is the new one", registry.forDate(CalendarDate.parse("2024-07-23")).name, "IN-FY2025");
 check("a 2026 disposal is the new one", registry.forDate(CalendarDate.parse("2026-03-01")).name, "IN-FY2025");
 check("IndiaFY2024 is frozen", new IndiaFY2024().effectiveTo?.toISO(), "2024-07-22");
+
+section("same-year set-off does not depend on which sale came first");
+
+{
+  const gain = { proceeds: Money.fromRupees("150000"), costBasis: Money.fromRupees("100000"), gain: Money.fromRupees("50000") };
+  const loss = { instrumentId: "TCS", proceeds: Money.fromRupees("80000"), costBasis: Money.fromRupees("100000"), gain: Money.fromRupees("-20000") };
+  const gainFirst = assess([
+    disposal({ ...gain, onDate: CalendarDate.parse("2025-06-01") }),
+    disposal({ ...loss, onDate: CalendarDate.parse("2025-09-01") }),
+  ]);
+  const lossFirst = assess([
+    disposal({ ...loss, onDate: CalendarDate.parse("2025-06-01") }),
+    disposal({ ...gain, onDate: CalendarDate.parse("2025-09-01") }),
+  ]);
+  check("same tax either way", rupees(gainFirst.totalTax), rupees(lossFirst.totalTax));
+  check("the later loss is not carried forward", gainFirst.lossesCarriedForward.length, 0);
+}
 
 done();

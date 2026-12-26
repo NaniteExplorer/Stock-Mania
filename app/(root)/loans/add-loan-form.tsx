@@ -9,15 +9,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 export default function AddLoanForm() {
   const [state, action, pending] = React.useActionState<LoanActionState | null, FormData>(
     openLoanAction,
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...actionKept} className="grid gap-4 md:grid-cols-3">
       <Field name="name" label="Loan name" required error={errors.name?.[0]}>
         {(props) => <Input {...props} name="name" placeholder="HDFC Home Loan" required />}
       </Field>

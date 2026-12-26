@@ -14,6 +14,8 @@ import { users } from "@/infra/db/schema";
 import type { Database } from "@/infra/db/client";
 import { FixedClock, UserId } from "@/core/kernel";
 import { CalendarDate } from "@/core/time";
+import { Currency, Money } from "@/core/money";
+import { Ordinal } from "@/core/units";
 import { AccountCode, AccountId, SystemAccountCodes } from "@/domain/accounts";
 import {
   DrizzleAccountRepository,
@@ -41,7 +43,7 @@ import {
   type WalletSyncDeps,
 } from "@/app/wallet-sync.usecases";
 import { DrizzleWalletLinkStore, PersonalTokenProvider, SecretBoxWalletTokens } from "@/infra/wallet/wallet-link-store";
-import { walletSource } from "@/infra/statement-readers/wallet-source";
+import { walletFingerprint, walletSource } from "@/infra/statement-readers/wallet-source";
 import { DrizzleWalletTrackedRecords } from "@/infra/wallet/tracked-records";
 import type { WalletAccount, WalletRecord } from "@/domain/wallet-sync";
 import { check, checkTrue, done, section } from "./harness";
@@ -112,6 +114,9 @@ async function main() {
   if (!bank.ok || !cash.ok) throw new Error("could not open accounts");
   const bankId = idOf(bank.value.accountId);
   const cashId = idOf(cash.value.accountId);
+  const card = await new OpenAccount(accounts, journal, clock).execute({ userId, name: "QA Card", type: "LIABILITY", subtype: "CREDIT_CARD" });
+  if (!card.ok) throw new Error("could not open card");
+  const cardId = idOf(card.value.accountId);
 
   const store = new DrizzleWalletLinkStore(db);
   const box = new SecretBoxWalletTokens(APP_SECRET);
@@ -139,6 +144,7 @@ async function main() {
       mappableAccounts: async () => [
         { id: bankId, name: "QA Bank", kind: "BANK", currency: "INR", liability: false },
         { id: cashId, name: "QA Cash", kind: "CASH", currency: "INR", liability: false },
+        { id: cardId, name: "QA Card", kind: "CREDIT_CARD", currency: "INR", liability: true },
       ],
       balanceMinor: async (u, id) => (await balances.balanceOf(u, AccountId.from(id), CalendarDate.parse("2026-06-01"))).minor,
     },
@@ -287,6 +293,106 @@ async function main() {
     check("still no duplicate ledger entries", await liveTxns(), txns);
     check("still no duplicate insurance_wallet_records", await trackedRows(), tracked);
     deps.tracked = undefined;
+  }
+
+  section("opening balance refresh: sign flip −488 → +488 (amendment 2026-12-25)");
+  {
+    const walletBalanceMinor = (initial: string) => {
+      const toMinor = (d: string) => BigInt(d.replace(".", ""));
+      return fake.records.filter((r) => r.accountId === "wa-bank").reduce((sum, r) => sum + toMinor(r.amount), toMinor(initial));
+    };
+    const setInitial = (initial: string, rev: string) => {
+      fake.accounts = fake.accounts.map((a) => (a.id === "wa-bank" ? { ...a, initial } : a));
+      fake.rev = rev;
+    };
+    const openingIds = async () => (await live()).filter((r) => r.ext === "wallet-opening:wa-bank").map((r) => r.id);
+    setInitial("-488.00", "op1");
+    const before = (await openingIds())[0];
+    const neg = await sync.execute({ userId, force: false });
+    checkTrue("changed initial → exactly 1 replaced, ok", neg.status === "done" && neg.result.replaced === 1 && neg.result.created === 0 && neg.result.ok);
+    const negIds = await openingIds();
+    checkTrue("one live opening, new id", negIds.length === 1 && negIds[0] !== before);
+    check("old opening tombstoned", (await client.execute("SELECT deleted_at FROM transactions WHERE id = ?", [before])).rows[0].deleted_at !== null, true);
+    check("Kosh balance = Wallet balance at −488", await deps.ledger.balanceMinor(userId, bankId), walletBalanceMinor("-488.00"));
+    const opDate = String((await client.execute("SELECT txn_date AS d FROM transactions WHERE id = ?", [negIds[0]])).rows[0].d);
+    check("opening dated the day before the first record", opDate.slice(0, 10), "2026-04-30");
+
+    setInitial("488.00", "op2");
+    const pos = await sync.execute({ userId, force: false });
+    checkTrue("sign flip → exactly 1 replaced", pos.status === "done" && pos.result.replaced === 1 && pos.result.ok);
+    check("Kosh balance = Wallet balance after flip to +488", await deps.ledger.balanceMinor(userId, bankId), walletBalanceMinor("488.00"));
+    check("still exactly one live opening", (await openingIds()).length, 1);
+
+    const again = await sync.execute({ userId, force: true });
+    checkTrue("unchanged initial → no change (idempotent)", again.status === "done" && again.result.replaced === 0 && again.result.created === 0 && again.result.removed === 0);
+
+    setInitial("0", "op3");
+    const zero = await sync.execute({ userId, force: false });
+    checkTrue("initial → 0 removes the opening", zero.status === "done" && zero.result.removed === 1 && !zero.result.heldRemovals);
+    check("no live opening", (await openingIds()).length, 0);
+    check("Kosh balance = Wallet balance at 0", await deps.ledger.balanceMinor(userId, bankId), walletBalanceMinor("0"));
+  }
+
+  section("liability opening sign (amendment 2026-12-25)");
+  {
+    const toMinor = (d: string) => BigInt(d.replace(".", ""));
+    const walletBalance = (walletId: string, initial: string) =>
+      fake.records.filter((r) => r.accountId === walletId).reduce((sum, r) => sum + toMinor(r.amount), toMinor(initial));
+    const setInitial = (walletId: string, initial: string, rev: string) => {
+      fake.accounts = fake.accounts.map((a) => (a.id === walletId ? { ...a, initial } : a));
+      fake.rev = rev;
+    };
+    // Asset opening back in place, so the repair below can prove it does not churn.
+    setInitial("wa-bank", "1000.00", "lo1");
+    const assetBack = await sync.execute({ userId, force: true });
+    checkTrue("asset opening recreated", assetBack.status === "done" && assetBack.result.created === 1);
+    const bankOpening = () => live().then((rows) => rows.filter((r) => r.ext === "wallet-opening:wa-bank").map((r) => r.id));
+    const bankOpeningId = (await bankOpening())[0];
+
+    // Wallet card: initial +488 (in credit), records sum −488 → Wallet balance 0.
+    fake.accounts = [...fake.accounts, acct("wa-card", "Wallet Card", "488.00", "0")];
+    fake.records = [
+      ...fake.records,
+      rec("c-1", "wa-card", "-300.00", "Amazon", "Shopping", "2026-05-10"),
+      rec("c-2", "wa-card", "-188.00", "Fuel", "Transportation", "2026-05-11"),
+    ];
+    fake.rev = "lo1b";
+    await sync.execute({ userId, force: true }); // Kosh learns the new Wallet account; unmapped, nothing posts.
+    // Legacy: the opening as Kosh posted it before the fix — equity → card
+    // (liability CREDIT, ₹488 owed) under the unmarked fingerprint.
+    const equityId = (await accounts.findByCode(userId, AccountCode.parse(SystemAccountCodes.openingBalances)))!.id;
+    const legacyNarration = "Opening balance from Wallet (Wallet Card; wa-card)";
+    const legacy = await record.execute({
+      userId, fromAccountId: equityId, toAccountId: AccountId.from(cardId),
+      amount: Money.fromRupees("488.00", Currency.of("INR")), postedOn: CalendarDate.parse("2026-05-09"),
+      narration: legacyNarration, source: "IMPORT", externalId: "wallet-opening:wa-card",
+      fingerprint: walletFingerprint({ externalId: "wallet-opening:wa-card", koshAccountId: cardId, amount: "488.00", currencyCode: "INR", date: "2026-05-09", narration: legacyNarration, counter: { via: "opening" }, occurrence: Ordinal(0), updatedAt: null }),
+    });
+    check("legacy opening recorded", legacy.ok, true);
+    check("legacy opening reads ₹488 owed (the defect)", await deps.ledger.balanceMinor(userId, cardId), BigInt(48800));
+    const mapped = await setMap.execute({ userId, walletAccountId: "wa-card", koshAccountId: cardId });
+    if (!mapped.ok) console.log("    map card refused:", mapped.error.message);
+    check("map card", mapped.ok, true);
+
+    fake.rev = "lo2";
+    const repair = await sync.execute({ userId, force: true });
+    checkTrue("Sync now replaces only the mis-posted liability opening", repair.status === "done" && repair.result.replaced === 1 && repair.result.ok);
+    check("asset opening did not churn", (await bankOpening())[0], bankOpeningId);
+    check("Kosh card balance = Wallet balance (0)", await deps.ledger.balanceMinor(userId, cardId), walletBalance("wa-card", "488.00"));
+    const cardOpening = (await live()).filter((r) => r.ext === "wallet-opening:wa-card");
+    check("one live card opening", cardOpening.length, 1);
+    const side = (await client.execute("SELECT direction FROM postings WHERE transaction_id = ? AND account_id = ? AND deleted_at IS NULL", [cardOpening[0].id, cardId])).rows[0];
+    check("+488 card opening is a liability DEBIT", String(side.direction), "DEBIT");
+
+    fake.rev = "lo3";
+    const repeat = await sync.execute({ userId, force: true });
+    checkTrue("repeat sync idempotent", repeat.status === "done" && repeat.result.replaced === 0 && repeat.result.created === 0 && repeat.result.removed === 0);
+
+    setInitial("wa-card", "-488.00", "lo4");
+    const owed = await sync.execute({ userId, force: false });
+    checkTrue("negative initial → 1 replace", owed.status === "done" && owed.result.replaced === 1);
+    // Wallet −976 (account balance) = ₹976 owed = +97600 in the liability's normal balance.
+    check("negative liability opening → owed", await deps.ledger.balanceMinor(userId, cardId), -walletBalance("wa-card", "-488.00"));
   }
 
   section("token hygiene");

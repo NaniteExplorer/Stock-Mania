@@ -8,5 +8,5 @@ import { services } from "./container";
 export async function moneyJournalServices() {
   const { clock, moneyJournal } = services();
   const { userId, create, update, remove, restore } = await moneyJournal.writes();
-  return { userId, clock, overview: moneyJournal.overview, create, update, remove, restore };
+  return { userId, clock, overview: moneyJournal.overview, cycles: moneyJournal.cycles, beneficiaries: moneyJournal.beneficiaries, create, update, remove, restore };
 }

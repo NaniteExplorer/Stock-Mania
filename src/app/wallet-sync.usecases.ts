@@ -103,6 +103,7 @@ export interface WalletSourcePort {
     mapping: ReadonlyMap<string, string>;
     openingAccountId: string | null;
     applyHeldRemovals?: boolean;
+    liabilityAccountIds?: ReadonlySet<string>;
   }): {
     run: PullSourceRun;
     created: number;
@@ -476,6 +477,9 @@ export class SyncWallet {
         mapping: new Map(mappings.map((mapping) => [mapping.walletAccountId, mapping.koshAccountId])),
         openingAccountId: await this.deps.ledger.openingAccountId(input.userId),
         applyHeldRemovals: input.applyHeldRemovals === true,
+        liabilityAccountIds: new Set(
+          (await this.deps.ledger.mappableAccounts(input.userId)).filter((account) => account.liability).map((account) => account.id),
+        ),
       });
       const posted = await this.deps.pipeline.execute(input.userId, read.run);
       let depositProblems: readonly string[] = [];

@@ -8,6 +8,7 @@ import { redoActivityAction, undoActivityAction } from "./actions";
 import { ActivityCommandContext } from "./activity-grid";
 import styles from "./activity.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Undo / Redo for one row. A disabled verb is never hidden and always carries its
  * reason as visible text (DESIGN §9e). Class A undo asks once, inline.
@@ -18,11 +19,12 @@ import styles from "./activity.module.css";
  */
 export default function RowActions({ requestId, undo, redo }: { requestId: string; undo: VerbState; redo: VerbState }) {
   const [undoState, undoAction, undoPending] = React.useActionState<ActionState | null, FormData>(undoActivityAction.bind(null, requestId), null);
+  const undoActionKept = useKeptForm(undoAction, undoState);
   const [redoState, redoAction, redoPending] = React.useActionState<ActionState | null, FormData>(redoActivityAction, null);
+  const redoActionKept = useKeptForm(redoAction, redoState);
   const [confirming, setConfirming] = React.useState(false);
   const { command, returnFocus } = React.useContext(ActivityCommandContext);
   const [dismissed, setDismissed] = React.useState<number | null>(null);
-  const redoForm = React.useRef<HTMLFormElement>(null);
   // Stable, so React attaches it once: focus moves to Undo when the key opens the
   // confirmation, and is not pulled back on every later render.
   const focusOnMount = React.useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
@@ -41,13 +43,13 @@ export default function RowActions({ requestId, undo, redo }: { requestId: strin
 
   // Ctrl+Y on this row: submit the existing Redo form (redo has no confirmation, §9e).
   React.useEffect(() => {
-    if (command?.verb === "redo" && command.requestId === requestId && redo.available) redoForm.current?.requestSubmit();
-  }, [command, requestId, redo.available]);
+    if (command?.verb === "redo" && command.requestId === requestId && redo.available) redoActionKept.ref.current?.requestSubmit();
+  }, [command, requestId, redo.available, redoActionKept.ref]);
 
   return <div className={styles.verbs}>
     {undo.available
       ? showConfirm
-        ? <form action={undoAction} className={styles.confirm}
+        ? <form {...undoActionKept} className={styles.confirm}
           onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); cancel(); } }}>
           <span className={styles.note}>Undo this whole change? It is all or nothing.</span>
           <Button type="submit" size="xs" disabled={undoPending} ref={keyed ? focusOnMount : undefined}>Undo</Button>
@@ -57,7 +59,7 @@ export default function RowActions({ requestId, undo, redo }: { requestId: strin
       : <><Button type="button" size="xs" variant="outline" disabled aria-describedby={reasonId}>Undo</Button>
         <span id={reasonId} className={styles.reason}>{undo.reason}</span></>}
     {redo.available
-      ? <form ref={redoForm} action={redoAction}><Button type="submit" size="xs" variant="outline" disabled={redoPending}>Redo</Button></form>
+      ? <form {...redoActionKept}><Button type="submit" size="xs" variant="outline" disabled={redoPending}>Redo</Button></form>
       : <><Button type="button" size="xs" variant="outline" disabled aria-describedby={redoReasonId}>Redo</Button>
         <span id={redoReasonId} className={styles.reason}>{redo.reason}</span></>}
     <span aria-live="polite" className={result && !result.ok ? styles.refused : styles.ok}>{result?.message ?? ""}</span>

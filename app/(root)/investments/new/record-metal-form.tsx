@@ -39,22 +39,39 @@ import { Input } from "../../../../components/ui/input";
 import { Dropdown } from "../../../../components/ui/dropdown";
 import { FormField as Field } from "../[instrumentId]/form-field";
 import { Button } from "@/components/ui/button";
+import { indiaToday, parseAmountText } from "../amount-input";
+import { useIdempotentAction } from "../use-idempotent-action";
+import { Banner } from "@/components/ui/banner";
+import Link from "next/link";
+
+import { useKeptForm } from "@/ui/use-kept-form";
+/** A digital-metal holding the user already has, for the "add to it" offer. */
+export interface ExistingMetalHolding {
+  instrumentId: string;
+  kind: string;
+  symbol: string;
+  platformName: string | null;
+  name: string;
+}
 
 export default function RecordMetalForm({
   accounts,
   platforms,
   defaultDate,
   defaultKind = "DIGITAL_GOLD",
+  existing = [],
 }: {
   accounts: readonly AccountOption[];
   platforms: readonly PlatformOption[];
   defaultDate: string;
   defaultKind?: MetalKind;
+  existing?: readonly ExistingMetalHolding[];
 }) {
   const [state, action, pending] = React.useActionState<InvestmentEntryActionState | null, FormData>(
-    recordInvestmentEntryAction,
+    useIdempotentAction<InvestmentEntryActionState | null>(recordInvestmentEntryAction),
     null,
   );
+  const actionKept = useKeptForm(action, state);
   const [kind, setKind] = React.useState<MetalKind>(defaultKind);
   const [purity, setPurity] = React.useState<string>(metalLane(defaultKind).purities[0].slug);
   const [side, setSide] = React.useState<"BUY" | "SELL">("BUY");
@@ -67,6 +84,17 @@ export default function RecordMetalForm({
 
   const lane = metalLane(kind);
   const errors = state?.fieldErrors ?? {};
+  /*
+   * F33: a charge typed as "1,245.00" used to count as zero. Each charge is
+   * parsed here; a well-formed one is posted in plain digits, and one that
+   * cannot be read is shown as a field error and blocks the save.
+   */
+  const feesParse = platformCharges.trim() ? parseAmountText(platformCharges, { decimals: 2, label: "the platform charges" }) : null;
+  const gstParse = gst.trim() ? parseAmountText(gst, { decimals: 2, label: "the GST" }) : null;
+  const feesText = feesParse?.ok ? feesParse.value : "";
+  const gstText = gstParse?.ok ? gstParse.value : "";
+  const feesError = feesParse && !feesParse.ok ? feesParse.message : undefined;
+  const gstError = gstParse && !gstParse.ok ? gstParse.message : undefined;
   const name = metalDisplayName(kind, platformName);
   /* The same helper the action derives the stored rate with, so the figure on
      screen is the figure that gets booked. */
@@ -74,7 +102,7 @@ export default function RecordMetalForm({
     side,
     grams,
     total: totalAmount,
-    charges: [platformCharges, gst],
+    charges: [feesText, gstText],
   });
 
   /*
@@ -82,6 +110,14 @@ export default function RecordMetalForm({
    * rather than a hint: without it every vault's grams pile into one position.
    */
   const identified = platformName.trim() !== "";
+  const match = identified
+    ? existing.find(
+        (holding) =>
+          holding.kind === kind &&
+          holding.symbol.toUpperCase() === purity.toUpperCase() &&
+          holding.platformName?.trim().toLowerCase() === platformName.trim().toLowerCase(),
+      ) ?? null
+    : null;
 
   function chooseMetal(next: MetalKind) {
     setKind(next);
@@ -89,7 +125,11 @@ export default function RecordMetalForm({
   }
 
   return (
-    <form action={action} className="space-y-6">
+    <form {...actionKept} className="space-y-6">
+      {/* F33: the charges as plain digits, so the server reads what the preview shows. */}
+      {/* 0051: GST keeps its own column (gold returns show "GST paid"); platform fees are `other`. */}
+      <input type="hidden" name="otherCharges" value={feesText} />
+      <input type="hidden" name="gst" value={gstText} />
       <section aria-labelledby="metal-identity-title" className="space-y-4">
         <div className="flex items-center gap-2">
           <Coins
@@ -112,8 +152,8 @@ export default function RecordMetalForm({
                 onClick={() => chooseMetal(option.kind)}
                 className={
                   active
-                    ? "focus-brand inline-flex h-10 items-center rounded-lg border border-brand-500 bg-brand-500/10 px-4 text-sm font-medium text-(--fg)"
-                    : "focus-brand inline-flex h-10 items-center rounded-lg border border-(--border) px-4 text-sm text-(--fg-secondary) transition-colors hover:border-(--border-control) hover:text-(--fg)"
+                    ? "focus-brand inline-flex h-10 items-center border border-brand-500 bg-brand-500/10 px-4 text-sm font-medium text-(--fg)"
+                    : "focus-brand inline-flex h-10 items-center border border-(--border) px-4 text-sm text-(--fg-secondary) transition-colors hover:border-(--border-control) hover:text-(--fg)"
                 }
               >
                 {option.label}
@@ -152,8 +192,8 @@ export default function RecordMetalForm({
         <p
           className={
             identified
-              ? "rounded-lg border border-(--gain)/30 bg-(--gain)/[0.05] p-3 text-xs text-(--fg-secondary)"
-              : "rounded-lg border border-(--border)/70 p-3 text-xs text-(--fg-muted)"
+              ? "border border-(--gain)/30 bg-(--gain)/[0.05] p-3 text-xs text-(--fg-secondary)"
+              : "border border-(--border)/70 p-3 text-xs text-(--fg-muted)"
           }
           aria-live="polite"
         >
@@ -167,6 +207,15 @@ export default function RecordMetalForm({
             "Choose the platform holding the metal — the vault, app or wallet. It is half of what makes this holding distinct."
           )}
         </p>
+
+        {match && (
+          <Banner tone="info" title="You already hold this — add to it">
+            <p>{match.name} is already a holding. Record this purchase against it so the cost base stays in one place.</p>
+            <Button asChild size="sm" className="mt-2">
+              <Link href={`/investments/${match.instrumentId}/record`}>Add to {match.name}</Link>
+            </Button>
+          </Banner>
+        )}
 
         <input type="hidden" name="identityMode" value="METAL" />
         <input type="hidden" name="selectionConfirmed" value={identified ? "yes" : ""} />
@@ -208,6 +257,7 @@ export default function RecordMetalForm({
               name="tradedOn"
               
              value={tradedOn}
+              max={indiaToday()}
               onChange={(event) => setTradedOn(event.target.value)}
              required
            />
@@ -276,15 +326,14 @@ export default function RecordMetalForm({
         )}
 
         <Field
-          name="exchangeFees"
+          name="platformChargesInput"
           label="Platform charges"
           hint="Vault, storage or spread fees billed separately."
-          error={errors.exchangeFees?.[0]}
+          error={feesError ?? errors.otherCharges?.[0]}
         >
           {(props) => (
             <Input
               {...props}
-              name="exchangeFees"
               className="tnum"
               inputMode="decimal"
               placeholder="0.00"
@@ -294,15 +343,14 @@ export default function RecordMetalForm({
           )}
         </Field>
         <Field
-          name="statutoryCharges"
+          name="gstInput"
           label="GST"
           hint="Charged on most bullion apps. Enter the amount on the receipt."
-          error={errors.statutoryCharges?.[0]}
+          error={gstError ?? errors.gst?.[0]}
         >
           {(props) => (
             <Input
               {...props}
-              name="statutoryCharges"
               className="tnum"
               inputMode="decimal"
               placeholder="0.00"
@@ -326,7 +374,7 @@ export default function RecordMetalForm({
           </Field>
         )}
 
-        <div className="rounded-lg border border-(--border)/70 p-4 md:col-span-4" aria-live="polite">
+        <div className="border border-(--border)/70 p-4 md:col-span-4" aria-live="polite">
           <p className="text-xs font-medium text-(--fg-muted)">Signed cash impact</p>
           <p
             className={
@@ -366,7 +414,8 @@ export default function RecordMetalForm({
             type="submit"
             variant="default"
             disabled={
-              pending || !identified || !preview.ok || (side === "SELL" && accounts.length === 0)
+              pending || !identified || !preview.ok || Boolean(feesError || gstError) ||
+              (side === "SELL" && accounts.length === 0)
             }
           >
             {pending ? "Recording..." : `Record ${lane.noun}`}

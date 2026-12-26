@@ -7,6 +7,7 @@ export default function StandingLoading() {
     <Page>
       <Skeleton />
       <Panel title="Loading indicators"><Skeleton /><Skeleton /><Skeleton /></Panel>
+      <Panel title="Loading access tier"><Skeleton /></Panel>
     </Page>
   </div>;
 }

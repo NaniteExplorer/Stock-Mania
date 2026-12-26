@@ -17,6 +17,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { actOnScheduleAction, confirmInstalmentAction, createScheduleAction } from "./actions";
 import { ActionForm } from "./action-form";
+import { scheduleTargetAccounts, sipFundOptions } from "./schedule-targets";
 import styles from "@/components/ui/schedule-board.module.css";
 
 export const metadata: Metadata = { title: "Schedules" };
@@ -53,15 +54,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const today = todayInIST();
 
   const { plans, repositories } = services();
-  const [result, accounts] = await Promise.all([
+  const [result, accounts, instruments] = await Promise.all([
     plans.schedules.execute({ userId, asOf: today }),
     repositories.accounts.list(userId, { includeClosed: false }),
+    repositories.instruments.list(userId, { includeClosed: true }),
   ]);
   if (!result.ok) throw new Error(result.error.message);
   const view = result.value;
-  const assetAccounts = accounts
-    .filter((a) => a.type.name === "ASSET" && !a.isSystem)
-    .map((a) => ({ id: a.id.value, name: a.name }));
+  // F36: instrument holding accounts are not schedule targets (cash with no units).
+  const assetAccounts = scheduleTargetAccounts(
+    accounts.map((a) => ({ id: a.id.value, name: a.name, isSystem: a.isSystem, typeName: a.type.name })),
+    new Set(instruments.map((i) => i.assetAccountId.value)),
+  );
+  // P10-4: a SIP can be bound to a fund; each confirm then records a buy of units.
+  const funds = sipFundOptions(instruments.filter((i) => !i.isClosed).map((i) => ({ id: i.id.value, name: i.name, kind: i.kind })));
 
   const manageParam = (await searchParams).manage;
   const manageId = Array.isArray(manageParam) ? manageParam[0] : manageParam;
@@ -74,7 +80,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         <Banner title="No schedules yet">
           <p>Add a SIP, RD or NPS / PPF / EPF autopay once and each instalment posts itself on its due date.</p>
         </Banner>
-        <NewScheduleForm accounts={assetAccounts} today={today} />
+        <NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />
       </Shell>
     );
   }
@@ -131,7 +137,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         {managed && <ManagePanel view={managed} today={today} />}
       </div>
 
-      <NewScheduleForm accounts={assetAccounts} today={today} />
+      <NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />
     </Shell>
   );
 }
@@ -185,6 +191,7 @@ function ManagePanel({ view, today }: { view: ScheduleView; today: CalendarDate 
   const dueOn = target?.dueOn.toISO() ?? today.toISO();
   const amount = (target?.expected ?? view.currentAmount).toDecimalString();
   const stopped = view.state === "STOPPED" || view.state === "PAUSED";
+  const fundBound = view.schedule.instrumentId !== null;
   return (
     <aside className={styles.side} aria-label={`Manage ${view.schedule.label}`}>
       <div className={styles.eyebrow}>Manage · {view.schedule.label}</div>
@@ -195,13 +202,25 @@ function ManagePanel({ view, today }: { view: ScheduleView; today: CalendarDate 
       <h3 className={styles.eyebrow}>This instalment · {target ? day(target.dueOn) : "none"}</h3>
       {target && (
         <>
-          <ActionForm action={confirmInstalmentAction} submit="Post it now" variant="default">
+          <ActionForm action={confirmInstalmentAction} submit={fundBound ? "Record units" : "Post it now"} variant="default">
             <Hidden intent="PAID" id={id} />
             <input type="hidden" name="dueOn" value={dueOn} />
+            {fundBound && (
+              <>
+                <Field name="nav" id="confirm-nav" label="NAV (₹ per unit)" hint="From the fund statement for this instalment" required>
+                  {(p) => <Input {...p} name="nav" className="tnum" inputMode="decimal" placeholder="85.4210" required />}
+                </Field>
+                <Field name="units" id="confirm-units" label="Units allotted" required>
+                  {(p) => <Input {...p} name="units" className="tnum" inputMode="decimal" placeholder="58.532" required />}
+                </Field>
+              </>
+            )}
             <p className={styles.meta}>
-              {view.schedule.fundingAccountId
-                ? "Moves the money from the paid-from account into this one and marks it paid."
-                : "Set a paid-from account on this schedule to post it; until then, mark it paid below."}
+              {!view.schedule.fundingAccountId
+                ? "Set a paid-from account on this schedule to post it; until then, mark it paid below."
+                : fundBound
+                  ? `Records a buy of these units for exactly ${rupee(target.expected, 2)} from the paid-from account and marks it paid.`
+                  : "Moves the money from the paid-from account into this one and marks it paid."}
             </p>
           </ActionForm>
           <ActionForm action={actOnScheduleAction} submit="Change this one">
@@ -263,7 +282,7 @@ function ManagePanel({ view, today }: { view: ScheduleView; today: CalendarDate 
   );
 }
 
-function NewScheduleForm({ accounts, today }: { accounts: readonly { id: string; name: string }[]; today: CalendarDate }) {
+function NewScheduleForm({ accounts, funds, today }: { accounts: readonly { id: string; name: string }[]; funds: readonly { id: string; name: string }[]; today: CalendarDate }) {
   return (
     <Panel title="New schedule" description="A SIP, RD or retirement autopay. It posts on each due date.">
       {accounts.length === 0 ? (
@@ -280,12 +299,20 @@ function NewScheduleForm({ accounts, today }: { accounts: readonly { id: string;
                   options={["SIP", "RD", "NPS", "PPF", "EPF"].map((v) => ({ value: v, label: v }))} />
               )}
             </Field>
-            <Field name="accountId" id="new-account" label="Pays into" required>
+            <Field name="accountId" id="new-account" label="Pays into" hint={funds.length > 0 ? "Leave empty when a fund is chosen below" : undefined} required={funds.length === 0}>
               {(p) => (
-                <Dropdown {...p} name="accountId" required placeholder="Choose an account" searchable
+                <Dropdown {...p} name="accountId" required={funds.length === 0} placeholder="Choose an account" searchable
                   options={accounts.map((a) => ({ value: a.id, label: a.name }))} />
               )}
             </Field>
+            {funds.length > 0 && (
+              <Field name="instrumentId" id="new-fund" label="Fund (SIP only)" hint="Each instalment then records units bought at the statement NAV">
+                {(p) => (
+                  <Dropdown {...p} name="instrumentId" placeholder="No fund: cash only" searchable
+                    options={funds.map((f) => ({ value: f.id, label: f.name }))} />
+                )}
+              </Field>
+            )}
             <Field name="fundingAccountId" id="new-funding" label="Paid from" hint="Needed to post each instalment into your ledger">
               {(p) => (
                 <Dropdown {...p} name="fundingAccountId" placeholder="Choose the bank account" searchable
@@ -314,7 +341,7 @@ function NewScheduleForm({ accounts, today }: { accounts: readonly { id: string;
               {(p) => <Input {...p} type="number" name="graceDays" min={0} max={31} defaultValue="3" />}
             </Field>
           </div>
-          <Checkbox name="autoConfirm" label="Auto-confirm each instalment" />
+          <Checkbox name="autoConfirm" label="Auto-confirm each instalment (cash schedules only)" />
         </ActionForm>
       )}
     </Panel>

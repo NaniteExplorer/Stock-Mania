@@ -13,7 +13,9 @@ import {
   MAJOR_SPEND_RATIO_FORMULA,
   OUT_CATEGORIES,
   effectiveNet,
+  forWhomOf,
   isJournalCategory,
+  relationLabel,
   netGap,
   type JournalFilter,
   type LedgerHint,
@@ -66,6 +68,12 @@ export function hintView(hint: LedgerHint): { label: string; tone: "neutral" | "
     case "linked-reversed": return { label: "Linked posting was reversed", tone: "warning" };
     case "linked-missing": return { label: "Linked posting no longer in ledger", tone: "warning" };
   }
+}
+
+/** "Self" or "Maa · Parent" — names are not amounts, so masking never hides them (OD4). */
+export function forWhomLabel(e: Parameters<typeof forWhomOf>[0]): string {
+  const f = forWhomOf(e);
+  return f.forWhom === "FAMILY" && f.beneficiaryName && f.beneficiaryRelation ? `${f.beneficiaryName} · ${relationLabel(f.beneficiaryRelation)}` : "Self";
 }
 
 export function buildJournalView(o: JournalOverview, filter: JournalFilter) {
@@ -147,6 +155,7 @@ export function buildJournalView(o: JournalOverview, filter: JournalFilter) {
         category: CATEGORY_LABELS[e.category],
         counterparty: e.counterparty,
         tags: e.tags,
+        forWhom: forWhomLabel(e),
         // Money in reads +, money out reads − (U+2212) — sign and words, never colour alone.
         amount: e.direction === "IN" ? signed(effectiveNet(e), { fractionDigits: 0 }) : signed(e.gross.negated(), { fractionDigits: 0 }),
         gross: e.direction === "IN" && (e.tds || e.otherDeductions || e.net) ? rupee(e.gross, 0) : null,

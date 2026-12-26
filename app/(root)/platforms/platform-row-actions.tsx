@@ -14,6 +14,7 @@ import {
   type PlatformActionState,
 } from "./actions";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Rename, archive, restore, remove.
  *
@@ -52,10 +53,12 @@ export default function PlatformRowActions({
     updatePlatformAction,
     null,
   );
+  const updateKept = useKeptForm(update, updateState);
   const [archiveState, archive, archiving] = React.useActionState<
     PlatformActionState | null,
     FormData
   >(archivePlatformAction, null);
+  const archiveKept = useKeptForm(archive, archiveState);
   const state = updateState ?? archiveState;
 
   return (
@@ -73,7 +76,7 @@ export default function PlatformRowActions({
           </Button>
         )}
 
-        <form action={archive}>
+        <form {...archiveKept}>
           <input type="hidden" name="platformId" value={platformId} />
           {isArchived && <input type="hidden" name="restore" value="on" />}
           <Button variant="outline" type="submit" size="sm" disabled={archiving}>
@@ -98,7 +101,7 @@ export default function PlatformRowActions({
       </div>
 
       {editing && (
-        <form action={update} className={compact ? "space-y-2" : "flex flex-wrap items-center gap-2"}>
+        <form {...updateKept} className={compact ? "space-y-2" : "flex flex-wrap items-center gap-2"}>
           <input type="hidden" name="platformId" value={platformId} />
           <Input
             name="name"

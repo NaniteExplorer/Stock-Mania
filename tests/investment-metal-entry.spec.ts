@@ -189,7 +189,7 @@ checkTrue("the server derives the rate itself", actions.includes("metalPricing({
    number shown and the number posted cannot drift apart. */
 checkTrue(
   "the preview is computed from the booked price",
-  actions.includes("cashPreview(values, pricing.quantity, pricing.pricePerUnit, currency)"),
+  actions.includes("cashPreview(values.side, charges.total, pricing.quantity, pricing.pricePerUnit)"),
 );
 checkTrue(
   "metals fall back to opening balances",

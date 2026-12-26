@@ -26,15 +26,16 @@ checkTrue(
 );
 checkTrue(
   "blank or malformed submitted dates are rejected at the validation edge",
-  schemaSource.includes('recordedOn: z.string().trim().pipe(z.iso.date("Choose a valid date."))'),
+  schemaSource.includes('recordedOn: TRADE_DATE') &&
+    actionSource.includes('const TRADE_DATE = z.string().trim().pipe(z.iso.date("Choose a valid date."));'),
 );
 checkTrue(
   "validation failures preserve flattened field errors",
-  recordActionSource.includes("fieldErrors: z.flattenError(parsed.error).fieldErrors"),
+  recordActionSource.includes("parseFailureState(") && recordActionSource.includes("z.flattenError(parsed.error).fieldErrors"),
 );
 checkTrue(
   "charges accept either an amount or an empty optional value",
-  schemaSource.includes('charges: AMOUNT.optional().or(z.literal(""))'),
+  schemaSource.includes('charges: optionalAmount("the GST and fees")'),
 );
 checkTrue(
   "the metal action passes exact consideration separately from rounded unit price",

@@ -1,8 +1,5 @@
 {
   "functions": {
-    "app/api/prices/[symbol]/route.ts": {
-      "maxDuration": 60
-    },
     "app/api/cron/market-data/route.ts": {
       "maxDuration": 60
     },
@@ -10,6 +7,9 @@
       "maxDuration": 60
     },
     "app/api/cron/wallet-sync/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/cron/schedule-instalments/route.ts": {
       "maxDuration": 60
     }
   },
@@ -25,6 +25,10 @@
     {
       "path": "/api/cron/wallet-sync",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/schedule-instalments",
+      "schedule": "30 0 * * *"
     }
   ]
 }

@@ -26,11 +26,12 @@
  */
 
 import { Days, DaySpan } from "@/core/units";
-import { UniqueId, UserId, ValueObject, newUuid } from "@/core/kernel";
+import { DomainError, UniqueId, UserId, ValueObject, newUuid } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
 import { Quantity } from "@/core/numeric";
 import { CalendarDate } from "@/core/time";
 import { InstrumentId } from "@/domain/instruments";
+import type { ChargesStatus, TaxCredit, TradeChargeBreakdown } from "@/domain/trade-charges";
 
 /* ═══ Identity ════════════════════════════════════════════════════════ */
 
@@ -56,6 +57,12 @@ export interface LotProps {
   readonly cost: Money;
   /** Buy-side charges attributed to this lot, on the original quantity. */
   readonly buyCharges: Money;
+  /**
+   * The part of `buyCharges` that is never deductible against a gain — STT
+   * (migration 0051). A real cost, so it stays inside `buyCharges` and the all-in
+   * figures; absent means zero (lots written before 0051, or with no STT).
+   */
+  readonly nonDeductibleBuyCharges?: Money;
   /** The trade that opened it, so a lot can always be traced to an event. */
   readonly openedByTransactionId: string;
 }
@@ -85,6 +92,10 @@ export class Lot extends ValueObject {
         `A lot cannot have more remaining (${props.remainingQuantity.toDecimalString()}) than it ` +
           `opened with (${props.originalQuantity.toDecimalString()}) — invariant P02.`,
       );
+    }
+    const nd = props.nonDeductibleBuyCharges;
+    if (nd && (nd.isNegative || nd.isGreaterThan(props.buyCharges))) {
+      throw new TypeError("A lot's non-deductible charges must lie within 0 and its buy charges.");
     }
   }
 
@@ -147,6 +158,20 @@ export class Lot extends ValueObject {
     );
   }
 
+  /** STT inside `buyCharges`, on the original quantity; zero when none was recorded. */
+  get nonDeductibleBuyCharges(): Money {
+    return this.props.nonDeductibleBuyCharges ?? Money.zero(this.props.buyCharges.currency);
+  }
+
+  /** The STT still sitting in the lot — the same proportional rule as `remainingCharges`. */
+  get remainingNonDeductibleCharges(): Money {
+    return this.props.remainingQuantity.shareOf(
+      this.nonDeductibleBuyCharges,
+      this.props.originalQuantity,
+      "HALF_EVEN",
+    );
+  }
+
   /**
    * Consumes `quantity`, returning the reduced lot and the basis taken.
    *
@@ -156,7 +181,7 @@ export class Lot extends ValueObject {
    * makes the parts sum back to the whole exactly — two independent proportions
    * would each round and the two roundings would not cancel.
    */
-  consume(quantity: Quantity): { lot: Lot; costTaken: Money; chargesTaken: Money } {
+  consume(quantity: Quantity): { lot: Lot; costTaken: Money; chargesTaken: Money; nonDeductibleChargesTaken: Money } {
     if (quantity.isNegative || quantity.isZero) {
       throw new TypeError("A consumption takes a positive quantity.");
     }
@@ -169,6 +194,7 @@ export class Lot extends ValueObject {
 
     const costBefore = this.remainingCost;
     const chargesBefore = this.remainingCharges;
+    const nonDeductibleBefore = this.remainingNonDeductibleCharges;
     const reduced = new Lot({
       ...this.props,
       remainingQuantity: this.props.remainingQuantity.minus(quantity),
@@ -180,6 +206,7 @@ export class Lot extends ValueObject {
       lot: reduced,
       costTaken: costBefore.minus(reduced.remainingCost),
       chargesTaken: chargesBefore.minus(reduced.remainingCharges),
+      nonDeductibleChargesTaken: nonDeductibleBefore.minus(reduced.remainingNonDeductibleCharges),
     };
   }
 
@@ -246,11 +273,35 @@ export interface Disposal {
   /** Purchase price of these units, excluding charges. */
   readonly costBasis: Money;
   readonly buyCharges: Money;
+  /** The deductible part of the sale's charges allocated to these units. */
   readonly sellCharges: Money;
-  /** `proceeds − costBasis − deductible charges`. */
+  /**
+   * STT inside `buyCharges` (0051): counted in Net P/L, never in `gain`. Absent on
+   * disposals written before 0051 and under average cost, which means zero.
+   */
+  readonly nonDeductibleBuyCharges?: Money;
+  /** Sell-side STT on these units (0051) — the part of the sale's charges not in `sellCharges`. */
+  readonly nonDeductibleSellCharges?: Money;
+  /** `proceeds − costBasis − deductible charges` (STT excluded both sides). */
   readonly gain: Money;
   /** Signed: a sale dated before its lot gives a negative span, so `DaySpan`, not `Days`. */
   readonly holdingDays: DaySpan;
+  /**
+   * The sell trade's stored `is_rbi_redemption` flag (F19): an SGB redeemed with
+   * the RBI, exempt under s.47(viic). Set only on disposals read back from storage;
+   * absent on in-memory disposals, which means "an exchange sale".
+   */
+  readonly redeemedByRbi?: boolean;
+  /**
+   * The consumed lot's trade-date FX rate into INR (F26 `lots.fx_rate`), for a
+   * foreign-currency lot. Read back from storage only; null/absent = not stamped.
+   */
+  readonly lotFxRate?: Quantity | null;
+  /**
+   * 0051, read back from storage only: the sell or the buy trade stored its charges
+   * as one total (FUSED) or not at all (UNKNOWN), so the STT split is not known.
+   */
+  readonly chargesBreakdownUnknown?: boolean;
 }
 
 export interface DisposalResult {
@@ -411,7 +462,22 @@ export interface SaleInput {
   /** Charges that may be set against the gain — STT is excluded from this. */
   readonly deductibleSellCharges?: Money;
   readonly nominatedLotIds?: readonly LotId[];
+  /**
+   * Why a lot may not be sold on `disposedOn` — a lock-in (ELSS, tax-saver) —
+   * or `null` when it may. A predicate rather than an instrument so this file
+   * stays free of instrument rules; the caller passes
+   * `lot => instrument.disposalBlockedOn(lot.acquiredOn, disposedOn)`.
+   */
+  readonly lockedReason?: (lot: Lot) => string | null;
 }
+
+/** Codes of the `DomainError`s `LotBook.apply` refuses a sale with. */
+export const LotSaleErrorCodes = {
+  /** Enough units exist only if lots bought *after* the sale are counted (F1). */
+  notYetAcquired: "LOT_SALE_BEFORE_ACQUISITION",
+  /** Enough units exist only if locked-in lots are counted, or a locked lot was nominated (F5). */
+  lockedIn: "LOT_SALE_LOCKED_IN",
+} as const;
 
 /**
  * The position's lots, and what a sale does to them.
@@ -472,7 +538,62 @@ export class LotBook {
     }
 
     const open = lots.filter((lot) => !lot.isExhausted);
-    const ordered = this.strategy.order(open, {
+    /*
+     * Eligibility comes before ordering, so no strategy can reach an ineligible
+     * lot (F1, F5). A lot bought after the sale date did not exist when the sale
+     * happened; a lot under lock-in cannot legally be sold. Filtering here — not
+     * in each strategy — keeps the "same quantity under every method" property.
+     */
+    const acquired = open.filter((lot) => lot.acquiredOn.isOnOrBefore(sale.disposedOn));
+    const lockReasons = new Map<string, string>();
+    for (const lot of acquired) {
+      const reason = sale.lockedReason?.(lot) ?? null;
+      if (reason !== null) lockReasons.set(lot.id.value, reason);
+    }
+    const eligible = acquired.filter((lot) => !lockReasons.has(lot.id.value));
+
+    for (const id of sale.nominatedLotIds ?? []) {
+      const nominated = open.find((lot) => lot.id.value === id.value);
+      if (!nominated) continue;
+      if (!nominated.acquiredOn.isOnOrBefore(sale.disposedOn)) {
+        throw new DomainError(
+          LotSaleErrorCodes.notYetAcquired,
+          `Lot ${nominated.acquiredOn.toISO()} was acquired after the sale date ` +
+            `${sale.disposedOn.toISO()} and cannot be sold by it.`,
+        );
+      }
+      const reason = lockReasons.get(nominated.id.value);
+      if (reason !== undefined) {
+        throw new DomainError(
+          LotSaleErrorCodes.lockedIn,
+          `Lot ${nominated.acquiredOn.toISO()} is locked in on ${sale.disposedOn.toISO()}: ${reason}`,
+        );
+      }
+    }
+
+    const eligibleQuantity = LotBook.openQuantity(eligible);
+    if (sale.quantity.isGreaterThan(eligibleQuantity)) {
+      const acquiredQuantity = LotBook.openQuantity(acquired);
+      if (sale.quantity.isGreaterThan(acquiredQuantity) && LotBook.openQuantity(open).isGreaterThan(acquiredQuantity)) {
+        throw new DomainError(
+          LotSaleErrorCodes.notYetAcquired,
+          `Only ${acquiredQuantity.toDecimalString()} units were held on ${sale.disposedOn.toISO()}; ` +
+            `the sale asks for ${sale.quantity.toDecimalString()}. Lots bought later cannot fund an earlier sale.`,
+        );
+      }
+      if (lockReasons.size > 0) {
+        const [reason] = lockReasons.values();
+        throw new DomainError(
+          LotSaleErrorCodes.lockedIn,
+          `Only ${eligibleQuantity.toDecimalString()} units are free of lock-in on ` +
+            `${sale.disposedOn.toISO()}; the sale asks for ${sale.quantity.toDecimalString()}. ${reason}`,
+        );
+      }
+      // Otherwise it is a plain oversell: reported as `unmatchedQuantity` (P04),
+      // which callers already refuse as a short sale.
+    }
+
+    const ordered = this.strategy.order(eligible, {
       disposedOn: sale.disposedOn,
       nominatedLotIds: sale.nominatedLotIds,
     });
@@ -494,10 +615,10 @@ export class LotBook {
     // precision would allocate proceeds slightly wrongly with nothing to notice.
     const weights = takes.map((take) => take.quantity.scaled);
     const proceedsParts = takes.length > 0 ? sale.proceeds.allocate(weights) : [];
-    const sellChargeParts =
-      takes.length > 0
-        ? (sale.deductibleSellCharges ?? sale.sellCharges).allocate(weights)
-        : [];
+    const deductibleSell = sale.deductibleSellCharges ?? sale.sellCharges;
+    const sellChargeParts = takes.length > 0 ? deductibleSell.allocate(weights) : [];
+    const nonDeductibleSellParts =
+      takes.length > 0 ? sale.sellCharges.minus(deductibleSell).allocate(weights) : [];
 
     const disposals: Disposal[] = [];
     const replacements = new Map<string, Lot>();
@@ -508,9 +629,10 @@ export class LotBook {
 
       const proceeds = proceedsParts[index];
       const sellCharges = sellChargeParts[index];
+      // STT on the buy side stays out of the gain (0051): only the deductible part is set off.
       const gain = proceeds
         .minus(consumed.costTaken)
-        .minus(consumed.chargesTaken)
+        .minus(consumed.chargesTaken.minus(consumed.nonDeductibleChargesTaken))
         .minus(sellCharges);
 
       disposals.push({
@@ -523,6 +645,8 @@ export class LotBook {
         costBasis: consumed.costTaken,
         buyCharges: consumed.chargesTaken,
         sellCharges,
+        nonDeductibleBuyCharges: consumed.nonDeductibleChargesTaken,
+        nonDeductibleSellCharges: nonDeductibleSellParts[index],
         gain,
         holdingDays: DaySpan(take.lot.acquiredOn.daysUntil(sale.disposedOn)),
       });
@@ -774,6 +898,33 @@ export interface TradeRecord {
   readonly charges: Money;
   readonly transactionId: string;
   readonly settlementAccountId: string | null;
+  /** Client nonce of the submit that wrote it (F4); unique per user when present. */
+  readonly idempotencyKey?: string | null;
+  /** Sell only: an SGB redeemed with the RBI, exempt under s.47(viic) (F19). */
+  readonly isRbiRedemption?: boolean;
+  /** Sell only (F9): the method the sale matched lots with. */
+  readonly lotMethod?: LotSelectionMethod | null;
+  /** Buy only (F9): how the charges were treated. */
+  readonly chargeTreatment?: "CAPITALISE" | "EXPENSE" | null;
+  /** Sell only (F9): the deductible part of `charges`. */
+  readonly deductibleCharges?: Money | null;
+  /**
+   * 0051: the per-component charges. When given, their total equals `charges` and
+   * each lands in its own column; absent, `charges` is stored as one fused `other`.
+   */
+  readonly chargeBreakdown?: TradeChargeBreakdown | null;
+  /** 0051: how the charges were captured (D3). A new write is never UNKNOWN. */
+  readonly chargesStatus?: ChargesStatus | null;
+  /** 0051: TCS/TDS paid with the trade (INR). Never cost, never P/L. */
+  readonly taxCredit?: TaxCredit | null;
+}
+
+/** Trade-date INR cost of a foreign lot (F26), stamped once at purchase. */
+export interface LotFxStamp {
+  readonly inrCost: Money;
+  /** INR per unit of the lot's currency on `acquiredOn`. */
+  readonly rate: Quantity;
+  readonly source: "USER_RATE" | "PROVIDER_APPROXIMATE";
 }
 
 /**
@@ -814,8 +965,8 @@ export interface LotRepository {
   /** Writes the broker-level trade row a lot and a disposal both reference. */
   recordTrade(userId: UserId, trade: TradeRecord): Promise<void>;
 
-  /** Open lots for a position, oldest first. */
-  openLots(userId: UserId, instrumentId: InstrumentId): Promise<readonly Lot[]>;
+  /** Open lots for a position, oldest first; with `asOf`, only lots acquired on or before it. */
+  openLots(userId: UserId, instrumentId: InstrumentId, asOf?: CalendarDate): Promise<readonly Lot[]>;
   /** Every lot, including exhausted ones — a realised-gain report needs them. */
   allLots(userId: UserId, instrumentId: InstrumentId): Promise<readonly Lot[]>;
   saveLots(userId: UserId, lots: readonly Lot[]): Promise<void>;
@@ -835,6 +986,21 @@ export interface LotRepository {
 
   /** One trade by id, or nothing. The id is also the transaction's. */
   findTrade(userId: UserId, tradeId: string): Promise<TradeRecord | null>;
+
+  /**
+   * The live-or-voided trade a submit with this key already wrote (F4), or nothing.
+   * Optional so in-memory fakes keep compiling; without it there is no dedupe.
+   */
+  findTradeByIdempotencyKey?(userId: UserId, key: string): Promise<(TradeRecord & { readonly voided: boolean }) | null>;
+
+  /** 0051: TCS/TDS recorded on live trades dated in the period, INR. Optional for in-memory fakes. */
+  taxCreditsWithin?(userId: UserId, from: CalendarDate, to: CalendarDate): Promise<Money>;
+
+  /** 0051: each foreign lot's stamped trade-date FX rate, by lot id. Optional for in-memory fakes. */
+  lotFxRates?(userId: UserId, instrumentId: InstrumentId): Promise<ReadonlyMap<string, Quantity>>;
+
+  /** Stamps a foreign lot's trade-date INR cost (F26). Optional for in-memory fakes. */
+  stampLotFx?(userId: UserId, lotId: LotId, stamp: LotFxStamp): Promise<void>;
 
   /** Every live trade on a position, oldest first, ties broken by id. */
   tradesFor(userId: UserId, instrumentId: InstrumentId): Promise<readonly TradeRecord[]>;

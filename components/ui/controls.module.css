@@ -46,7 +46,7 @@
   transition:border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
 .input { width:100%; }
-.input::placeholder,.selectTrigger[data-placeholder] { color:var(--fg-disabled); }
+.input::placeholder,.selectTrigger[data-placeholder] { color:var(--fg-muted); }
 .input:hover,.selectTrigger:hover { border-color:var(--border-hover); }
 .input:focus-visible,.selectTrigger:focus-visible { border-color:var(--accent); outline:2px solid var(--accent); outline-offset:1px; box-shadow:none; }
 .input[readonly] { background:var(--bg-subtle); border-color:var(--border); border-style:dashed; box-shadow:none; color:var(--fg-secondary); }
@@ -69,7 +69,7 @@
 .segmented[data-size="sm"] { height:var(--h-sm); }
 .segmented > button { height:100%; padding:0 11px; border:0; border-radius:var(--r-2); background:none; color:var(--fg-muted); font-family:var(--sans); font-size:var(--fs-sec); font-weight:500; white-space:nowrap; cursor:pointer; transition:background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
 .segmented > button:hover { color:var(--fg); }
-.segmented > button[aria-pressed="true"] { background:var(--bg-surface); color:var(--fg); font-weight:600; box-shadow:0 0 0 1px var(--border); }
+.segmented > button[aria-pressed="true"], .segmented > button[aria-checked="true"] { background:var(--bg-surface); color:var(--fg); font-weight:600; box-shadow:0 0 0 1px var(--border); }
 .segmented > button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .segmented[data-variant="flush"] { padding:0; border-color:var(--border-control); border-radius:var(--r-2); overflow:hidden; background:var(--bg-surface); }
 .segmented[data-variant="flush"] > button { border-radius:0; color:var(--fg-secondary); }

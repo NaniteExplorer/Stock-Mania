@@ -43,6 +43,8 @@ export interface WalletSourceInput {
   readonly openingAccountId: string | null;
   /** Owner explicitly confirmed the held removals: bypass the mass-removal guard once. */
   readonly applyHeldRemovals?: boolean;
+  /** Kosh accounts that are liabilities (amendment 2026-12-25: liability opening sign). */
+  readonly liabilityAccountIds?: ReadonlySet<string>;
 }
 
 export interface WalletSourceOutput {
@@ -77,6 +79,20 @@ export function walletFingerprint(entry: UnsignedEntry): string {
   });
 }
 
+/**
+ * Amendment 2026-12-25 (liability opening sign): a liability opening is posted
+ * with occurrence 1 instead of 0. Occurrence is part of the fingerprint but is
+ * never shown, so a legacy (inverted) opening's fingerprint differs and the
+ * normal replace path repairs it once; the description stays clean and asset
+ * openings do not churn.
+ */
+export const LIABILITY_OPENING_OCCURRENCE = Ordinal(1);
+function postedOccurrence(entry: UnsignedEntry, liabilities: ReadonlySet<string>): Ordinal {
+  return entry.counter.via === "opening" && liabilities.has(entry.koshAccountId)
+    ? LIABILITY_OPENING_OCCURRENCE
+    : entry.occurrence;
+}
+
 function counterpartOf(entry: PlannedEntry, openingAccountId: string | null): StatementMovement["counterpart"] {
   const counter = entry.counter;
   if (counter.via === "account") return { accountId: AccountId.from(counter.koshAccountId) };
@@ -96,14 +112,17 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
       signature: entry.fingerprint,
     }));
     const mapping = new Map(input.mapping);
+    const liabilities = input.liabilityAccountIds ?? new Set<string>();
     const plan = planSync(
       { accounts: input.accounts, records: input.records },
       local,
       mapping,
-      { signature: walletFingerprint },
+      { signature: (entry) => walletFingerprint({ ...entry, occurrence: postedOccurrence(entry, liabilities) }) },
     );
     // An opening with nowhere to post (no equity account) is not staged.
     let create = plan.create.filter((entry) => entry.counter.via !== "opening" || input.openingAccountId);
+    // Same for a refreshed opening: keep the old one rather than park the new one in transit.
+    const replace = plan.replace.filter((pair) => pair.next.counter.via !== "opening" || input.openingAccountId);
     const remoteMapped = input.records.filter((record) => mapping.has(record.accountId)).length;
     const removalsHeld = input.applyHeldRemovals ? null : holdRemovals(plan, local, Count(remoteMapped));
     const heldIds = new Set(removalsHeld ? plan.remove.map((e) => e.externalId) : []);
@@ -111,7 +130,7 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
       const record = input.records.find((r) => `wallet:${r.id}` === entry.externalId);
       return !record?.transfer?.mirrorRecordId || !heldIds.has(`wallet:${record.transfer.mirrorRecordId}`);
     });
-    const toPost = [...create, ...plan.replace.map((pair) => pair.next)];
+    const toPost = [...create, ...replace.map((pair) => pair.next)];
 
     const byAccount = new Map<string, PlannedEntry[]>();
     for (const entry of toPost) {
@@ -132,7 +151,7 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
         amount: moneyOf(entry),
         direction: directionOf(entry),
         balanceAfter: null,
-        occurrence: entry.occurrence,
+        occurrence: postedOccurrence(entry, liabilities),
         raw: JSON.stringify({ source: "wallet", externalId: entry.externalId, walletAccountId: entry.walletAccountId, walletAccountName: entry.walletAccountId ? names.get(entry.walletAccountId) : null }),
         counterpart: counterpartOf(entry, input.openingAccountId),
       }));
@@ -145,7 +164,7 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
     });
 
     const removals = removalsHeld ? [] : plan.remove;
-    const remove = [...plan.replace.map((pair) => pair.old), ...removals].map((entry) => ({
+    const remove = [...replace.map((pair) => pair.old), ...removals].map((entry) => ({
       transactionId: entry.transactionId,
       externalId: entry.externalId,
     }));
@@ -153,7 +172,7 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
     return {
       run: { capabilities: CAPABILITIES, remove, batches },
       created: create.length,
-      replaced: plan.replace.length,
+      replaced: replace.length,
       removed: removals.length,
       unchanged: plan.unchanged,
       skippedUnmapped: plan.skippedUnmapped,

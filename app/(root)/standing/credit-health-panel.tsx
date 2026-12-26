@@ -19,6 +19,7 @@ import { addCreditEventAction, addCreditScoreAction, attestCreditListAction, rem
 import type { CreditPanelModel } from "./credit-health-model";
 import styles from "./credit-health.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 const PURPOSE = "Used only to work out your credit health in this app. No PAN or credit-report number is asked for or stored.";
 const STATUS_TAG = { scored: "Scored", shown: "Shown, not scored", unknown: "Unknown", refused: "Refused" } as const;
 
@@ -35,6 +36,7 @@ function EntryDialog({ trigger, title, description, action, children }: {
 }) {
   const [open, setOpen] = React.useState(false);
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
+  const formActionKept = useKeptForm(formAction, state);
   const last = React.useRef<ActionState | null>(null);
   React.useEffect(() => {
     if (state && state !== last.current && state.ok) setOpen(false);
@@ -47,7 +49,7 @@ function EntryDialog({ trigger, title, description, action, children }: {
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <form action={formAction} className={styles.form}>
+      <form {...formActionKept} className={styles.form}>
         {children(state?.fieldErrors ?? {})}
         <p className={styles.purpose}>{PURPOSE}</p>
         <div className={styles.formActions}>
@@ -110,10 +112,11 @@ function AttestDialog({ kind }: { kind: "HARD_ENQUIRY" | "LATE_PAYMENT" }) {
 function RemoveRecord({ table, id, label }: { table: string; id: string; label: string }) {
   const [armed, setArmed] = React.useState(false);
   const [state, action, pending] = React.useActionState<ActionState | null, FormData>(removeCreditRecordAction, null);
+  const actionKept = useKeptForm(action, state);
   return <li>
     <span>{label}</span>
     {armed
-      ? <form action={action} className={styles.actions}>
+      ? <form {...actionKept} className={styles.actions}>
         <input type="hidden" name="table" value={table} /><input type="hidden" name="id" value={id} />
         <Button type="submit" variant="destructive" size="xs" loading={pending} disabled={pending}>Confirm remove</Button>
         <Button type="button" variant="ghost" size="xs" onClick={() => setArmed(false)}>Keep</Button>

@@ -109,7 +109,7 @@ export function DataTable<T>({
     <div className={cn("table-scroll", className)}>
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="sticky top-0 z-10 bg-gray-800">
+        <thead className="sticky top-0 z-10 bg-(--bg-raised)">
           <tr>
             {columns.map((column) => (
               <th
@@ -117,7 +117,7 @@ export function DataTable<T>({
                 scope="col"
                 style={column.width ? { width: column.width } : undefined}
                 className={cn(
-                  "metric-label whitespace-nowrap border-b border-gray-600",
+                  "metric-label whitespace-nowrap border-b border-(--border)",
                   cellPad,
                   column.numeric ? "text-right" : "text-left",
                 )}
@@ -136,9 +136,9 @@ export function DataTable<T>({
               onFocus={() => setFocused(index)}
               onClick={() => onRowActivate?.(row)}
               className={cn(
-                "focus-brand border-b border-gray-700/60 last:border-b-0",
+                "focus-brand border-b border-(--border-subtle) last:border-b-0",
                 onRowActivate && "cursor-pointer",
-                "hover:bg-gray-700/40",
+                "hover:bg-(--bg-hover)",
               )}
             >
               {columns.map((column) => (
@@ -146,7 +146,7 @@ export function DataTable<T>({
                   key={column.id}
                   className={cn(
                     cellPad,
-                    "text-gray-300",
+                    "text-(--fg-secondary)",
                     column.numeric ? "tnum text-right" : "text-left",
                   )}
                 >
@@ -170,7 +170,7 @@ function TableHeaderOnly<T>({
   caption: string;
 }) {
   return (
-    <div className="table-scroll border-b border-gray-600">
+    <div className="table-scroll border-b border-(--border)">
       <table className="w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>

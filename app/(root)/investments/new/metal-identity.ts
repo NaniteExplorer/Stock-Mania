@@ -137,10 +137,20 @@ export function metalPricing(input: {
   if (grams <= 0n) return { ok: false, message: "Grams must be positive." };
   if (total <= 0n) return { ok: false, message: "The amount must be positive." };
 
-  const charges = input.charges.reduce(
-    (sum, value) => sum + (value && /^\d+(\.\d{1,2})?$/.test(value) ? scaled(value, 2) : 0n),
-    0n,
-  );
+  // An unreadable charge is refused, never counted as 0: a silent 0 would book
+  // the whole total as metal and misstate the rate per gram.
+  let charges = 0n;
+  for (const raw of input.charges) {
+    const value = (raw ?? "").replace(/[\s,₹]/g, "");
+    if (value === "") continue;
+    if (!/^\d+(\.\d{1,2})?$/.test(value)) {
+      return {
+        ok: false,
+        message: `"${raw.trim()}" isn't a charge we can read. Enter rupees and paise, like 12.50, or leave it blank.`,
+      };
+    }
+    charges += scaled(value, 2);
+  }
   const consideration = input.side === "BUY" ? total - charges : total + charges;
   if (consideration <= 0n) {
     return {

@@ -10,6 +10,7 @@ import { addOfficialRateAction, removeOfficialRateAction, type DepositActionStat
 import type { OfficialRateView } from "@/app/lending.usecases";
 import styles from "@/ui/deposits/deposit-lifecycle.module.css";
 
+import { useKeptForm } from "@/ui/use-kept-form";
 /**
  * Official rates editor (deposit-wallet-sync.md Phase 2 step 2): the dated PPF/EPF
  * rates every account of that scheme uses. The list arrives from the server page
@@ -76,6 +77,7 @@ function SchemeRates({ scheme, rates }: { scheme: "PPF" | "EPF"; rates: readonly
 function RemoveOfficialRate({ rate }: { rate: OfficialRateView }) {
   const [confirming, setConfirming] = React.useState(false);
   const [state, formAction, pending] = React.useActionState<DepositActionState | null, FormData>(removeOfficialRateAction, null);
+  const formActionKept = useKeptForm(formAction, state);
   const label = `${rate.scheme} ${rate.percent}% from ${rate.effectiveFrom}`;
   if (!confirming) {
     return (
@@ -83,7 +85,7 @@ function RemoveOfficialRate({ rate }: { rate: OfficialRateView }) {
     );
   }
   return (
-    <form action={formAction} className={styles.rowAction} aria-busy={pending || undefined}>
+    <form {...formActionKept} className={styles.rowAction} aria-busy={pending || undefined}>
       <input type="hidden" name="id" value={rate.id} />
       <Button size="sm" variant="outline" type="submit" loading={pending} disabled={state?.ok} autoFocus aria-label={`Confirm remove ${label}`}>Confirm remove</Button>
       <Button size="sm" variant="ghost" type="button" onClick={() => setConfirming(false)} disabled={pending}>Cancel</Button>
@@ -94,9 +96,10 @@ function RemoveOfficialRate({ rate }: { rate: OfficialRateView }) {
 
 function AddOfficialRateForm({ defaultScheme }: { defaultScheme: "PPF" | "EPF" }) {
   const [state, formAction, pending] = React.useActionState<DepositActionState | null, FormData>(addOfficialRateAction, null);
+  const formActionKept = useKeptForm(formAction, state);
   const error = (field: string) => state?.fieldErrors?.[field]?.[0];
   return (
-    <form action={formAction} className={styles.body} aria-busy={pending || undefined} aria-label="Add an official rate" noValidate>
+    <form {...formActionKept} className={styles.body} aria-busy={pending || undefined} aria-label="Add an official rate" noValidate>
       <Field name="scheme" label="Scheme" required error={error("scheme")}>
         {(p) => <Dropdown {...p} name="scheme" defaultValue={defaultScheme} options={SCHEMES.map((s) => ({ value: s, label: s }))} />}
       </Field>

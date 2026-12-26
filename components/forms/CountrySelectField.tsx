@@ -29,9 +29,11 @@ type CountrySelectProps<T extends FieldValues> = {
 const CountrySelect = ({
   value,
   onChange,
+  id,
 }: {
   value: string;
   onChange: (value: string) => void;
+  id: string;
 }) => {
   const [open, setOpen] = useState(false);
   const selected = value ? countryByCode(value) : undefined;
@@ -41,7 +43,9 @@ const CountrySelect = ({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
+          id={id}
           role="combobox"
+          aria-labelledby={`${id}-label ${id}`}
           aria-expanded={open}
           className={s.trigger}
         >
@@ -101,7 +105,7 @@ export const CountrySelectField = <T extends FieldValues>({
 }: CountrySelectProps<T>) => {
   return (
     <div className={s.field}>
-      <Label htmlFor={name} className={s.label}>
+      <Label id={`${name}-label`} htmlFor={name} className={s.label}>
         {label}
       </Label>
       <Controller
@@ -109,7 +113,7 @@ export const CountrySelectField = <T extends FieldValues>({
         control={control}
         rules={{ required: required ? `Please select ${label.toLowerCase()}` : false }}
         render={({ field }) => (
-          <CountrySelect value={field.value} onChange={field.onChange} />
+          <CountrySelect id={name} value={field.value} onChange={field.onChange} />
         )}
       />
       {error && <p className={s.error} role="alert">{error.message}</p>}
