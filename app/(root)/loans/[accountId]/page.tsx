@@ -8,6 +8,7 @@ import { CashAsset } from "@/domain/assets";
 import { HomeLoan } from "@/domain/loans";
 import { rupee, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
 import { Button } from "@/components/ui/button";
@@ -106,13 +107,10 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
       </KpiStrip>
 
       {loan.terms.interestType === "FLAT" && (
-        <Panel title="What a flat rate actually costs">
+        <Panel title="What a flat rate actually costs" info="A flat rate charges interest on the whole amount for the whole term, even on what you have already repaid. The second figure is the reducing-balance rate that gives the same instalment.">
           <p className="text-sm text-(--fg-secondary)">
-            This loan is quoted at {comparison.quoted.percent.toFixed(2)}% flat, which charges interest
-            on the whole principal for the whole term regardless of what has been repaid. The
-            equivalent reducing-balance rate — the one that produces this same instalment — is{" "}
-            <span className="tabular-nums text-(--warn)">{comparison.effective.percent.toFixed(2)}%</span>.
-            Both are shown everywhere this loan appears.
+            {comparison.quoted.percent.toFixed(2)}% flat really costs{" "}
+            <span className="tabular-nums text-(--warn)">{comparison.effective.percent.toFixed(2)}%</span> a year.
           </p>
         </Panel>
       )}
@@ -171,14 +169,16 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
       <Panel
         title="Record a payment"
-        description="An instalment is split into principal and interest by the schedule, and posted as a transfer plus a charge — the split is never typed by hand."
+        info="Each instalment is split into principal and interest from the schedule, so you never type the split."
       >
-        <LoanPaymentForms
-          loanAccountId={accountId}
-          accounts={payFrom}
-          defaultPeriod={nextPeriod}
-          defaultDate={today.toISO()}
-        />
+        <FormModal label="Record payment" add variant="default" title="Record a payment" description="An EMI, or an extra payment towards the loan.">
+          <LoanPaymentForms
+            loanAccountId={accountId}
+            accounts={payFrom}
+            defaultPeriod={nextPeriod}
+            defaultDate={today.toISO()}
+          />
+        </FormModal>
       </Panel>
     </PageShell>
   );

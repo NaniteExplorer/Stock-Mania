@@ -22,7 +22,7 @@ export default function BalanceChart({
   return (
     <Chart
       title="Balance over time"
-      subtitle="Summed from postings on the way out of the database — there is no stored balance to drift."
+      subtitle="From your recorded transactions."
       series={[{ id: "balance", label: "Balance" }]}
       height={220}
       className="mb-6"

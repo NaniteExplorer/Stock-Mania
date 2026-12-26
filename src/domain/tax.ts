@@ -1,3 +1,4 @@
+import { rupee } from "@/core/format";
 import { DomainError, UserId, ValueObject } from "@/core/kernel";
 import { Money, ROUNDING } from "@/core/money";
 import { Percentage } from "@/core/numeric";
@@ -1253,7 +1254,7 @@ export class TaxEngine {
     }
     for (const lapsed of losses.expire(financialYear.label)) {
       warnings.push(
-        `A ${lapsed.bucket} loss of ${Money.fromMinor(lapsed.amount, currency.currency).toDecimalString()} ` +
+        `A ${lapsed.bucket} loss of ${rupee(Money.fromMinor(lapsed.amount, currency.currency))} ` +
           `from ${lapsed.fy} lapsed after eight assessment years.`,
       );
     }

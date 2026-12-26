@@ -4,7 +4,8 @@
 .rule{flex:1;min-width:24px;height:1px;background:var(--border-subtle)}
 .panel{min-width:0;max-width:100%;border:1px solid var(--border);border-radius:var(--r-4);background:var(--bg-surface);overflow:hidden}
 .panelHeader{display:flex;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:var(--pad-panel-h);border-bottom:1px solid var(--border-subtle)}
-.panelHeader h2{font-size:var(--fs-sec);line-height:20px;font-weight:600}
+.panelHeader h2{font-size:var(--fs-sec);line-height:20px;font-weight:600;display:inline;vertical-align:middle}
+.panelHeader h2+button{vertical-align:middle;margin-left:2px}
 .subtitle{font-size:12.5px;line-height:18px;color:var(--fg-muted);max-width:74ch}
 .titleLink{color:inherit;text-decoration:underline;text-decoration-color:var(--border-control);text-underline-offset:3px;border-radius:var(--r-1)}
 .titleLink:hover{text-decoration-color:currentColor}

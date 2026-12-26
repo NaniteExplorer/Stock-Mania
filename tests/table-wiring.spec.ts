@@ -182,7 +182,8 @@ for (const [name, text] of [["register-table", registerSrc], ["single-remove", s
   checkTrue(`${name}: no title= on a DOM element`, !/<[a-z][\w-]*\s[^>]*\btitle=/.test(text));
 }
 const kpis = pageSrc.match(/<Kpi [^>]*?\/>/gs) ?? [];
-check("register has four KPIs", kpis.length, 4);
+check("register has three KPIs", kpis.length, 3);
+checkTrue("register leads with one hero figure", /<Masthead[^>]*?\bhero=/s.test(pageSrc));
 checkTrue("every register KPI carries an info explanation", kpis.every((k) => /\binfo="[^"]{20,}"/.test(k)));
 
 done();

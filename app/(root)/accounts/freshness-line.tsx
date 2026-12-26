@@ -17,7 +17,7 @@ export function FreshnessLine({ accountId, freshness }: { accountId: string; fre
     <span className={cn(local.fresh, freshness.stale && local.stale)}>
       {freshness.label}
       {freshness.stale && (
-        <Link href={`/imports?account=${accountId}`} className={local.importNext}>
+        <Link href={`/imports?account=${accountId}#upload`} className={local.importNext}>
           Import next
         </Link>
       )}

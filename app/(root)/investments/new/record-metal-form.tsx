@@ -396,15 +396,12 @@ export default function RecordMetalForm({
             </dl>
           )}
           <p className="mt-2 text-xs text-(--fg-muted)">
-            No verified charge schedule exists for bullion platforms, so nothing is estimated here —
-            the fields above are what is saved. On a sale, platform fees and GST are treated as
-            transfer expenses and deducted from the consideration in full.
+            Charges are not estimated. On a sale, platform fees and GST are deducted in full.
           </p>
           {side === "BUY" && (
             <p className="mt-2 text-xs text-(--warn)">
-              This does not move money out of any account. The grams enter the books as an opening
-              position, so if the rupees did leave a tracked account, record that payment separately
-              — otherwise the same money is counted once as cash and once as metal.
+              No money leaves your account here. If you paid from a tracked account, record that
+              payment too, or the same money is counted twice.
             </p>
           )}
         </div>

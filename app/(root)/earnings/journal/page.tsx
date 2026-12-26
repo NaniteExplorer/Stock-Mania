@@ -1,3 +1,4 @@
+import { FormModal } from "@/components/ui/form-modal";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CalendarDate } from "@/core/time";
@@ -23,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const view = buildJournalView(data, filter);
   const relations = BENEFICIARY_RELATIONS.map((value) => ({ value, label: relationLabel(value) }));
   const suggestions = names.map((s) => ({ name: s.name, relation: s.relation, label: `${s.name} · ${relationLabel(s.relation)}` }));
-  const form = <QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} relations={relations} suggestions={suggestions} />;
+  const form = <FormModal label="Add entry" add variant="default" id="add-entry" title="Add an entry" description="Date, direction, category and amount are enough."><QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} relations={relations} suggestions={suggestions} /></FormModal>;
   if (!view.hasEntries) return <JournalEmpty form={form} removed={view.removed} />;
   return <JournalScreen view={view} search={search} form={form} />;
 }

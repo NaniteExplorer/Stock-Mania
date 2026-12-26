@@ -110,7 +110,7 @@ await build({
       assert.equal(state.writes[0].userId.value, "session-owner");
       assert.equal("id" in state.writes[0].fields, false);
       assert.equal(state.writes[0].fields.price.entries()[0].amount, null);
-      assert.deepEqual(state.paths, ["/commitments"]);
+      assert.deepEqual(state.paths, ["/commitments", "/accounts"]);
       console.log("actual commitment action: 16 assertions PASS");
     `,
   },

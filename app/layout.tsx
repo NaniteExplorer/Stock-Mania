@@ -41,7 +41,9 @@ export default function RootLayout({
           theme="dark"
           className={states.toaster}
           duration={5000}
-          offset={20}
+          // Below the 64px app header, so a message never covers its buttons.
+          offset={{ top: 76 }}
+          mobileOffset={{ top: 76 }}
           style={{ "--border-radius": "0px", "--normal-bg": "var(--pop-menu)", "--normal-text": "var(--pop-t9)", "--normal-border": "var(--pop-hairline)" } as React.CSSProperties}
           toastOptions={{
             classNames: {

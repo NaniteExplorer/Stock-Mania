@@ -5,6 +5,7 @@ import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { ProviderPicker } from "@/ui/provider-picker";
 import { openCardAction, type CardActionState } from "./actions";
+import { useKeptForm } from "@/ui/use-kept-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -22,10 +23,11 @@ export default function AddCardForm() {
     openCardAction,
     null,
   );
+  const kept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
+    <form {...kept} className="grid gap-4 md:grid-cols-3">
       <Field name="name" label="Card name" required error={errors.name?.[0]}>
         {(props) => <Input {...props} name="name" placeholder="HDFC Regalia" required />}
       </Field>

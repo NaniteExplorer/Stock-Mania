@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { CalendarDate } from "@/core/time";
 import { currentUserId, services } from "@/infra/container";
 import { Page as Shell, Masthead, Panel, Section } from "../../../../components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Banner } from "../../../../components/ui/banner";
 import { AllocationForm, BandForm } from "./allocation-form";
 import { recordAllocationAction, recordBandAction, removeAllocationAction, removeBandAction } from "./actions";
@@ -38,18 +39,25 @@ export default async function Page() {
   return <Shell>
     <Masthead title="Target allocation" />
     <p className={styles.note}>
-      Set the share you want each holding to have and the band it may drift within. Nothing is pre-filled and no rule is assumed;
-      the <Link href="/signals">Signals</Link> board measures your holdings only once both are stored.
+      Set both to see drift on <Link href="/signals">Signals</Link>.
     </p>
     <Section heading="Target shares" />
     {rows.length === 0
       ? <Banner title="No holdings yet"><p>Add holdings under <Link href="/investments">Investments</Link>; each one appears here to receive a target share.</p></Banner>
-      : <Panel title="Target allocation" description="Shares must add up to exactly 100%. Leave a holding blank to give it no target. Saving replaces the whole allocation.">
-        <AllocationForm rows={rows} action={recordAllocationAction} removeAction={removeAllocationAction} hasStored={stored.value !== null} />
+      : <Panel title="Target allocation" actions={
+        <FormModal label={stored.value ? "Edit shares" : "Set shares"} title="Target shares" description="Must add up to exactly 100%.">
+          <AllocationForm rows={rows} action={recordAllocationAction} removeAction={removeAllocationAction} hasStored={stored.value !== null} />
+        </FormModal>}>
+        {rows.some((row) => row.share)
+          ? <dl className="grid gap-3 text-sm">{rows.filter((row) => row.share).map((row) => <div key={row.id} className="flex items-baseline justify-between gap-3"><dt>{row.name}</dt><dd className="tabular-nums">{row.share}%</dd></div>)}</dl>
+          : <p className={styles.note}>No target set.</p>}
       </Panel>}
     <Section heading="Rebalancing band" />
-    <Panel title="Rebalancing band" description={initialBand ? "Your stored band. Saving replaces it." : "No band is stored. The board stays unknown until you record one."}>
-      <BandForm initial={initialBand} action={recordBandAction} removeAction={removeBandAction} />
+    <Panel title="Rebalancing band" info="How far a holding may move from its target before Signals mentions it. The narrower of the two limits applies." actions={
+      <FormModal label={initialBand ? "Edit band" : "Set band"} title="Rebalancing band">
+        <BandForm initial={initialBand} action={recordBandAction} removeAction={removeBandAction} />
+      </FormModal>}>
+      <p className="text-sm tabular-nums">{initialBand ? `${initialBand.absolute} points, or ${initialBand.relative}% of the target` : "No band set."}</p>
     </Panel>
   </Shell>;
 }

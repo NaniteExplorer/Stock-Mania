@@ -42,7 +42,7 @@ export default function InvestmentActivity({
   return (
     <Panel
       title="Transaction details"
-      description="Every event recorded against this holding, with its charges itemised and both sides of the journal entry it wrote."
+      description="Everything recorded, with charges."
       actions={<span className="text-xs text-(--fg-muted)">{ordered.length} events</span>}
     >
       <ul className="divide-y divide-(--border)/50">

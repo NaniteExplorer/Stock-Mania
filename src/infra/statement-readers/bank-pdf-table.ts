@@ -21,6 +21,7 @@
  *
  * A bank is a `BankPdfLayout` value (see `hdfc-pdf.ts`) — nothing else.
  */
+import { rupee } from "@/core/format";
 import { Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { Ratio } from "@/core/units";
@@ -199,7 +200,7 @@ export function resolveRows(
     const resolved = resolveAmount(previous, balance, tokens[tokens.length - 2]!);
     if (!resolved) {
       throw new StatementReadError(
-        `${where}: printed balance ${balance.toDecimalString()} does not follow from the previous balance ${previous.toDecimalString()} and this row's amount.`,
+        `${where}: printed balance ${rupee(balance)} does not follow from the previous balance ${rupee(previous)} and this row's amount.`,
       );
     }
     const before = tokens.slice(0, -2);

@@ -1,3 +1,4 @@
+import { FormModal } from "@/components/ui/form-modal";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -24,7 +25,7 @@ export default async function PolicyPage({ params }: Props) {
   const row = load.view.policies.find((p) => p.id === policyId);
   if (!policy || !row) notFound();
   return <PolicyDetailScreen row={row} manage={<>
-    <AddPolicyForm action={updateInsurancePolicyAction} initial={initialOf(policy)} />
+    <FormModal label="Edit policy" title="Edit policy"><AddPolicyForm action={updateInsurancePolicyAction} initial={initialOf(policy)} /></FormModal>
     <DeletePolicyForm action={deleteInsurancePolicyAction} policyId={policy.id} name={policy.insurer} />
   </>} />;
 }

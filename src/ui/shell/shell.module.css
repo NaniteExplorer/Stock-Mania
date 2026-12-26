@@ -486,30 +486,39 @@
   --brand: var(--accent); --brand-strong: var(--accent-active);
 }
 
+/* Rules below reach the shell and whatever is portaled after it in <body>. Do not gate them on
+   body:has(.shell): every node added to <body> (chart labels are measured there) then restyles the whole page. */
 /* Square corners everywhere except genuinely round marks. */
-:global(body):has(.shell) *:not(:global(.rounded-full)):not([role="switch"]):not([role="switch"] *):not([role="radio"]):not(input[type="radio"]):not([data-slot="radio"] + span):not([data-slot="switch"] + span):not([data-slot*="avatar"]):not(svg *) {
+:global(body) :is(.shell, .shell ~ *) *:not(:global(.rounded-full)):not([role="switch"]):not([role="switch"] *):not([role="radio"]):not(input[type="radio"]):not([data-slot="radio"] + span):not([data-slot="switch"] + span):not([data-slot*="avatar"]):not(svg *),
+:global(body) .shell ~ *:not(:global(.rounded-full)):not([role="switch"]):not([role="switch"] *):not([role="radio"]):not(input[type="radio"]):not([data-slot="radio"] + span):not([data-slot="switch"] + span):not([data-slot*="avatar"]):not(svg *) {
   border-radius: 0 !important;
 }
 /* No soft shadows or gradient washes from utilities / legacy classes. */
-:global(body):has(.shell) :is(:global([class*="shadow-"]), :global(.panel), :global(.panel-hover), :global(.stat-tile)) {
+:global(body) :is(.shell, .shell ~ *) :is(:global([class*="shadow-"]), :global(.panel), :global(.panel-hover), :global(.stat-tile)),
+:global(body) .shell ~ :is(:global([class*="shadow-"]), :global(.panel), :global(.panel-hover), :global(.stat-tile)) {
   box-shadow: none !important;
 }
-:global(body):has(.shell) :is(:global([class*="bg-gradient"]), :global([class*="bg-linear"]), :global([class*="bg-radial"]), :global(.aurora-bg)),
-:global(body):has(.shell) :is(:global(.networth-hero), :global(.aurora-bg))::before {
+:global(body) :is(.shell, .shell ~ *) :is(:global([class*="bg-gradient"]), :global([class*="bg-linear"]), :global([class*="bg-radial"]), :global(.aurora-bg)),
+:global(body) .shell ~ :is(:global([class*="bg-gradient"]), :global([class*="bg-linear"]), :global([class*="bg-radial"]), :global(.aurora-bg)),
+:global(body) :is(.shell, .shell ~ *) :is(:global(.networth-hero), :global(.aurora-bg))::before,
+:global(body) .shell ~ :is(:global(.networth-hero), :global(.aurora-bg))::before {
   background-image: none !important;
 }
-:global(body):has(.shell) :global(.gradient-text) {
+:global(body) :is(.shell, .shell ~ *) :global(.gradient-text),
+:global(body) .shell ~ :global(.gradient-text) {
   background-image: none !important;
   color: var(--fg) !important;
   -webkit-text-fill-color: currentColor !important;
 }
-:global(body):has(.shell) :is(:global(.btn-brand), :global(.btn-glow)) {
+:global(body) :is(.shell, .shell ~ *) :is(:global(.btn-brand), :global(.btn-glow)),
+:global(body) .shell ~ :is(:global(.btn-brand), :global(.btn-glow)) {
   background: var(--accent) !important;
   background-image: none !important;
   color: var(--accent-on) !important;
   box-shadow: 3px 3px 0 var(--accent-line) !important;
 }
-:global(body):has(.shell) :is(:global([class*="backdrop-blur"])) {
+:global(body) :is(.shell, .shell ~ *) :is(:global([class*="backdrop-blur"])),
+:global(body) .shell ~ :is(:global([class*="backdrop-blur"])) {
   backdrop-filter: none !important;
 }
 
@@ -530,55 +539,79 @@
 }
 
 /* Portaled surfaces: flat, hairline, near-black. */
-:global(body):has(.shell) :is([role="menu"], [role="listbox"], :global([data-radix-popper-content-wrapper]) > *) {
+:global(body) :is(.shell, .shell ~ *) :is([role="menu"], [role="listbox"], :global([data-radix-popper-content-wrapper]) > *),
+:global(body) .shell ~ :is([role="menu"], [role="listbox"], :global([data-radix-popper-content-wrapper]) > *) {
   background-color: #141414;
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
-:global(body):has(.shell) :is([role="menuitem"], [role="option"])[data-highlighted] {
+:global(body) :is(.shell, .shell ~ *) :is([role="menuitem"], [role="option"])[data-highlighted],
+:global(body) .shell ~ :is([role="menuitem"], [role="option"])[data-highlighted] {
   background-color: rgba(255, 255, 255, 0.05);
   color: rgba(255, 255, 255, 0.9);
 }
-:global(body):has(.shell) :is([role="dialog"], [role="alertdialog"]) {
+:global(body) :is(.shell, .shell ~ *) :is([role="dialog"], [role="alertdialog"]),
+:global(body) .shell ~ :is([role="dialog"], [role="alertdialog"]) {
   background-color: #121212;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
 
 /* ── CRED follow-up: raised primary button + serif headline figures (2026-12-11) ── */
-:global(body):has(.shell) :global([data-slot="button"][data-variant="default"]):not(:disabled):not([aria-disabled="true"]){
+:global(body) :is(.shell, .shell ~ *) :global([data-slot="button"][data-variant="default"]):not(:disabled):not([aria-disabled="true"]),
+:global(body) .shell ~ :global([data-slot="button"][data-variant="default"]):not(:disabled):not([aria-disabled="true"]) {
   box-shadow:3px 3px 0 #8a9a1f;transition:transform .08s ease,box-shadow .08s ease}
-:global(body):has(.shell) :global([data-slot="button"][data-variant="default"]):not(:disabled):active{
+:global(body) :is(.shell, .shell ~ *) :global([data-slot="button"][data-variant="default"]):not(:disabled):active,
+:global(body) .shell ~ :global([data-slot="button"][data-variant="default"]):not(:disabled):active {
   transform:translate(3px,3px);box-shadow:0 0 0 #8a9a1f}
-:global(body):has(.shell) :global([class$="__hero"]),
-:global(body):has(.shell) :global([class*="__hero "]),
-:global(body):has(.shell) :global([class*="__heroValue"]),
-:global(body):has(.shell) :global([class*="__kpiValue"]),
-:global(body):has(.shell) :global([class*="__mastFigureValue"]){
+:global(body) :is(.shell, .shell ~ *) :global([class$="__hero"]),
+:global(body) .shell ~ :global([class$="__hero"]),
+:global(body) :is(.shell, .shell ~ *) :global([class*="__hero "]),
+:global(body) .shell ~ :global([class*="__hero "]),
+:global(body) :is(.shell, .shell ~ *) :global([class*="__heroValue"]),
+:global(body) .shell ~ :global([class*="__heroValue"]),
+:global(body) :is(.shell, .shell ~ *) :global([class*="__kpiValue"]),
+:global(body) .shell ~ :global([class*="__kpiValue"]),
+:global(body) :is(.shell, .shell ~ *) :global([class*="__mastFigureValue"]),
+:global(body) .shell ~ :global([class*="__mastFigureValue"]) {
   font-family:var(--font-pop-display),Georgia,serif;font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.01em}
 @media (prefers-reduced-motion:reduce){
-  :global(body):has(.shell) :global([data-slot="button"][data-variant="default"]){transition:none}}
+  :global(body) :is(.shell, .shell ~ *) :global([data-slot="button"][data-variant="default"]),
+  :global(body) .shell ~ :global([data-slot="button"][data-variant="default"]) {transition:none}}
 
 /* ── CRED follow-up: banners (2026-12-11) ── flat panel, hairline, 2px tone bar, caps title */
-:global(body):has(.shell) :global(section[data-tone][class*="__banner"]){
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone][class*="__banner"]),
+:global(body) .shell ~ :global(section[data-tone][class*="__banner"]) {
   background:#141414;border:1px solid rgba(255,255,255,.08);border-left:2px solid rgba(255,255,255,.7);
   border-radius:0;box-shadow:none;color:rgba(255,255,255,.7)}
-:global(body):has(.shell) :global(section[data-tone="warning"][class*="__banner"]){border-left-color:#F0B429}
-:global(body):has(.shell) :global(section[data-tone="error"][class*="__banner"]){border-left-color:#EE4D37}
-:global(body):has(.shell) :global(section[data-tone="success"][class*="__banner"]){border-left-color:#06C270}
-:global(body):has(.shell) :global(section[data-tone][class*="__banner"] > div > strong:first-child){
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone="warning"][class*="__banner"]),
+:global(body) .shell ~ :global(section[data-tone="warning"][class*="__banner"]) {border-left-color:#F0B429}
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone="error"][class*="__banner"]),
+:global(body) .shell ~ :global(section[data-tone="error"][class*="__banner"]) {border-left-color:#EE4D37}
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone="success"][class*="__banner"]),
+:global(body) .shell ~ :global(section[data-tone="success"][class*="__banner"]) {border-left-color:#06C270}
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone][class*="__banner"] > div > strong:first-child),
+:global(body) .shell ~ :global(section[data-tone][class*="__banner"] > div > strong:first-child) {
   display:block;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.9)}
-:global(body):has(.shell) :global(section[data-tone="info"][class*="__banner"] svg){color:rgba(255,255,255,.7)}
+:global(body) :is(.shell, .shell ~ *) :global(section[data-tone="info"][class*="__banner"] svg),
+:global(body) .shell ~ :global(section[data-tone="info"][class*="__banner"] svg) {color:rgba(255,255,255,.7)}
 
 /* ── CRED follow-up: scrollbars (2026-12-11) ── thin, square, no arrows */
 :global(body):has(.shell),
-:global(body):has(.shell) :global(*){scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar{width:6px;height:6px}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar-track{background:transparent}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:0;border:0}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.32)}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar-button{display:none;width:0;height:0}
-:global(body):has(.shell) :global(*)::-webkit-scrollbar-corner{background:transparent}
+:global(body) :is(.shell, .shell ~ *) :global(*),
+:global(body) .shell ~ :global(*) {scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar {width:6px;height:6px}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar-track,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar-track {background:transparent}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar-thumb,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar-thumb {background:rgba(255,255,255,.18);border-radius:0;border:0}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar-thumb:hover,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar-thumb:hover {background:rgba(255,255,255,.32)}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar-button,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar-button {display:none;width:0;height:0}
+:global(body) :is(.shell, .shell ~ *) :global(*)::-webkit-scrollbar-corner,
+:global(body) .shell ~ :global(*)::-webkit-scrollbar-corner {background:transparent}
 
 /* ── CRED follow-up: checkboxes (2026-12-11) ── square, hairline, lime when checked. */
 :global(.shell) input[type="checkbox"]:not([data-slot="checkbox"]){appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;border:1px solid rgba(255,255,255,.32);border-radius:0!important;background:transparent;display:inline-grid;place-content:center;cursor:pointer;flex:none;transition:border-color .12s,background .12s}
@@ -652,8 +685,10 @@
 @keyframes credShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { :global(.shell) [class*="__skeleton"] { animation: none; background: rgba(255,255,255,.05); } }
 :global(.shell) [class*="__spinner"] { border-width: 1.5px; border-color: rgba(255,255,255,.15); border-top-color: rgba(255,255,255,.7); }
-:global(body):has(.shell) [class*="__tooltip"] { border-radius: 0; background: #161616; border: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.9); font-size: 12px; }
-:global(body):has(.shell) [class*="__tooltipArrow"] { fill: #161616; }
+:global(body) :is(.shell, .shell ~ *) [class*="__tooltip"],
+:global(body) .shell ~ [class*="__tooltip"] { border-radius: 0; background: #161616; border: 1px solid rgba(255,255,255,.08); color: rgba(255,255,255,.9); font-size: 12px; }
+:global(body) :is(.shell, .shell ~ *) [class*="__tooltipArrow"],
+:global(body) .shell ~ [class*="__tooltipArrow"] { fill: #161616; }
 :global(.shell) [class*="__switchMarker"], :global(.shell) [class*="__switchMarker"]::after { border-radius: 0; }
 :global(.shell) [class*="__switchMarker"] { background: #141414; border: 1px solid rgba(255,255,255,.08); }
 :global(.shell) [class*="__switchMarker"]::after { background: #0d0d0d; }
@@ -662,3 +697,60 @@
 :global(.shell) [data-slot="radio"]:checked + [class*="__radioMarker"] { border-color: #E5FE40; background: #121212; }
 /* QA 2026-12-12: the library draws the checked dot with ::after in --accent-on (dark); paint it lime instead. */
 :global(.shell) [data-slot="radio"]:checked + [class*="__radioMarker"]::after { background: #E5FE40; }
+
+/* ---------- Header: Wallet sync (icon only on small screens) ---------- */
+.syncButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--pop-t9);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.syncButton:hover { color: var(--pop-accent); }
+.syncButton:focus-visible { outline: 2px solid var(--pop-accent); outline-offset: 2px; }
+.syncButton:disabled { color: var(--pop-t5); cursor: progress; }
+.syncText { display: none; }
+@media (min-width: 640px) { .syncText { display: inline; } }
+.syncSpin { animation: syncSpin 1s linear infinite; }
+@keyframes syncSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .syncSpin { animation: none; } }
+
+/* ---------- Header: hide amounts ---------- */
+/* Until the mask has started, nothing shows: amounts must never flash first. */
+:global(html:not([data-amounts])) .shell:has(.amountsHidden) { visibility: hidden; }
+/* No highlight support: cover the screen instead of showing amounts. */
+:global(html[data-amounts="covered"]) .shell :is(main, aside),
+:global(html[data-amounts="covered"]) :is([role="dialog"], [role="alertdialog"], dialog, [data-sonner-toaster]) { filter: blur(14px); }
+:global(html[data-amounts="masked"]) text[data-amount] { visibility: hidden; }
+:global(html[data-amounts]) svg [data-amount],
+:global(html[data-amounts="covered"]) svg * { pointer-events: none; }
+::highlight(kosh-amounts) { color: transparent; background-color: #3d3d3d; text-shadow: none; }
+
+/* ---------- Header: quick search ---------- */
+.searchKey { display: none; font-family: inherit; font-size: 10px; letter-spacing: 0.08em; color: var(--pop-t5); }
+@media (min-width: 1024px) { .searchKey { display: inline; } }
+.search { width: min(560px, calc(100% - 32px)); padding: 0; }
+.searchInput { width: 100%; height: 52px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--pop-line); background: transparent; color: var(--pop-t9); font-size: 15px; outline: none; }
+.searchInput::placeholder { color: var(--pop-t5); }
+.searchList { max-height: min(420px, 60vh); overflow-y: auto; padding: 8px; }
+.searchEmpty { padding: 24px 12px; color: var(--pop-t5); font-size: 13px; text-align: center; }
+.searchGroup :global([cmdk-group-heading]) { padding: 12px 12px 6px; color: var(--pop-t5); font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.searchItem { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; color: var(--pop-t7); font-size: 14px; cursor: pointer; }
+.searchItem[data-selected="true"] { background: var(--pop-line); color: var(--pop-t9); }
+
+/* Phones: the brand already links home, so the header drops that icon to fit the tools. */
+@media (max-width: 639px) {
+  .headerActions { gap: 2px; }
+  .headerActions .homeLink { display: none; }
+  .headerActions .syncButton { padding: 0; }
+}

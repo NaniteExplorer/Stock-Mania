@@ -1,5 +1,6 @@
 "use server";
 
+import { rupee } from "@/core/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -263,7 +264,7 @@ export async function setBalanceAdjustmentAction(
   revalidateAccountSurfaces(parsed.data.accountId);
   return {
     ok: true,
-    message: `Balance adjustment of ${result.value.amount.abs().toDecimalString()} added. It updates itself as you fix rows.`,
+    message: `Balance adjustment of ${rupee(result.value.amount.abs())} added. It updates itself as you fix rows.`,
     requestId: result.value.requestId,
   };
 }

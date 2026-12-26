@@ -141,15 +141,14 @@ export default async function Page({
     <PageShell>
       <Masthead
         title="Transactions"
+        subtitle="Net this month"
+        hero={rupee(income.minus(expense))}
         side={
           <Button asChild variant="outline" size="sm">
             <Link href="/imports">Import a statement</Link>
           </Button>
         }
       />
-      <p className="text-sm text-(--fg-secondary)">
-        Every transaction, keyboard-driven, categorised by keyword rules you can read and edit.
-      </p>
 
       <div className="mb-6">
         <KpiStrip>
@@ -157,8 +156,6 @@ export default async function Page({
             info="Postings to income categories in this calendar month. Transfers between your own accounts are not income, so they are not counted." />
           <Kpi label="Outflow" value={rupee(expense)} detail="This month"
             info="Postings to expense categories in this calendar month. Transfers between your own accounts are not counted." />
-          <Kpi label="Net" value={rupee(income.minus(expense))} detail="Inflow less outflow"
-            info="Inflow less outflow for this calendar month. A minus sign means more went out than came in." />
           <Kpi label="Uncategorised" value={count(uncategorisedCount)} detail="Awaiting a rule"
             info="Rows on this page still posted to Expenses:Uncategorized. A keyword rule you write moves them to a category." />
         </KpiStrip>

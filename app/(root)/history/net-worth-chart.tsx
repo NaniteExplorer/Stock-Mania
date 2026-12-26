@@ -1,5 +1,7 @@
 "use client";
 
+import { rupee } from "@/core/format";
+import { Money } from "@/core/money";
 import { Chart, LineSeries, type SeriesPoint } from "@/ui/charts";
 
 export interface NetWorthChartPoint {
@@ -21,8 +23,8 @@ export default function NetWorthChart({ points }: { points: readonly NetWorthCha
       className="mb-6"
       tableView={() => (
         <table className="w-full text-sm">
-          <thead><tr><th className="px-3 py-2 text-left">Month</th><th className="px-3 py-2 text-right">Book net worth (paise)</th></tr></thead>
-          <tbody>{points.map((point) => <tr key={point.month}><td className="px-3 py-2">{point.month}</td><td className="tnum px-3 py-2 text-right">{point.netWorthMinor}</td></tr>)}</tbody>
+          <thead><tr><th className="px-3 py-2 text-left">Month</th><th className="px-3 py-2 text-right">Book net worth</th></tr></thead>
+          <tbody>{points.map((point) => <tr key={point.month}><td className="px-3 py-2">{point.month}</td><td className="tnum px-3 py-2 text-right">{rupee(Money.fromMinor(point.netWorthMinor))}</td></tr>)}</tbody>
         </table>
       )}
     >

@@ -33,6 +33,7 @@ import {
   Radar,
   Percent,
   ChartPie,
+  type LucideIcon,
 } from "lucide-react";
 
 /**
@@ -127,6 +128,67 @@ export const NAV_GROUPS = [
 ];
 
 export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+
+type SearchItem = { href: string; label: string; icon: LucideIcon; keywords?: readonly string[] };
+
+/** Pages that are tabs or sub-pages, so not in the sidebar, but worth jumping to. */
+const SEARCH_EXTRA: Readonly<Record<string, readonly SearchItem[]>> = {
+  Investments: [
+    { href: "/investments/holdings", label: "Holdings", icon: LineChart, keywords: ["stocks", "mutual funds", "gold"] },
+    { href: "/investments/performance", label: "Investment performance", icon: TrendingUp, keywords: ["returns", "xirr"] },
+    { href: "/investments/schedules", label: "Investment schedules", icon: CalendarClock, keywords: ["sip"] },
+    { href: "/investments/compare", label: "Compare investments", icon: ChartPie },
+  ],
+  Debt: [{ href: "/loans/payoff", label: "Loan payoff", icon: HandCoins, keywords: ["prepay", "emi"] }],
+  Earnings: [
+    { href: "/earnings/income", label: "Income", icon: Banknote, keywords: ["salary"] },
+    { href: "/earnings/career", label: "Career", icon: Banknote, keywords: ["ctc", "salary"] },
+    { href: "/earnings/journal", label: "Money journal", icon: Banknote },
+    { href: "/earnings/journal/cycles", label: "Salary cycles", icon: Banknote },
+  ],
+  Account: [{ href: "/settings/integrations/wallet", label: "Wallet sync", icon: Repeat, keywords: ["budgetbakers", "connect"] }],
+};
+/** Other words people type for a sidebar page. */
+const SEARCH_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  "/dashboard": ["dashboard", "home", "networth"], "/cards": ["credit card", "credit cards"], "/transactions": ["expenses", "spending"], "/insurance": ["policy", "policies"],
+  "/deposits": ["fd", "rd", "ppf", "epf", "nps"], "/commitments": ["subscriptions"],
+  "/standing": ["score", "badges"], "/loans": ["emi"], "/imports": ["imports", "statement", "upload"], "/investments/history": ["tax", "capital gains", "realized gains"],
+  "/assets": ["property", "gold"], "/settings/cpi": ["inflation"],
+};
+
+/** Quick search destinations. Pages only: a link here must never perform an action (DESIGN D6). */
+export const SEARCH_GROUPS: readonly { label: string; items: readonly SearchItem[] }[] = NAV_GROUPS.map((group) => ({
+  label: group.label,
+  items: [
+    ...group.items.map((item) => ({ ...item, keywords: SEARCH_KEYWORDS[item.href] })),
+    ...(SEARCH_EXTRA[group.label] ?? []),
+  ],
+}));
+
+/** Quick search order: the page's own name first, then a word in it, then its other words. 0 hides the page. */
+export function searchRank(label: string, search: string, keywords: readonly string[] = []): number {
+  const query = search.trim().toLowerCase();
+  const name = label.toLowerCase();
+  const other = keywords.map((word) => word.toLowerCase());
+  if (query === "" || name === query) return 1;
+  if (name.startsWith(query)) return 0.9;
+  if (other.includes(query)) return 0.8;
+  if (name.includes(` ${query}`)) return 0.7;
+  if (other.some((word) => word.startsWith(query) || word.includes(` ${query}`))) return 0.6;
+  if (name.includes(query)) return 0.5;
+  const words = [name, ...other].join(" ").split(/[^a-z0-9]+/);
+  return query.includes(" ") && query.split(/\s+/).every((part) => words.some((word) => word.startsWith(part))) ? 0.4 : 0;
+}
+
+/** The groups to show for what is typed, best match first. Empty query: everything, in sidebar order. */
+export function searchPages(query: string): typeof SEARCH_GROUPS {
+  if (query.trim() === "") return SEARCH_GROUPS;
+  const rank = (item: SearchItem) => searchRank(item.label, query, item.keywords);
+  return SEARCH_GROUPS
+    .map((group) => ({ ...group, items: group.items.filter((item) => rank(item) > 0).sort((a, b) => rank(b) - rank(a)) }))
+    .filter((group) => group.items.length > 0)
+    .sort((a, b) => rank(b.items[0]) - rank(a.items[0]));
+}
 
 /**
  * Primary destinations for the mobile bottom-nav; labels match the sidebar

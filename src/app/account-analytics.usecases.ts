@@ -100,7 +100,7 @@ export interface AccountsAnalyticsView {
     daysElapsed: number;
     daysInMonth: number;
   }[];
-  recurring: { label: string; hits: number; cadenceDays: number; typical: Minor; annualCost: Minor; nextExpected: string }[];
+  recurring: { label: string; hits: number; cadenceDays: number; typical: Minor; annualCost: Minor; lastDate: string; nextExpected: string }[];
   runwayMonths: number | null;
   charges: { charges: { count: number; total: Minor }; bounces: { count: number; total: Minor }; items: MovementView[] };
   salary: { label: string; dayOfMonth: number; typical: Minor; lastDate: string; spent7: number | null; spent15: number | null } | null;
@@ -256,7 +256,7 @@ export async function buildAccountsAnalytics(
     },
     mab,
     recurring: detectRecurring(movements).slice(0, 8).map((r) => ({
-      label: r.label, hits: r.hits, cadenceDays: r.cadenceDays, typical: s(r.typical), annualCost: s(r.annualCost), nextExpected: r.nextExpected,
+      label: r.label, hits: r.hits, cadenceDays: r.cadenceDays, typical: s(r.typical), annualCost: s(r.annualCost), lastDate: r.lastDate, nextExpected: r.nextExpected,
     })),
     runwayMonths,
     charges: {

@@ -43,7 +43,7 @@ export function AllocationForm({ rows, action, removeAction, hasStored }: { rows
 
   return <>
     <form {...formActionKept} id="allocation-entry" className={styles.loading}>
-      <p id="allocation-help" className={styles.hint}>Enter each holding&apos;s share as a percent from 0 to 100, up to six decimals. For example, 60 for an equity fund and 40 for a debt fund adds up to 100. Leave a holding blank for no target.</p>
+      <p id="allocation-help" className={styles.hint}>Leave a holding blank for no target. Saving replaces every share.</p>
       <div className={styles.scroll}>
       <Table aria-label="Target share per holding">
         <TableHeader><TableRow><TableHead>Holding</TableHead><TableHead className={styles.figure}>Target share (%)</TableHead></TableRow></TableHeader>

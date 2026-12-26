@@ -26,10 +26,11 @@ export default function GoldLotLadder({
   return (
     <Panel
       title="Lots, and when each turns long-term"
+      info="Unrealised is measured against the cash you paid. Grams credited by a lease cost nothing, so they are all profit and show no cost per unit. These rows add up to the profit figure, not the book figure."
       description={
         threshold === null
           ? `No shipped tax regime gives ${category} a long-term holding period on ${formatIsoDate(analytics.asOf.toISO())}, so no lot below can be counted down to one.`
-          : `Long-term after more than ${threshold} days held, for ${category}, on ${formatIsoDate(analytics.asOf.toISO())}. Day ${threshold} is still short-term — the rule is strictly greater, so eligibility starts the day after.`
+          : `Long-term after more than ${threshold} days held, for ${category}, on ${formatIsoDate(analytics.asOf.toISO())}.`
       }
       actions={<span className="text-xs text-(--fg-muted)">{rows.length} open lot{rows.length === 1 ? "" : "s"}</span>}
     >
@@ -109,12 +110,6 @@ export default function GoldLotLadder({
           </Table>
       )}
 
-      <p className="mt-3 text-xs text-(--fg-muted)">
-        Unrealised is measured against cash actually paid, so a lease-credited lot is worth
-        pure profit and reports no cost per {unit.toLowerCase()} — `null`, not zero, because a
-        credit had no price. These rows therefore sum to the profit above, not to the
-        book-basis figure.
-      </p>
     </Panel>
   );
 }

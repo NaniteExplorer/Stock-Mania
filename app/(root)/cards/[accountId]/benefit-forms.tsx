@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Field } from "@/components/ui/field";
+import { useKeptForm } from "@/ui/use-kept-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -30,6 +31,7 @@ export function LinkProductForm({
   choices: readonly { id: string; label: string; issuer: string }[];
 }) {
   const [state, action, pending] = React.useActionState<CardActionState | null, FormData>(linkCardProductAction, null);
+  const kept = useKeptForm(action, state);
   const options = React.useMemo(
     () => [
       { value: "", label: "Not matched" },
@@ -41,7 +43,7 @@ export function LinkProductForm({
   );
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+    <form {...kept} className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
       <input type="hidden" name="accountId" value={cardAccountId} />
       <Field name="productId" label="Which card is this?" error={state?.fieldErrors?.productId?.[0]}>
         {(props) => (
@@ -67,9 +69,10 @@ export function LogVisitForm({
   today: string;
 }) {
   const [state, action, pending] = React.useActionState<CardActionState | null, FormData>(logLoungeVisitAction, null);
+  const kept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-4 md:items-end">
+    <form {...kept} className="grid gap-4 md:grid-cols-4 md:items-end">
       <input type="hidden" name="accountId" value={cardAccountId} />
       <Field name="benefitKey" label="Lounge" error={errors.benefitKey?.[0]} required>
         {(props) => (

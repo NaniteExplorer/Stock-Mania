@@ -98,18 +98,16 @@ export default async function Page({
     <PageShell>
       <Masthead
         title="History"
+        subtitle={`Saved in the last ${months} months`}
+        hero={rupee(totalIncome.minus(totalExpense))}
         side={<span className="text-xs text-(--fg-secondary)">{financialYear.label}</span>}
       />
-      <p className="text-sm text-(--fg-secondary)">
-        Every month comes from your recorded transactions, at book value: holdings at what they cost, not at market. A backdated entry updates its month and every month after it.
-      </p>
-
       <KpiStrip>
         <Kpi label="Income" value={rupee(totalIncome)} detail={`Last ${months} months`} />
         <Kpi label="Expenses" value={rupee(totalExpense)} detail={`Last ${months} months`} />
-        <Kpi label="Saved" value={rupee(totalIncome.minus(totalExpense))} detail="Income less expenses" />
         <Kpi
           label="Book net worth change"
+          info="At book value: holdings count at what they cost, not at market price. A backdated entry updates its month and every month after it."
           value={
             points.length > 1
               ? rupee(points[points.length - 1].netWorth.minus(points[0].netWorth))
@@ -141,7 +139,7 @@ export default async function Page({
         />
       )}
 
-      <Panel title="Book to Total worth, today" description="Why this page's book figure differs from Total worth on the Dashboard and Worth.">
+      <Panel title="Book to Total worth, today" description="Why this differs from Total worth.">
         <Table aria-label="Book net worth to Total worth" density="compact">
           <TableCaption className="sr-only">Each difference between book net worth and Total worth today</TableCaption>
           <TableBody>

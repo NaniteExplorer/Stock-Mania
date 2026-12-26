@@ -18,7 +18,7 @@ export default async function NewFamilyRecordPage() {
   const [view, accounts] = await Promise.all([svc.list(userId), svc.payingAccounts(userId)]);
   return (
     <PageShell>
-      <Masthead title="Record a family payment" subtitle="Posts the payment to your ledger and files it under Family. Nothing here is added to your net worth except a real debt you owe." />
+      <Masthead title="Record a family payment" subtitle="Posts to your ledger under Family. Nothing is added to your net worth except a real debt you owe." />
       <Panel title="Details">
         <p className={styles.meta}><Link href="/family" className={styles.link}>Back to Family</Link></p>
         <RecordForm today={todayInIST().toISO()} relations={RELATION_OPTIONS} kinds={KIND_OPTIONS} names={view.names} accounts={accounts} />

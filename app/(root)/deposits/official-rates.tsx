@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { FormModal } from "@/components/ui/form-modal";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -19,20 +20,35 @@ import { useKeptForm } from "@/ui/use-kept-form";
  */
 const SCHEMES = ["PPF", "EPF"] as const;
 
-export default function OfficialRates({ rates, defaultScheme }: { rates: readonly OfficialRateView[] | null; defaultScheme: "PPF" | "EPF" }) {
+export default function OfficialRates({ rates, defaultScheme, inSheet = false }: {
+  rates: readonly OfficialRateView[] | null;
+  defaultScheme: "PPF" | "EPF";
+  /** A Sheet is a native modal dialog: a FormModal opened from it would sit underneath, unreachable. */
+  inSheet?: boolean;
+}) {
+  const [adding, setAdding] = React.useState(false);
   return (
     <>
       <p className={styles.lede}>
-        These rates apply to every PPF or EPF account in Kosh. A rate you set for one year on one account still takes priority. With no
-        rates saved for a scheme, Kosh uses its built-in table.
+        Used for every PPF and EPF account. A rate set on one account for a year wins. With none saved, Kosh uses its built-in table.
       </p>
       {rates === null ? (
         <p className={styles.error} role="alert">Official rates could not be loaded. Calculations are using the built-in table. Reload the page to try again.</p>
       ) : (
         SCHEMES.map((scheme) => <SchemeRates key={scheme} scheme={scheme} rates={rates.filter((r) => r.scheme === scheme)} />)
       )}
-      <h3 className={styles.legend}>Add an official rate</h3>
-      <AddOfficialRateForm defaultScheme={defaultScheme} />
+      {!inSheet ? (
+        <FormModal label="Add official rate" add title="Add an official rate" description="Applies to every account of that scheme.">
+          <AddOfficialRateForm defaultScheme={defaultScheme} />
+        </FormModal>
+      ) : adding ? (
+        <>
+          <AddOfficialRateForm defaultScheme={defaultScheme} />
+          <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>Done</Button>
+        </>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => setAdding(true)}>Add official rate</Button>
+      )}
     </>
   );
 }

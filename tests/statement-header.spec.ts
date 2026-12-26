@@ -150,11 +150,11 @@ check("but the bank's totals say otherwise", held.verdict.trust, "BROKEN");
 check("and the control check says which", held.verdict.controls.status, "MISMATCHED");
 checkTrue(
   "naming the closing balance the statement claims",
-  (held.verdict.controls.detail ?? "").includes("26000.00"),
+  (held.verdict.controls.detail ?? "").includes("₹26,000.00"),
 );
 checkTrue(
   "and the withdrawals it totalled, so the size of the hole is the diagnosis",
-  (held.verdict.controls.detail ?? "").includes("24000.00"),
+  (held.verdict.controls.detail ?? "").includes("₹24,000.00"),
 );
 
 const agreeing = withPrintedTotals(gap, Money.fromRupees("28000.00"), {

@@ -41,6 +41,7 @@
  * trusting it silently.
  */
 
+import { rupee } from "@/core/format";
 import { AppError, Err, NotFoundError, Ok, Result, UseCase, UserId } from "@/core/kernel";
 import { Money } from "@/core/money";
 import { Count } from "@/core/units";
@@ -746,7 +747,7 @@ export class GoldHoldingAnalytics implements UseCase<GoldAnalyticsInput, GoldAna
         : `${gst.unsplitBuys} purchase${gst.unsplitBuys === 1 ? " was" : "s were"} saved with one ` +
           `tax-inclusive charges figure, so the GST inside cannot be separated from platform, ` +
           `delivery or storage fees. Rather than back-solving a 3% share, it is left blank — the ` +
-          `tax is inside ${investedCost.toDecimalString()} of cash paid, and every figure here is ` +
+          `tax is inside ${rupee(investedCost)} of cash paid, and every figure here is ` +
           `already net of it. Re-enter those buys with GST on its own line to see it.`,
 
       breakEvenPricePerGram,

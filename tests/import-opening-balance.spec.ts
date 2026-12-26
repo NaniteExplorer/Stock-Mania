@@ -136,15 +136,15 @@ async function main() {
   // The numbers, not just the complaint: 90,000 assumed against 100 held.
   checkTrue(
     "it names the balance the statement assumes",
-    warnings.some((warning) => warning.includes("90000.00")),
+    warnings.some((warning) => warning.includes("₹90,000.00")),
   );
   checkTrue(
     "and the balance the ledger holds",
-    warnings.some((warning) => warning.includes("100.00")),
+    warnings.some((warning) => warning.includes("₹100.00")),
   );
   checkTrue(
     "and the difference between them",
-    warnings.some((warning) => warning.includes("89900.00")),
+    warnings.some((warning) => warning.includes("₹89,900.00")),
   );
 
   section("a statement that continues from where the ledger is");

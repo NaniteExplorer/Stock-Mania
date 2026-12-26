@@ -18,6 +18,7 @@
  * instalment, and no rupee is counted twice.
  */
 
+import { rupee } from "@/core/format";
 import { createHash } from "node:crypto";
 import { AppError, Clock, Err, NotFoundError, Ok, Result, UseCase, UserId, ValidationError } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
@@ -1861,7 +1862,7 @@ export class RecordPrepayment
     if (input.amount.isGreaterThan(outstanding)) {
       return Err(
         new ValidationError(
-          `${input.amount.toDecimalString()} is more than the ${outstanding.toDecimalString()} outstanding on ${input.paidOn.toISO()}.`,
+          `${rupee(input.amount)} is more than the ${rupee(outstanding)} outstanding on ${input.paidOn.toISO()}.`,
         ),
       );
     }
@@ -2369,8 +2370,8 @@ export function buildSipPlan(
     if (yearly.isGreaterThan(PPF_YEAR_MAX)) {
       return Err(
         new ValidationError(
-          `${yearly.toDecimalString()} a year is over the PPF limit of ${PPF_YEAR_MAX.toDecimalString()} a financial year.`,
-          { amount: [`At most ${PPF_YEAR_MAX.toDecimalString()} a year`] },
+          `${rupee(yearly)} a year is over the PPF limit of ${rupee(PPF_YEAR_MAX)} a financial year.`,
+          { amount: [`At most ${rupee(PPF_YEAR_MAX)} a year`] },
         ),
       );
     }

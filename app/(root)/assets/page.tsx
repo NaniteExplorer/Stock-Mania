@@ -5,7 +5,8 @@ import { Money } from "@/core/money";
 import { todayInIST } from "@/core/time/today";
 import { count, rupee, unknown, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormModal } from "@/components/ui/form-modal";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, BadgeCell, FigureCell, TextCell, UnknownCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -81,21 +82,24 @@ export default async function Page() {
     <PageShell>
       <Masthead
         title="Assets"
-        subtitle="Property, vehicles and other purchases, valued by dated assertion rather than by a market quote."
         hero={total ? rupee(total) : unknown("No asset has a valuation yet")}
+        side={
+          <FormModal label="Add asset" add variant="default" id="add-asset" title="Add an asset" description="Counts towards net worth. No money moves.">
+            <AddAssetForm />
+          </FormModal>
+        }
       />
       <p className="text-sm text-(--fg-secondary)"><Link href="/family" className="hover:underline">Bought for family — items held by family members, not counted here →</Link></p>
 
       <KpiStrip>
-        <Kpi label="Asserted value" value={total ? rupee(total) : unknown("Nothing valued")} detail="Latest valuation of each asset" />
         <Kpi label="Assets" value={count(records.length)} detail={`${count(records.length - valued.length)} not yet valued`} />
-        <Kpi label="Stale valuations" value={count(stale)} detail="Older than their source's shelf life" />
+        <Kpi label="Stale valuations" value={count(stale)} detail="Worth updating" />
         <Kpi label="Last revalued" value={lastRevalued ? (lastRevalued.toISO() as Figure) : unknown("Never")} detail="Most recent assertion" />
       </KpiStrip>
 
       {records.length === 0 ? (
         <Banner title="No assets yet">
-          <p>Add a flat, a vehicle or another major purchase below. Its value is whatever was last asserted, with the source and date beside it.</p>
+          <p>Add a flat, a vehicle or another major purchase.</p>
         </Banner>
       ) : (
         <Panel title="Your assets" flush>
@@ -114,6 +118,7 @@ export default async function Page() {
             <TableBody>
               {rows.map(({ record, latest, modelled }) => {
                 const id = record.asset.id.value;
+                const acquisition = acquisitions.get(id);
                 return (
                   <TableRow key={id}>
                     <TextCell secondary={record.asset.purchase ? `Bought ${formatIsoDate(record.asset.purchase.on.toISO())} for ${rupee(record.asset.purchase.price)}` : undefined}>
@@ -131,6 +136,36 @@ export default async function Page() {
                       ? <FigureCell value={modelled.value} title={`${modelled.model}: ${modelled.terms}. ${modelled.basis}`} />
                       : <TextCell className="text-right">—</TextCell>}
                     <ActionCell className="text-right">
+                      <FormModal label="Manage" title={`Manage ${record.asset.displayName}`} description="Earlier values are kept as history." variant="ghost" triggerLabel={`Manage ${record.asset.displayName}`}>
+                        <div className="grid gap-6">
+                          <section aria-label={`New valuation for ${record.asset.displayName}`} className="grid gap-2">
+                            <h3 className="text-sm font-medium">New value</h3>
+                            <ValuationForm accountId={id} name={record.asset.displayName} />
+                          </section>
+                          <section aria-label={`Purchase link for ${record.asset.displayName}`} className="grid gap-2">
+                            <h3 className="text-sm font-medium">Purchase</h3>
+                            {acquisition ? (
+                              <div className="flex flex-wrap items-center gap-3 text-sm">
+                                <p>
+                                  Paid by <span className="font-medium">{acquisition.description}</span> on{" "}
+                                  <span className="tabular-nums">{formatIsoDate(acquisition.on.toISO())}</span> for{" "}
+                                  <span className="tabular-nums">{rupee(acquisition.cost)}</span>.
+                                </p>
+                                <form action={unlinkAcquisitionAction}>
+                                  <input type="hidden" name="accountId" value={id} />
+                                  <Button type="submit" variant="ghost" size="sm" aria-label={`Unlink the purchase of ${record.asset.displayName}`}>Unlink</Button>
+                                </form>
+                              </div>
+                            ) : (
+                              <LinkAcquisitionForm accountId={id} name={record.asset.displayName} candidates={candidates} />
+                            )}
+                          </section>
+                          <section aria-label={`Depreciation model for ${record.asset.displayName}`} className="grid gap-2">
+                            <h3 className="text-sm font-medium">Depreciation model</h3>
+                            <ModelForm accountId={id} name={record.asset.displayName} defaults={modelDefaults(record.model)} />
+                          </section>
+                        </div>
+                      </FormModal>
                       {/* Two-step confirm without a client island: open the disclosure, then confirm. */}
                       <details className="inline-block">
                         <summary className="cursor-pointer list-none text-sm text-(--fg-muted) hover:text-(--fg) focus-brand" aria-label={`Remove ${record.asset.displayName}`}>Remove</summary>
@@ -147,44 +182,6 @@ export default async function Page() {
           </Table>
         </Panel>
       )}
-
-      {records.map((record) => {
-        const id = record.asset.id.value;
-        const acquisition = acquisitions.get(id);
-        return (
-          <Panel key={id} title={`Manage ${record.asset.displayName}`} description="A new valuation is a dated assertion; earlier ones are kept as history.">
-            <div className="grid gap-6">
-              <ValuationForm accountId={id} name={record.asset.displayName} />
-              <section aria-label={`Purchase link for ${record.asset.displayName}`} className="grid gap-2">
-                <h3 className="text-sm font-medium">Purchase</h3>
-                {acquisition ? (
-                  <div className="flex flex-wrap items-center gap-3 text-sm">
-                    <p>
-                      Paid by <span className="font-medium">{acquisition.description}</span> on{" "}
-                      <span className="tabular-nums">{formatIsoDate(acquisition.on.toISO())}</span> for{" "}
-                      <span className="tabular-nums">{rupee(acquisition.cost)}</span>.
-                    </p>
-                    <form action={unlinkAcquisitionAction}>
-                      <input type="hidden" name="accountId" value={id} />
-                      <Button type="submit" variant="ghost" size="sm" aria-label={`Unlink the purchase of ${record.asset.displayName}`}>Unlink</Button>
-                    </form>
-                  </div>
-                ) : (
-                  <LinkAcquisitionForm accountId={id} name={record.asset.displayName} candidates={candidates} />
-                )}
-              </section>
-              <section aria-label={`Depreciation model for ${record.asset.displayName}`} className="grid gap-2">
-                <h3 className="text-sm font-medium">Depreciation model</h3>
-                <ModelForm accountId={id} name={record.asset.displayName} defaults={modelDefaults(record.model)} />
-              </section>
-            </div>
-          </Panel>
-        );
-      })}
-
-      <Panel title="Add an asset" description="Adds the asset to your net worth. A valuation is your estimate; it doesn't move money.">
-        <AddAssetForm />
-      </Panel>
     </PageShell>
   );
 }

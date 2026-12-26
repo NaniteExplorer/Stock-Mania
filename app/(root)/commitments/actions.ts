@@ -58,5 +58,6 @@ export async function createCommitmentAction(_previous: ActionState | null, form
   }
 
   revalidatePath("/commitments");
+  revalidatePath("/accounts");
   return ok(`${input.name} added.`);
 }

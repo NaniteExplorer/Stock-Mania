@@ -159,7 +159,7 @@ checkTrue(
 checkTrue("asks where sale proceeds land", form.includes('label="Proceeds to"'));
 checkTrue(
   "says no money leaves an account when buying",
-  form.includes("does not move money out of any account"),
+  form.includes("No money leaves your account here") && form.includes("the same money is counted twice"),
 );
 
 section("metal lane reachable from the page");

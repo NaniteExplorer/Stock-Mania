@@ -181,7 +181,7 @@ export default async function ComparePage({
 
       <Panel
         title="Choose what to compare"
-        description="The selection lives in the address, so a comparison you like is a link you can keep."
+        description="Bookmark this page to keep a comparison."
       >
         <form method="get" className="space-y-4">
           <fieldset>

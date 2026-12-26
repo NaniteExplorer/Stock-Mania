@@ -80,16 +80,14 @@ function Verbs() {
 export function CommitmentsView({ state, form }: { state: CommitmentsState; form: ReactNode }) {
   if (state.kind === "empty") {
     return <Page>
-      <Masthead title="Commitments" />
+      <Masthead title="Commitments" side={form} />
       <Banner title="No commitments yet"><p>No commitments yet. Add subscriptions, plans and fees that renew.</p></Banner>
-      <Section heading="Add a commitment" />
-      {form}
     </Page>;
   }
   const { model } = state;
   return <Page>
     <Masthead title="Commitments" hero={model.perMonth}
-      side={<><MastFigure label="Per year" value={model.perYear} /><MastFigure label="Auto-renewing per month" value={model.autoRenewingPerMonth} /></>} />
+      side={<><MastFigure label="Per year" value={model.perYear} /><MastFigure label="Auto-renewing per month" value={model.autoRenewingPerMonth} />{form}</>} />
     <Section heading="Renewing soon" />
     <RenewingSoon rows={model.renewing} />
     <Section heading="All commitments" />
@@ -112,7 +110,5 @@ export function CommitmentsView({ state, form }: { state: CommitmentsState; form
         </Panel>
       </div>
     </details>}
-    <Section heading="Add a commitment" />
-    {form}
   </Page>;
 }

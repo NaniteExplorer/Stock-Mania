@@ -64,7 +64,7 @@ export default async function WorthPage({ searchParams }: { searchParams: Promis
     <PageShell>
       <Masthead
         title="Worth"
-        subtitle="Bank, deposits, investments and liabilities together. Each item counts by the horizon you gave it."
+        subtitle="Short and Mid, less near-term liabilities. Long is not included."
         hero={rupee(b.net)}
       />
       {familyCount > 0 && <p className="text-sm text-(--fg-secondary)"><Link href="/family" className="hover:underline">Bought for family: {count(familyCount, familyCount === 1 ? "item" : "items")} · not counted →</Link></p>}

@@ -41,6 +41,7 @@
  * be the only one in the file outside `xirr()`.
  */
 
+import { rupee } from "@/core/format";
 import { AppError, Err, NotFoundError, Ok, Result, UseCase, UserId } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
 import { Count } from "@/core/units";
@@ -382,7 +383,7 @@ function assessCapitalGain(
       shortTermGain,
       note:
         termNote +
-        (exemption ? ` The first ${exemption.toDecimalString()} of long-term gain is exempt.` : "") +
+        (exemption ? ` The first ${rupee(exemption)} of long-term gain is exempt.` : "") +
         " Losses net within a term and are not carried forward.",
     },
   };
@@ -695,7 +696,7 @@ export class GoldBenchmarkReplay implements UseCase<GoldBenchmarkInput, GoldBenc
       unavailable,
       assumptions,
       basis:
-        `Each row receives the same ${invested.toDecimalString()} on the same ${outflows.length} ` +
+        `Each row receives the same ${rupee(invested)} on the same ${outflows.length} ` +
         `dates you actually paid it, and holds to ${input.asOf.toISO()}. Sales and lease credits ` +
         "are excluded from every row — including your own — so the lines answer one question: " +
         "what would this money have become in each vehicle? That makes the return here a " +

@@ -207,3 +207,6 @@ body { font-family: var(--sans); background-color: var(--bg-canvas); color: var(
   }
   .sk { animation: none !important; background: var(--skel-a); }
 }
+
+/* Hidden amounts: a selection paints above the mask and would show them. Fields stay selectable. */
+html[data-amounts] body { -webkit-user-select: none; user-select: none; }

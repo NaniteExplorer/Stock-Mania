@@ -1,6 +1,9 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import UserDropdown from "@/components/UserDropdown";
 import { BrandMark } from "@/components/Logo";
+import AmountPrivacy from "@/components/AmountPrivacy";
+import QuickSearch from "@/components/QuickSearch";
 import { User } from "better-auth";
 import { Home, Plus } from "lucide-react";
 import styles from "@/ui/shell/shell.module.css";
@@ -14,12 +17,14 @@ import styles from "@/ui/shell/shell.module.css";
  * data is entered or imported), and the bell was never wired to anything. A dead
  * affordance is worse than an absent one.
  *
- * The palette returns in Phase 2 over the transaction register, where it has
- * something real to search — `components/ui/command.tsx` and `cmdk` are kept for it.
+ * Search is back as `QuickSearch`, over pages only (DESIGN D6). `AmountPrivacy` masks
+ * amounts on screen; the layout passes the remembered choice.
+ *
+ * `sync` is the Wallet sync slot, filled by the signed-in layout.
  *
  * Quick add is the outlined square variant: the lime CTA is reserved for page heroes.
  */
-const Header = ({ user }: { user: User }) => {
+const Header = ({ user, sync, amountsHidden = false }: { user: User; sync?: ReactNode; amountsHidden?: boolean }) => {
   return (
     <header className={styles.header}>
       {/* Mobile brand — the sidebar that normally carries it is hidden here. */}
@@ -32,6 +37,9 @@ const Header = ({ user }: { user: User }) => {
           <Home className="h-4 w-4" aria-hidden="true" />
           <span className={styles.homeLinkText}>Home</span>
         </Link>
+        <QuickSearch />
+        <AmountPrivacy initialHidden={amountsHidden} />
+        {sync}
         <Link href="/accounts" className={styles.quickAdd}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           Quick add

@@ -64,7 +64,7 @@ function HistoryBody({ view, proposals, choices, masked, catalogCurrent, today }
       ? <p className={styles.line}>No credit cards yet. Add a card account and its history starts here.</p>
       : <>
         {view.intervals.length === 0 || live.length === 0 && view.intervals.every((iv) => iv.tier === null)
-          ? <p className={styles.line}>No card events yet. Record when a card was opened, or review the suggested dates below.</p>
+          ? <p className={styles.line}>No card events yet. Record when a card was opened, or review the suggested dates.</p>
           : <AccessTierStepChart intervals={view.intervals} events={live} asOf={view.asOf} masked={masked} />}
         {view.intervals.length > 0 && <details className={styles.details}>
           <summary>Table view</summary>
@@ -80,11 +80,8 @@ function HistoryBody({ view, proposals, choices, masked, catalogCurrent, today }
           <ul className={styles.monthsList} aria-label="Months at each tier">{ACCESS_TIERS.map((t) => <li key={t}><span>{TIER_LABEL[t]}</span><span>{view.monthsAtTier[t]} mo</span></li>)}</ul>
         </details>}
 
-        {!readOnly && proposals.length > 0 && <section className={styles.sub} aria-labelledby="ath-review">
-          <h3 id="ath-review" className={styles.subTitle}>Review suggested dates ({proposals.length})</h3>
-          <p className={styles.meta}>Worked out from your entries. Accept them in one go; you can undo.</p>
-          <BackfillReview proposals={proposals} choices={choices} today={today} />
-        </section>}
+        {/* Always mounted: accepting every suggestion empties the list, and Undo must outlive it. */}
+        {!readOnly && <BackfillReview proposals={proposals} choices={choices} today={today} />}
 
         <section className={styles.sub} aria-labelledby="ath-events">
           <h3 id="ath-events" className={styles.subTitle}>Card events</h3>

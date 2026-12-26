@@ -98,7 +98,7 @@ function Drawdown({ view }: { view: DrawdownView }) {
 }
 
 function Macro({ rows, missing }: { rows: readonly MacroRow[]; missing: readonly string[] }) {
-  return <Panel title="Macro levels" description="Levels with their percentile against their own history and that history's range. Keyless sources only.">
+  return <Panel title="Macro levels" description="Each level against its own history.">
     <Table density="compact">
       <TableHeader><TableRow><TableHead>Series</TableHead><TableHead>Level</TableHead><TableHead>As of</TableHead><TableHead>Percentile, own history</TableHead><TableHead>Source</TableHead></TableRow></TableHeader>
       <TableBody>
@@ -146,7 +146,7 @@ export function SignalsScreen({ view }: { view: SignalsView }) {
     <Section heading="Market context" />
     <Drawdown view={view.drawdown} />
     <Macro rows={view.macro} missing={view.missing} />
-    <Panel title="FII/DII flows" description="Daily net figures for the last 30 sessions, with the month's cumulative figure. Flows, not sentiment.">
+    <Panel title="FII/DII flows" description="Last 30 sessions, daily net.">
       <UnknownFigure value={view.flows} reasonId="flows-unknown" />
     </Panel>
   </Page>;

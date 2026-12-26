@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { ActionState } from "./action-state";
+import { useReportToModal } from "./form-modal-context";
 
 export type ServerAction = (
   previous: ActionState | null,
@@ -86,6 +87,9 @@ export function ActionForm({
   // server with no decision at all.
   const submitter = React.useRef<HTMLElement | null>(null);
 
+  // The toast below already confirms, so the modal closes without a second one.
+  const modal = useReportToModal(state, { quiet: true });
+
   React.useEffect(() => {
     // useActionState keeps the last result forever; without this guard the
     // toast re-fires on every unrelated re-render of the parent table.
@@ -95,7 +99,7 @@ export function ActionForm({
       formRef.current?.reset();
       if (!quiet) toast.success(state.message);
     } else {
-      toast.error(state.message);
+      toast.error(state.message, { description: Object.values(state.fieldErrors ?? {}).flat()[0] });
     }
     onResult?.(state);
   }, [state, quiet, onResult]);
@@ -111,6 +115,7 @@ export function ActionForm({
       event.preventDefault();
       const form = event.currentTarget;
       const data = new FormData(form, pressed instanceof HTMLElement ? pressed : null);
+      modal?.setBusy(true);
       React.startTransition(() => formAction(data));
       return;
     }

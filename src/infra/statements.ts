@@ -21,6 +21,7 @@
  * `domain/banking.ts`.
  */
 
+import { rupee } from "@/core/format";
 import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { Ordinal } from "@/core/units";
@@ -1505,8 +1506,8 @@ export function withPrintedTotals(
     const read = parsed.verdict.closingBalance;
     if (!read.equals(printedClosing)) {
       disagreements.push(
-        `the statement prints a closing balance of ${printedClosing.toDecimalString()}, ` +
-          `but the rows read end at ${read.toDecimalString()}`,
+        `the statement prints a closing balance of ${rupee(printedClosing)}, ` +
+          `but the rows read end at ${rupee(read)}`,
       );
     }
   }
@@ -1522,14 +1523,14 @@ export function withPrintedTotals(
     const credit = sum("CREDIT");
     if (!debit.equals(printedTotals.debit)) {
       disagreements.push(
-        `the statement totals its withdrawals at ${printedTotals.debit.toDecimalString()}, ` +
-          `but the rows read total ${debit.toDecimalString()}`,
+        `the statement totals its withdrawals at ${rupee(printedTotals.debit)}, ` +
+          `but the rows read total ${rupee(debit)}`,
       );
     }
     if (!credit.equals(printedTotals.credit)) {
       disagreements.push(
-        `the statement totals its deposits at ${printedTotals.credit.toDecimalString()}, ` +
-          `but the rows read total ${credit.toDecimalString()}`,
+        `the statement totals its deposits at ${rupee(printedTotals.credit)}, ` +
+          `but the rows read total ${rupee(credit)}`,
       );
     }
   }
@@ -1566,8 +1567,8 @@ export function describeBreaks(verdict: StatementVerdict, limit = 3): string {
     .slice(0, limit)
     .map(
       (brk) =>
-        `row ${brk.rowIndex} (printed ${brk.printed.toDecimalString()}, ` +
-        `movements imply ${brk.expected.toDecimalString()})`,
+        `row ${brk.rowIndex} (printed ${rupee(brk.printed)}, ` +
+        `movements imply ${rupee(brk.expected)})`,
     )
     .join("; ");
 }

@@ -16,6 +16,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { rupee } from "@/core/format";
+import { Currency, Money } from "@/core/money";
 import { Chart, LineSeries, type SeriesPoint } from "@/ui/charts";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 
@@ -149,6 +151,7 @@ export default function GoldProfitChart({
   }
 
   // One attempt per mount. A failed fetch leaves the message, not a retry loop.
+  const money = (minor: number | null) => (minor === null ? "—" : rupee(Money.fromMinor(minor, Currency.of(currency))));
   const shouldPreload = Boolean(instrumentId) && points.length > 0 && rated < 2;
   const preloadStarted = React.useRef(false);
   React.useEffect(() => {
@@ -170,7 +173,7 @@ export default function GoldProfitChart({
       {!empty && controls}
       <Chart
         title="Profit across the years"
-        subtitle="Month end, split by source: what the gold price made, and what the lease paid in grams. The two add to the total exactly."
+        subtitle="Month end: gold price gain plus lease interest."
         series={PROFIT_SERIES}
         height={300}
         empty={empty}
@@ -196,13 +199,13 @@ export default function GoldProfitChart({
                       {point.leaseGrams}g
                     </TableCell>
                     <TableCell className="tnum text-right text-(--fg-secondary)">
-                      {point.investedMinor}
+                      {money(point.investedMinor)}
                     </TableCell>
                     <TableCell className="tnum text-right text-(--fg-secondary)">
-                      {point.marketValueMinor ?? "—"}
+                      {money(point.marketValueMinor)}
                     </TableCell>
                     <TableCell className="tnum text-right text-(--fg)">
-                      {point.totalProfitMinor ?? "—"}
+                      {money(point.totalProfitMinor)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -217,7 +220,7 @@ export default function GoldProfitChart({
         <>
           <Chart
             title="Gold rate per gram"
-            subtitle="The price that drives the line above. A gap is a month with no published rate, not a month at zero."
+            subtitle="A gap is a month with no published rate."
             series={[{ id: "rate", label: "Rate / gram" }]}
             height={200}
             tableView={() => (
@@ -234,7 +237,7 @@ export default function GoldProfitChart({
                     <TableRow key={point.month} className="border-b border-(--border)/50 last:border-0">
                       <TableCell className="text-(--fg-secondary)">{point.month}</TableCell>
                       <TableCell className="tnum text-right text-(--fg-secondary)">
-                        {point.rateMinor ?? "—"}
+                        {money(point.rateMinor)}
                       </TableCell>
                     </TableRow>
                   ))}

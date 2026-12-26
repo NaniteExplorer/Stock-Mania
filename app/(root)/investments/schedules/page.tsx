@@ -6,8 +6,9 @@ import { count, percentage, rupee } from "@/core/format";
 import type { CalendarDate } from "@/core/time";
 import type { Instalment, InstalmentStatus, ScheduleState, StepUp } from "@/domain/contribution-schedule";
 import type { ScheduleView } from "@/app/investment-plans.usecases";
-import { Page as Shell, Masthead, KpiStrip, Kpi, Panel } from "@/components/ui/page-shell";
+import { Page as Shell, Masthead, KpiStrip, Kpi } from "@/components/ui/page-shell";
 import { Banner } from "@/components/ui/banner";
+import { FormModal } from "@/components/ui/form-modal";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -76,11 +77,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   if (view.schedules.length === 0) {
     return (
       <Shell>
-        <Masthead title="Schedules" />
+        <Masthead title="Schedules" side={<NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />} />
         <Banner title="No schedules yet">
           <p>Add a SIP, RD or NPS / PPF / EPF autopay once and each instalment posts itself on its due date.</p>
         </Banner>
-        <NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />
       </Shell>
     );
   }
@@ -94,6 +94,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         title="Schedules"
         subtitle={`Every month, on autopilot · ${count(active)} active · ${count(states("PAUSED"))} paused · ${count(states("STOPPED"))} stopped`}
         hero={rupee(view.monthlyCommitted, 0)}
+        side={<NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />}
       />
 
       <KpiStrip>
@@ -137,7 +138,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         {managed && <ManagePanel view={managed} today={today} />}
       </div>
 
-      <NewScheduleForm accounts={assetAccounts} funds={funds} today={today} />
     </Shell>
   );
 }
@@ -284,7 +284,7 @@ function ManagePanel({ view, today }: { view: ScheduleView; today: CalendarDate 
 
 function NewScheduleForm({ accounts, funds, today }: { accounts: readonly { id: string; name: string }[]; funds: readonly { id: string; name: string }[]; today: CalendarDate }) {
   return (
-    <Panel title="New schedule" description="A SIP, RD or retirement autopay. It posts on each due date.">
+    <FormModal label="Add schedule" add variant="default" id="add-schedule" title="New schedule" description="A SIP, RD or retirement autopay. It posts on each due date.">
       {accounts.length === 0 ? (
         <p className={styles.meta}>Open an asset account first — a schedule pays into one. <Link href="/accounts">Go to accounts</Link></p>
       ) : (
@@ -344,6 +344,6 @@ function NewScheduleForm({ accounts, funds, today }: { accounts: readonly { id: 
           <Checkbox name="autoConfirm" label="Auto-confirm each instalment (cash schedules only)" />
         </ActionForm>
       )}
-    </Panel>
+    </FormModal>
   );
 }

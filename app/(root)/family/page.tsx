@@ -35,7 +35,7 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
 
   return (
     <PageShell>
-      <Masthead title="Family" subtitle="Spending on family, things they hold that you paid for, and debts you took on for them — kept apart from your own spending." />
+      <Masthead title="Family" subtitle="What you spend on, buy for and owe for family." />
 
       <section className={styles.card} aria-labelledby="family-total">
         <p className={styles.eyebrow}>Bought for family</p>

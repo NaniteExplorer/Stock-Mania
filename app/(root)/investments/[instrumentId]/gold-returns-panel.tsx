@@ -33,7 +33,8 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
   return (
     <Panel
       title="Money-weighted return"
-      description={`XIRR on the cash actually paid and received, ACT/365F, closed at the ${rateLabel}. Grams credited by a lease settle no cash account, so they are not a cashflow — they arrive inside the closing value, as grams that cost nothing.`}
+      description="Yearly return on the cash you put in."
+      info={`XIRR on the cash paid and received, ACT/365F, closed at the ${rateLabel}. Lease grams are not a cashflow: they count in the closing value, at no cost.`}
       actions={
         <span className="text-xs text-(--fg-muted)">
           {priced ? `Priced ${priced}` : "No price"} · {rateLabel}
@@ -53,7 +54,8 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
         <Kpi
           label="Return p.a. (gold price only)"
           value={xirrFigure(analytics.priceXirr)}
-          detail="The same flows closed at the value of the bought grams alone. The gap to the blended figure is the rent the lease paid."
+          detail="Without lease interest"
+          info="The same cashflows, valued on the bought grams alone. The gap to the blended figure is what the lease earned."
         />
         <Kpi
           label={`Break-even ${rateLabel} / gram`}
@@ -62,7 +64,7 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
               ? rupee(analytics.breakEvenPricePerGram.toMoney())
               : unknown("Needs recorded purchases and grams still held.")
           }
-          detail={analytics.breakEvenPricePerGram ? "Cash paid ÷ grams held. Below this a sale loses money." : undefined}
+          detail={analytics.breakEvenPricePerGram ? "Below this, selling loses money" : undefined}
         />
         <Kpi
           label="Benchmark must print"
@@ -74,8 +76,8 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
           detail={
             analytics.benchmarkBreakEvenPricePerGram
               ? hasSpread
-                ? `The published rate has to clear break-even by the ${analytics.sellSpread.toFixed(2)}% spread before a sale does.`
-                : "No buy-back spread is recorded, so this equals the break-even rate."
+                ? `Break-even plus the ${analytics.sellSpread.toFixed(2)}% spread`
+                : "Same as break-even: no spread set"
               : undefined
           }
         />
@@ -107,12 +109,12 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
           <p className="mt-3 text-xs text-(--fg-muted)">
             {analytics.leaseShareOfProfit
               ? `${formatPercent(analytics.leaseShareOfProfit)} of the profit is rent, not price.`
-              : "The two halves add to the total by construction."}
+              : "Price plus lease interest."}
           </p>
         </div>
 
         <div className="border border-(--border) p-4">
-          <h3 className="text-sm font-semibold text-(--fg)">Costs, shown as they are — negative</h3>
+          <h3 className="text-sm font-semibold text-(--fg)">Costs</h3>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex items-baseline justify-between gap-3">
               <dt className="text-(--fg-secondary)">
@@ -125,30 +127,27 @@ export default function GoldReturnsPanel({ analytics }: { analytics: GoldAnalyti
               </dt>
               <dd className="tnum text-(--warn)">
                 {hasSpread && analytics.spreadCost
-                  ? `−${analytics.spreadCost.toDecimalString()}`
+                  ? `−${rupee(analytics.spreadCost)}`
                   : "Not recorded"}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-3 border-t border-(--border) pt-2">
               <dt className="text-(--fg-secondary)">GST paid on purchases · inside all-in cost</dt>
               <dd className="tnum text-(--fg-secondary)">
-                {analytics.gstPaid ? `−${analytics.gstPaid.toDecimalString()}` : "Not separable"}
+                {analytics.gstPaid ? `−${rupee(analytics.gstPaid)}` : "Not separable"}
               </dd>
             </div>
           </dl>
           {!hasSpread && (
             <p className="mt-2 text-xs text-(--fg-muted)">
-              No buy-back spread is recorded for this platform, so every figure above is valued
-              at the published benchmark and is optimistic by whatever the platform actually
-              discounts. Set the spread on the platform to make these realisable.
+              No buy-back spread set, so these figures are optimistic.
             </p>
           )}
           {!analytics.gstPaid && analytics.gstPaidReason && (
             <p className="mt-2 text-xs text-(--fg-muted)">{analytics.gstPaidReason}</p>
           )}
           <p className="mt-3 border-t border-(--border) pt-3 text-xs text-(--fg-muted)">
-            The spread is already netted off the profit opposite — it is itemised here so the
-            drag is visible, not added a second time.
+            Already taken off the profit shown.
           </p>
         </div>
       </div>

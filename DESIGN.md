@@ -47,6 +47,8 @@ strength steps.
 
 ### 1.1a Page scales — the Elevation Pass *(D.1.s, 2026-10-24)*
 
+> **Amended 2026-12-26 (owner, calm pass):** hero and KPI figures are serif; every figure in a table stays mono.
+
 **Status: binding.** These supersede the Institutional Shell's page typography, spacing
 and structural border application, and **nothing else**. Component geometry — control
 heights, radius binding, the five border strengths — stays with Control Bench and §1.1
@@ -815,6 +817,11 @@ right and this table is corrected.**
 | `Panel` | `.panel`, `.panel-h`, `.panel-b` | `title`, optional `description` (max 74ch), optional `actions`, `children`. Radius `--r-4` (§1.1). A `flush` variant drops `.panel-b` padding **for a table only**, because the table rows supply their own `--cell-pad`. |
 | `Columns` | `.two` | Two equal columns, **`gap: 32px`** (Elevation After overrides `.two` to 32px; corrected 2026-10-28, Codex found it); one column below the phone breakpoint. Two only. A third column is a design question, not a prop. |
 | `ChartPanel` | `.panel` + §8 | A `Panel` whose body is a chart. **Requires `summary`**: a text statement of what the chart shows, rendered for assistive technology. Covers every §5 state itself, so a chart cannot ship with only its happy path. |
+
+**Calm pass, 2026-12-26.** `Panel` and `ChartPanel` take `info`: method text goes behind the (i), while
+`description` is for a short line the reader needs. Warnings, refusals and advisories never move into `info`.
+Entry forms on list, detail and settings pages open in `FormModal` (`components/ui/form-modal.tsx`) from a
+button: it closes on save, keeps typed values on refusal, ignores outside clicks and cannot close mid-save.
 
 **Figures and the unknown — the API behind "never a raw string"** *(2026-10-28, answering Codex)*.
 A prop typed `string` cannot tell a formatted figure from any other text, so the rule needs a type:

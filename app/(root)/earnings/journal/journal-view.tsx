@@ -104,7 +104,7 @@ function EntriesTable({ view }: { view: JournalView }) {
 export function JournalScreen({ view, search, form }: { view: JournalView; search: JournalSearch; form: ReactNode }) {
   const l = view.lifetime;
   return <Page>
-    <Masthead title="Money journal" subtitle={<>{NOT_IN_NET_WORTH}. Lifetime in-hand money in{l.span ? `, ${l.span}` : ""}.</>} hero={l.receivedNet} side={<>
+    <Masthead title="Money journal" subtitle={<>{NOT_IN_NET_WORTH}. Lifetime in-hand money in{l.span ? `, ${l.span}` : ""}.</>} hero={l.receivedNet} side={<>{form}
       <MastFigure label="Major spends" value={l.spentFull} />
       <MastFigure label="Left after major spends" value={l.left} />
       <MastFigure label="Recorded" value={l.entries} />
@@ -197,7 +197,6 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
           {EntriesTable({ view })}
         </Panel>}
 
-    <div id="add-entry"><Panel title="Add an entry" description="Date, direction, category and amount are enough. Investments (SIPs, FDs) are not major spends.">{form}</Panel></div>
 
     {view.removed.length > 0 && <Panel title="Removed entries" description="Removed entries are kept and can be restored.">
       <ol className={styles.bars}>{view.removed.map((r) => <li key={r.id}><span>{r.title}<span className={styles.meta}> · {r.on} · {r.amount}</span></span><RestoreEntryButton id={r.id} title={r.title} /></li>)}</ol>
@@ -207,12 +206,11 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
 
 export function JournalEmpty({ form, removed }: { form: ReactNode; removed: JournalView["removed"] }) {
   return <Page>
-    <Masthead title="Money journal" subtitle={NOT_IN_NET_WORTH} />
+    <Masthead title="Money journal" subtitle={NOT_IN_NET_WORTH} side={form} />
     <JournalTabs current="journal" />
     <Banner title="Your journal is empty. Add your first salary, bonus or major purchase.">
       <p>It is a lifetime record kept beside the ledger. It never changes your balances or net worth.</p>
     </Banner>
-    <div id="add-entry"><Panel title="Add an entry" description="Date, direction, category and amount are enough.">{form}</Panel></div>
     {removed.length > 0 && <Panel title="Removed entries" description="Removed entries are kept and can be restored.">
       <ol className={styles.bars}>{removed.map((r) => <li key={r.id}><span>{r.title}<span className={styles.meta}> · {r.on} · {r.amount}</span></span><RestoreEntryButton id={r.id} title={r.title} /></li>)}</ol>
     </Panel>}

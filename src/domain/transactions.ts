@@ -40,6 +40,7 @@
  * so `domain/` never imports `infra/`.
  */
 
+import { rupee } from "@/core/format";
 import { Count, Days, Months, Ordinal } from "@/core/units";
 import { AggregateRoot, DomainError, Entity, UniqueId, UserId, newUuid } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
@@ -1805,8 +1806,8 @@ export class Sell extends Transaction<SellDetails> {
     if (this.details.deductibleCharges.isGreaterThan(this.details.charges)) {
       throw new DomainError(
         "LEDGER_SELL_DEDUCTIBLE_EXCEEDS_TOTAL",
-        `Deductible charges (${this.details.deductibleCharges.toDecimalString()}) cannot exceed ` +
-          `total charges (${this.details.charges.toDecimalString()}). STT is a charge that is not deductible.`,
+        `Deductible charges (${rupee(this.details.deductibleCharges)}) cannot exceed ` +
+          `total charges (${rupee(this.details.charges)}). STT is a charge that is not deductible.`,
       );
     }
     this.assertUsable(this.details.holding, this.details.proceeds.currency);
@@ -1917,7 +1918,7 @@ abstract class Receipt extends Transaction<ReceiptDetails> {
     if (!gross.isPositive) {
       throw new DomainError(
         "LEDGER_RECEIPT_NOT_POSITIVE",
-        `A ${this.kind} must be a positive amount, got ${gross.toDecimalString()}.`,
+        `A ${this.kind} must be a positive amount, got ${rupee(gross)}.`,
       );
     }
     const tds = taxDeductedAtSource ?? Money.zero(gross.currency);
@@ -1927,7 +1928,7 @@ abstract class Receipt extends Transaction<ReceiptDetails> {
     if (tds.isGreaterThanOrEqual(gross) && !tds.isZero) {
       throw new DomainError(
         "LEDGER_RECEIPT_TDS_EXCEEDS_GROSS",
-        `Tax deducted (${tds.toDecimalString()}) cannot be the whole of a ${gross.toDecimalString()} receipt.`,
+        `Tax deducted (${rupee(tds)}) cannot be the whole of a ${rupee(gross)} receipt.`,
       );
     }
     if (tds.isPositive && !tdsAccount) {

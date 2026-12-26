@@ -7,6 +7,7 @@ import type { Money } from "@/core/money";
 import { count, rupee } from "@/core/format";
 import { categoryLabel } from "./category-label";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
@@ -54,16 +55,21 @@ export default async function Page() {
 
   return (
     <PageShell>
-      <Masthead title="Budgets" />
+      <Masthead
+        title="Budgets"
+        subtitle={`Left to budget · ${formatIsoMonth(current.month)}`}
+        hero={rupee(current.toBudget)}
+        side={
+          <FormModal label="Set budget" add variant="default" id="set-budget" title="Set a budget" description="Leave the month blank to repeat it every month.">
+            <BudgetForm categories={options} defaultMonth={current.month} />
+          </FormModal>
+        }
+      />
       <p className="text-sm text-(--fg-secondary)"><Link href="/family" className="hover:underline">Family spending, by person, category and month →</Link></p>
-      <p className="text-sm text-(--fg-secondary)">
-        Actual&apos;s envelope arithmetic, exactly: a leftover carries forward, and an overspend either follows the category or is charged to the month.
-      </p>
 
       <KpiStrip>
         <Kpi label="Budgeted" value={rupee(current.totalBudgeted)} detail={formatIsoMonth(current.month)} />
-        <Kpi label="To budget" value={rupee(current.toBudget)} detail="Available less allocated" />
-        <Kpi label="Last month's overspend" value={rupee(current.lastMonthOverspent)} detail="Charged to this month" />
+        <Kpi label="Last month's overspend" value={rupee(current.lastMonthOverspent)} detail="Charged to this month" info="Money left in a category carries forward. An overspend is charged to the next month, unless the category is set to carry its own." />
         <Kpi label="Envelopes" value={count(current.envelopes.length)} detail="Categories with a limit" />
       </KpiStrip>
 
@@ -81,7 +87,7 @@ export default async function Page() {
         month.envelopes.length === 0 ? (
           <Panel key={month.month} title={formatIsoMonth(month.month)} description={`to budget ${rupee(month.toBudget)}`}>
             <Banner title="No budgets for this month">
-              <p>Set a limit on a category below. A recurring limit applies to every month; a month-specific one overrides it.</p>
+              <p>Set a limit on a category to start.</p>
             </Banner>
           </Panel>
         ) : (
@@ -118,13 +124,6 @@ export default async function Page() {
           </Panel>
         ),
       )}
-
-      <Panel
-        title="Set a budget"
-        description="Leave the month blank for a recurring limit. Carry-over makes the category keep its own leftover — and its own overspend."
-      >
-        <BudgetForm categories={options} defaultMonth={current.month} />
-      </Panel>
     </PageShell>
   );
 }

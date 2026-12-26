@@ -21,8 +21,18 @@ function Field({ name, label, hint, error, children }: { name: string; label: st
   </label>;
 }
 
-/** The action is passed in by the page, so this form renders in tests without the container. */
-export default function AddCommitmentForm({ action }: { action: Action }) {
+export interface CommitmentDefaults {
+  readonly name: string;
+  readonly cadence: keyof typeof CADENCE_LABELS;
+  readonly startsOn: string;
+  readonly price: string;
+}
+
+/**
+ * The action is passed in by the page, so this form renders in tests without the container.
+ * `defaults` come from a detected recurring payment; the kind is unknown there, so it opens as Other.
+ */
+export default function AddCommitmentForm({ action, defaults }: { action: Action; defaults?: CommitmentDefaults }) {
   const [state, formAction, pending] = React.useActionState<ActionState | null, FormData>(action, null);
   const formActionKept = useKeptForm(formAction, state);
   const errors = state?.fieldErrors ?? {};
@@ -32,16 +42,16 @@ export default function AddCommitmentForm({ action }: { action: Action }) {
   });
 
   return <form {...formActionKept} className={styles.form} id="add-commitment">
-    <Field name="name" label="Name" error={errors.name?.[0]}><Input {...aria("name")} required placeholder="Netflix" /></Field>
+    <Field name="name" label="Name" error={errors.name?.[0]}><Input {...aria("name")} required placeholder="Netflix" maxLength={120} defaultValue={defaults?.name} /></Field>
     <Field name="kind" label="Kind" error={errors.kind?.[0]}>
-      <NativeSelect {...aria("kind")} defaultValue="STREAMING">{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
+      <NativeSelect {...aria("kind")} defaultValue={defaults ? "OTHER" : "STREAMING"}>{Object.entries(KIND_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
     </Field>
     <Field name="cadence" label="Cadence" error={errors.cadence?.[0]}>
-      <NativeSelect {...aria("cadence")} defaultValue="MONTHLY">{Object.entries(CADENCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
+      <NativeSelect {...aria("cadence")} defaultValue={defaults?.cadence ?? "MONTHLY"}>{Object.entries(CADENCE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect>
     </Field>
-    <Field name="startsOn" label="First charge on" error={errors.startsOn?.[0]}><DatePicker {...aria("startsOn")} required /></Field>
+    <Field name="startsOn" label={defaults ? "Last charged on" : "First charge on"} error={errors.startsOn?.[0]}><DatePicker {...aria("startsOn")} required defaultValue={defaults?.startsOn} /></Field>
     <Field name="price" label="Price per charge (₹)" hint="Leave blank if not known; it shows as not entered, never ₹0." error={errors.price?.[0]}>
-      <Input {...aria("price", true)} inputMode="decimal" placeholder="649.00" />
+      <Input {...aria("price", true)} inputMode="decimal" placeholder="649.00" defaultValue={defaults?.price} />
     </Field>
     <Field name="cancelNoticeDays" label="Notice to cancel (days)" hint="Leave blank if not known." error={errors.cancelNoticeDays?.[0]}>
       <Input {...aria("cancelNoticeDays", true)} inputMode="numeric" />

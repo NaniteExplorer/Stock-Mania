@@ -1,0 +1,10 @@
+/* Entry modal. Page forms were laid out for a full-width panel (3–6 columns); here they get two. */
+.modal { width: min(720px, calc(100% - 32px)); }
+.body { display: grid; gap: var(--gap-block); padding: 16px; min-width: 0; }
+.body > * { min-width: 0; }
+.body :global(form.grid) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) {
+  .body { padding: 20px 24px 24px; }
+  .body :global(form.grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .body :global(form.grid) > :global([class*="col-span"]) { grid-column: 1 / -1; }
+}

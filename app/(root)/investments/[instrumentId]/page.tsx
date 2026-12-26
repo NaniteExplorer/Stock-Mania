@@ -21,6 +21,7 @@ import {
 import { LotBook } from "@/domain/lots";
 import { CashAsset } from "@/domain/assets";
 import { ChartPanel, Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "../../../../components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
 import { ActionCell, BadgeCell, FigureCell, FigureText, TextCell } from "../../../../components/ui/data-cell";
 import { Banner } from "../../../../components/ui/banner";
@@ -312,7 +313,7 @@ export default async function Page({
   const cashSettledTrades = trades.filter((trade) => trade.side === "BUY" && trade.settlementAccountId !== null);
   const lifecycleFacts = instrument instanceof Bond && instrument.terms
     ? [
-        { label: "Face value", value: instrument.terms.faceValue.toDecimalString() },
+        { label: "Face value", value: formatMoney(instrument.terms.faceValue) },
         { label: "Coupon rate", value: `${instrument.terms.couponRate.toFixed(2)}% p.a.` },
         { label: "Maturity", value: instrument.terms.maturesOn.toISO() },
       ]
@@ -597,7 +598,7 @@ export default async function Page({
             <Kpi
               label={hasSpread ? "Buy-back rate / gram" : "Current gold price / gram"}
               value={moneyFigure(metalRate, priceUpdatedHint)}
-              detail={hasSpread ? `${analytics!.sellSpread.toFixed(2)}% under the ${analytics!.benchmarkPricePerGram?.toDecimalString()} benchmark · ${priceUpdatedHint}` : priceUpdatedHint}
+              detail={hasSpread ? `${analytics!.sellSpread.toFixed(2)}% under the ${analytics!.benchmarkPricePerGram ? rupee(analytics!.benchmarkPricePerGram.toMoney()) : "—"} benchmark · ${priceUpdatedHint}` : priceUpdatedHint}
             />
             <Kpi
               label={hasSpread ? "Realisable value" : "Current value"}
@@ -613,7 +614,7 @@ export default async function Page({
           {activeView === "summary" && instrument.kind === "DIGITAL_GOLD" && <GoldAdvisoryNote isLeased={leasedGrams.isPositive} />}
           {activeView === "income-leases" && <Panel
             title="Investor analysis"
-            description="Position quality, lease deployment and pricing freshness in one view."
+            description="Leases and pricing."
             actions={<span className="text-xs text-(--fg-muted)">{latestQuote ? `Checked ${formatSyncedAt(latestQuote.ingestedAt)}` : "No live price"}</span>}
           >
             <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
@@ -662,7 +663,8 @@ export default async function Page({
             <>
               {activeView === "performance" && <Panel
                 title="Where the profit came from"
-                description="Measured against cash actually paid, charges and taxes included. Grams credited by a lease cost nothing out of pocket, so everything they are worth is profit — the two halves below add to the total exactly."
+                description="Against the cash you paid, charges and taxes included."
+                info="Grams credited by a lease cost you nothing, so everything they are worth is profit. Price and lease profit add up to the total."
                 actions={
                   <span className="text-xs text-(--fg-muted)">
                     {analytics.pricedOn ? `Priced ${formatIsoDate(analytics.pricedOn.toISO())}` : "No price"}
@@ -676,20 +678,18 @@ export default async function Page({
                       <span className="text-(--fg-secondary)">
                         Benchmark value
                         <span className="ml-2 text-xs text-(--fg-muted)">
-                          IBJA, {analytics.benchmarkPricePerGram?.toDecimalString()}/g
+                          IBJA, {analytics.benchmarkPricePerGram ? rupee(analytics.benchmarkPricePerGram.toMoney()) : "—"}/g
                         </span>
                       </span>
                       <span className="tnum text-(--fg)">
-                        {analytics.benchmarkValue.toDecimalString()}
+                        {rupee(analytics.benchmarkValue)}
                       </span>
                     </div>
                     {analytics.sellSpread.isZero ? (
                       <p className="mt-2 text-xs text-(--fg-muted)">
-                        Valued at the bullion benchmark, because no buy-back spread is recorded for
-                        this platform. Digital gold normally sells back 3-6% under it, and the 3%
-                        GST paid on the way in never comes back — so this figure is optimistic by
-                        that much. Set the spread on the platform and every number here becomes what
-                        you could actually realise.
+                        Optimistic: no buy-back spread is set. Digital gold usually sells 3-6% under
+                        this price, and the 3% GST never comes back.{" "}
+                        <Link href="/platforms" className="underline underline-offset-2">Set the spread</Link>
                       </p>
                     ) : (
                       <>
@@ -701,24 +701,22 @@ export default async function Page({
                             </span>
                           </span>
                           <span className="tnum text-(--warn)">
-                            −{analytics.spreadCost?.toDecimalString()}
+                            {analytics.spreadCost ? `−${rupee(analytics.spreadCost)}` : "—"}
                           </span>
                         </div>
                         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-(--border) pt-2 text-sm">
                           <span className="font-medium text-(--fg)">
                             Realisable today
                             <span className="ml-2 text-xs text-(--fg-muted)">
-                              at {analytics.pricePerGram?.toDecimalString()}/g
+                              at {analytics.pricePerGram ? rupee(analytics.pricePerGram.toMoney()) : "—"}/g
                             </span>
                           </span>
                           <span className="tnum font-semibold text-(--fg)">
-                            {analytics.marketValue?.toDecimalString()}
+                            {analytics.marketValue ? rupee(analytics.marketValue) : "—"}
                           </span>
                         </div>
                         <p className="mt-2 text-xs text-(--fg-muted)">
-                          Every figure below — the profit split and the chart — is computed at the
-                          buy-back rate, not the benchmark, so it is what selling would actually
-                          produce.
+                          Everything below uses the buy-back rate.
                         </p>
                       </>
                     )}
@@ -757,7 +755,7 @@ export default async function Page({
                     value={moneyFigure(analytics.effectiveCostPerGram?.toMoney() ?? null, "Cash paid ÷ grams bought, taxes and charges included")}
                     detail={
                       analytics.blendedCostPerGram
-                        ? `${analytics.blendedCostPerGram.toMoney().toDecimalString()} once the free lease grams are counted in`
+                        ? `${rupee(analytics.blendedCostPerGram.toMoney())} once the free lease grams are counted in`
                         : "Cash paid ÷ grams bought, taxes and charges included"
                     }
                   />
@@ -771,8 +769,7 @@ export default async function Page({
                       <GramBar label="Credited by a lease" value={analytics.leaseGrams} total={analytics.totalGrams} tone="amber" />
                     </div>
                     <p className="mt-4 border-t border-(--border) pt-3 text-xs text-(--fg-muted)">
-                      Total {analytics.totalGrams.toDecimalString()}g. A sale consumes lots, so selling gold
-                      lowers both bars and the profit split above without any separate adjustment.
+                      Total {analytics.totalGrams.toDecimalString()}g
                     </p>
                   </div>
                   <div className="border border-(--border) p-4">
@@ -794,7 +791,7 @@ export default async function Page({
                         <dt className="text-(--fg-secondary)">Earned, not yet added</dt>
                         <dd className="tnum text-(--warn)">
                           {analytics.dueGrams.toDecimalString()}g
-                          {analytics.dueValue ? ` · ${analytics.dueValue.toDecimalString()}` : ""}
+                          {analytics.dueValue ? ` · ${rupee(analytics.dueValue)}` : ""}
                         </dd>
                       </div>
                       <div className="flex items-baseline justify-between gap-3">
@@ -807,9 +804,7 @@ export default async function Page({
                       </div>
                     </dl>
                     <p className="mt-3 text-xs text-(--fg-muted)">
-                      The book figure nets off the value the lease grams were taxed at when they were
-                      credited. It is the accounting answer; the profit above is the cash one. They are
-                      never added together.
+                      The last line is the accounting figure. It is separate from the profit above.
                     </p>
                   </div>
                 </div>
@@ -846,7 +841,7 @@ export default async function Page({
 
           {activeView === "activity" && <Panel
             title="Investment transactions"
-            description="Every monthly investment is retained separately and drives the holding totals above."
+            description="Each purchase you recorded."
             actions={<span className="text-xs text-(--fg-muted)">{cashSettledTrades.length} entries</span>}
           >
             {cashSettledTrades.length === 0 ? <p className="text-sm text-(--fg-muted)">No cash investments recorded yet.</p> : <Table>
@@ -876,7 +871,7 @@ export default async function Page({
           {activeView === "income-leases" && instrument.kind === "DIGITAL_GOLD" && (
             <Panel
               title="Gold leases"
-              description="Leasing is separate from buying. Allocate any currently unleased grams and manage monthly gold interest here."
+              description="Gold you have lent out to earn interest."
               actions={<span className="text-xs text-(--fg-muted)">{leaseRows.length} leases</span>}
             >
               {leaseRows.length === 0 ? (
@@ -902,9 +897,9 @@ export default async function Page({
                 </Table>
               )}
               <div className="mt-5">
-                <h3 className="text-sm font-semibold text-(--fg)">Open a new lease</h3>
-                <p className="mb-4 mt-1 text-xs text-(--fg-muted)">This does not record a purchase or change invested money. It allocates only gold already held and currently unleased.</p>
+                <FormModal label="New lease" add title="Open a new lease" description="Uses gold you already hold. No money moves.">
                 <DigitalGoldLeaseForm instrumentId={instrumentId} platform={leasePlatform} availableGrams={leaseResult?.ok ? leaseResult.value.unleasedGrams.toDecimalString() : "0"} defaultDate={today.toISO()} />
+                </FormModal>
               </div>
             </Panel>
           )}
@@ -1075,7 +1070,7 @@ export default async function Page({
 
       {!isDigitalMetal && activeView === "activity" && <Panel
         title="Trades"
-        description="What was actually entered. Correcting one reverses it and books the fix, so the statement keeps both — the lots above are derived from this list."
+        description="Corrections keep the original entry."
       >
         {trades.length === 0 ? (
           <p className="text-sm text-(--fg-muted)">
@@ -1155,8 +1150,7 @@ export default async function Page({
               </TableBody>
             </Table>
           <p className="mt-3 text-xs text-(--fg-muted)">
-            Specific-id behaves as FIFO here because no lots have been nominated — the honest
-            answer rather than an omission.
+            Specific-id matches FIFO until you choose lots.
           </p>
         </Panel>
       )}
@@ -1164,7 +1158,7 @@ export default async function Page({
       {!isDigitalMetal && activeView === "activity" && <InvestmentActivity events={ledgerEvents} />}
 
       {!isDigitalMetal && activeView === "activity" && actions.length > 0 && (
-        <Panel title="Corporate actions" description="Applied as events, so each one can be undone.">
+        <Panel title="Corporate actions">
           <ul className="space-y-2 text-sm">
             {actions.map((action) => (
               <li key={action.id} className="flex items-baseline justify-between gap-3">
@@ -1186,22 +1180,24 @@ export default async function Page({
         </Banner>
       )}
       {!isDigitalMetal && activeView === "activity" && (
-        <Panel title="Corporate actions — split" description="Apply a stock split as an event, so it can be undone.">
-          <SplitForm instrumentId={instrumentId} defaultDate={today.toISO()} />
-        </Panel>
-      )}
-      {!isDigitalMetal && activeView === "activity" && (
-        <Panel title="Corporate actions — bonus and dividend" description="A bonus adds nil-cost shares dated the ex-date; a dividend is booked to the ledger as income.">
-          <div className="space-y-6">
-            <BonusForm instrumentId={instrumentId} defaultDate={today.toISO()} />
-            <DividendForm instrumentId={instrumentId} defaultDate={today.toISO()} accounts={settlementAccounts} />
+        <Panel title="Splits, bonuses and dividends">
+          <div className="flex flex-wrap gap-2">
+            <FormModal label="Record split" title="Record a stock split">
+              <SplitForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+            </FormModal>
+            <FormModal label="Record bonus" title="Record a bonus issue" description="Adds free shares from the ex-date.">
+              <BonusForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+            </FormModal>
+            <FormModal label="Record dividend" title="Record a dividend" description="Counted as income.">
+              <DividendForm instrumentId={instrumentId} defaultDate={today.toISO()} accounts={settlementAccounts} />
+            </FormModal>
           </div>
         </Panel>
       )}
 
       {activeView === "settings" && <Panel
         title="This holding's details"
-        description="Correct the name, the platform, or the code the price feed knows it by — a holding that will not price is almost always a wrong code here."
+        description="No price showing? Check the price reference."
       >
         <InstrumentAdmin
           instrumentId={instrumentId}

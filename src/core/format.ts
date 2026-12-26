@@ -20,7 +20,8 @@ export function figureParts(value: Figure): FigureParts {
   const sign = value.startsWith("+") || value.startsWith("−") ? value.slice(0, 1) : "";
   const body = value.slice(sign.length);
   const parts = /^([^0-9]*)([0-9][0-9,.]*)(.*)$/u.exec(body);
-  if (!parts) throw new Error("A formatted figure must contain display digits");
+  // A state in a figure's place ("Paid", "n/a") is shown whole. Throwing here took the whole page down.
+  if (!parts) return { sign: "", currency: "", amount: value, unit: "" };
   return { sign, currency: parts[1], amount: parts[2], unit: parts[3] };
 }
 

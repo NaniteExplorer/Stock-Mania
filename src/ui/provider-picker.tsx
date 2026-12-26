@@ -1,5 +1,6 @@
 "use client";
 
+import { Input } from "../../components/ui/input";
 import * as React from "react";
 import { FINANCIAL_PROVIDERS, findFinancialProvider, type FinancialProvider, type ProviderKind } from "./providers";
 
@@ -109,21 +110,28 @@ export function ProviderPicker({
       choose(matches[highlighted]);
       return;
     }
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      setOpen(false);
-    }
   };
 
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative" onKeyDown={(event) => {
+      // On the wrapper, so Escape also works from an option reached with Tab.
+      if (event.key === "Escape" && open) {
+        event.preventDefault();
+        // Focus first: focusing the field opens the list.
+        box.current?.querySelector("input")?.focus();
+        setOpen(false);
+      }
+    }} onBlur={(event) => {
+      // Tabbing away closes the list; a null target is a click on something unfocusable, handled by the outside press.
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
       <div className="relative">
         {resolved && (
           <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2">
             <ProviderMark provider={resolved} size={20} />
           </span>
         )}
-        <input
+        <Input
           {...aria}
           id={id}
           name={name}
@@ -136,7 +144,7 @@ export function ProviderPicker({
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          className={`form-input ${resolved ? "!pl-10" : ""}`}
+          className={resolved ? "!pl-10" : undefined}
           placeholder={placeholder ?? "Search or type a name"}
           autoComplete="off"
           role="combobox"

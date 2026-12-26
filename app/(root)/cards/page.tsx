@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { todayInIST } from "@/core/time/today";
 import { count, rupee, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { InstitutionMark } from "@/ui/provider-picker";
@@ -50,7 +51,11 @@ export default async function Page() {
 
   return (
     <PageShell>
-      <Masthead title="Credit cards" hero={cards.length > 0 ? totals.owed : undefined} />
+      <Masthead title="Credit cards" hero={cards.length > 0 ? totals.owed : undefined} side={
+        <FormModal label="Add card" add variant="default" id="add-card" title="Add a card" description="Copy the terms from your card statement.">
+          <AddCardForm />
+        </FormModal>
+      } />
       <p className="text-sm text-(--fg-secondary)">
         A card balance is money you owe, so it lowers your net worth.{" "}
         <Link href="/standing#credit-health" className="underline underline-offset-2 text-(--fg)">Credit health</Link>
@@ -62,7 +67,7 @@ export default async function Page() {
           <Kpi
             label="Due soonest"
             value={totals.dueSoonest as Figure}
-            detail={totals.overdue > 0 ? `${totals.overdue} ${totals.overdue === 1 ? "card is" : "cards are"} past a due date` : "Until a due date"}
+            detail={totals.overdue > 0 ? `${totals.overdue} ${totals.overdue === 1 ? "card is" : "cards are"} past a due date` : totals.dueSoonest === "Paid" ? "Every card" : "Until a due date"}
           />
           <Kpi label="Billed last cycle" value={totals.billed} detail="Across every card" />
         </KpiStrip>
@@ -70,7 +75,7 @@ export default async function Page() {
 
       {cards.length === 0 ? (
         <Banner title="No cards yet">
-          <p>Add a card with its statement day, limit and finance rate. Statements are then rebuilt from your transactions — including for months before you started.</p>
+          <p>Add one to see what you owe and when it is due.</p>
         </Banner>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -133,13 +138,6 @@ export default async function Page() {
           ))}
         </div>
       )}
-
-      <Panel
-        title="Add a card"
-        description="The terms are what every figure is computed from: statement day and grace period generate the cycles, the finance rate prices a revolved balance, and the minimum-due rule is the issuer's."
-      >
-        <AddCardForm />
-      </Panel>
     </PageShell>
   );
 }

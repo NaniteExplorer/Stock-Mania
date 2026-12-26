@@ -17,7 +17,7 @@ export default function AnalysisChart({ row }: { row: InvestmentAnalysisRow }) {
   return (
     <Chart
       title={`${row.symbol} price trend`}
-      subtitle={`${row.barsUsed} stored daily bars through ${row.asOf ?? "no observation"}. This is descriptive history, not a forecast or recommendation.`}
+      subtitle={`${row.barsUsed} stored daily bars through ${row.asOf ?? "no observation"}. History, not a forecast or recommendation.`}
       series={SERIES}
       height={320}
       empty={data.length === 0 ? <p className="text-sm text-(--fg-muted)">No stored daily bars are available for this range.</p> : undefined}

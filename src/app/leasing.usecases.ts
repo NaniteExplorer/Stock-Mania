@@ -23,6 +23,7 @@
  * comes from `domain/leasing.ts` recomputing from those terms.
  */
 
+import { rupee } from "@/core/format";
 import {
   AppError,
   Err,
@@ -372,7 +373,7 @@ export class AccrueLeaseInterest
       description:
         input.narration ??
         (isCash
-          ? `${lease.reference}: ${netValue.toDecimalString()} lease interest from ` +
+          ? `${lease.reference}: ${rupee(netValue)} lease interest from ` +
             `${lease.props.platform}`
           : `${lease.reference}: ${unposted.toDecimalString()}g interest from ` +
             `${lease.props.platform}`),
@@ -462,14 +463,14 @@ export class AccrueLeaseInterest
       tdsValue,
       netValue,
       because:
-        `${grossGrams.toDecimalString()}g gross at ${price.toDecimalString()}/g is ` +
-        `${grossValue.toDecimalString()}, less ${tdsGrams.toDecimalString()}g withheld ` +
-        `(${tdsValue.toDecimalString()}); ` +
+        `${grossGrams.toDecimalString()}g gross at ${rupee(price.toMoney())}/g is ` +
+        `${rupee(grossValue)}, less ${tdsGrams.toDecimalString()}g withheld ` +
+        `(${rupee(tdsValue)}); ` +
         (isCash
-          ? `${netValue.toDecimalString()} was paid into ${holding.displayName}. The leased grams ` +
+          ? `${rupee(netValue)} was paid into ${holding.displayName}. The leased grams ` +
             `are unchanged — this lease pays rent in rupees, not in gold.`
           : `${unposted.toDecimalString()}g reached the holding at a cost basis of ` +
-            `${netValue.toDecimalString()}.`),
+            `${rupee(netValue)}.`),
     });
   }
 

@@ -1,3 +1,4 @@
+import { rupee } from "@/core/format";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/infra/auth/session";
@@ -6,6 +7,7 @@ import { FinancialYear } from "@/core/time";
 import { todayInIST } from "@/core/time/today";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { Masthead, Page, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Banner } from "@/components/ui/banner";
 import TaxSettingsForm from "./tax-settings-form";
@@ -47,7 +49,6 @@ export default async function SettingsPage() {
     <Page>
       <Masthead
         title="Settings"
-        subtitle="A deliberately small, manual-first setup."
         side={<StatusBadge tone="accent">{financialYear.label}</StatusBadge>}
       />
 
@@ -57,34 +58,57 @@ export default async function SettingsPage() {
           <dd>{name}</dd>
           <dt className="text-(--fg-muted)">Email</dt>
           <dd>{email}</dd>
+          <dt className="text-(--fg-muted)">Date of birth</dt>
+          <dd>{bornOn?.toString() ?? "Not entered"}</dd>
         </dl>
-        <DateOfBirthForm bornOn={bornOn?.toString() ?? ""} />
+        <div className="mt-4">
+          <FormModal label={bornOn ? "Edit date of birth" : "Add date of birth"} title="Date of birth" description="Optional. Used only to show your age on charts.">
+            <DateOfBirthForm bornOn={bornOn?.toString() ?? ""} />
+          </FormModal>
+        </div>
       </Panel>
 
-      <Panel title="Reporting currency" description="Amounts are stored in the currency they were entered in and reported in this one.">
+      <Panel title="Reporting currency">
         <p className="text-sm tabular-nums">
           {reporting.symbol} · {reporting.code}
         </p>
         <p className="mt-2 text-xs text-(--fg-muted)">
-          You can&apos;t change the reporting currency yet. Everything is reported
-          in {reporting.code} for now.
+          This can&apos;t be changed yet.
         </p>
       </Panel>
 
-      <Panel title="Tax settings" description="Your circumstances, which no ledger can derive. Stored per financial year so a reprinted return keeps the rate it was filed at.">
-        <TaxSettingsForm
-          financialYear={stored?.financialYear ?? financialYear.label}
-          marginalSlabPercent={stored ? percentText(stored.marginalSlabRate.toFixed(2)) : "30"}
-          ltcgExemption={stored ? stored.ltcgExemption.toDecimalString() : "125000.00"}
-          regimeKey={stored?.regimeKey ?? "india-fy2025"}
-          usesNewRegime={stored?.usesNewRegime ?? true}
-          isAssumed={stored === null}
-        />
+      <Panel title="Tax settings" info="Stored per financial year, so changing this year never changes what last year's report said."
+        actions={
+          <FormModal label="Edit tax settings" title="Tax settings">
+            <TaxSettingsForm
+              financialYear={stored?.financialYear ?? financialYear.label}
+              marginalSlabPercent={stored ? percentText(stored.marginalSlabRate.toFixed(2)) : "30"}
+              ltcgExemption={stored ? stored.ltcgExemption.toDecimalString() : "125000.00"}
+              regimeKey={stored?.regimeKey ?? "india-fy2025"}
+              usesNewRegime={stored?.usesNewRegime ?? true}
+              isAssumed={stored === null}
+            />
+          </FormModal>
+        }>
+        {stored ? (
+          <dl className="grid grid-cols-[8rem_1fr] gap-y-3 text-sm">
+            <dt className="text-(--fg-muted)">Year</dt>
+            <dd>{stored.financialYear}</dd>
+            <dt className="text-(--fg-muted)">Slab rate</dt>
+            <dd className="tabular-nums">{percentText(stored.marginalSlabRate.toFixed(2))}%</dd>
+            <dt className="text-(--fg-muted)">LTCG exemption</dt>
+            <dd className="tabular-nums">{rupee(stored.ltcgExemption)}</dd>
+            <dt className="text-(--fg-muted)">Tax regime</dt>
+            <dd>{stored.usesNewRegime ? "New" : "Old"}</dd>
+          </dl>
+        ) : (
+          <p className="text-sm text-(--warn)">Not set for this year. Tax is worked out at 30%, the highest slab.</p>
+        )}
       </Panel>
 
       {/* Anchor kept for older "/settings#wallet-sync" links (DUI.5); the console is at /settings/integrations/wallet. */}
       <div id="wallet-sync" className="scroll-mt-6">
-        <Panel title="Integrations" description="Optional connections you switch on yourself. Everything else is manual.">
+        <Panel title="Integrations" description="Optional.">
           <Suspense fallback={<WalletSyncPanelLoading />}>
             <WalletSyncPanel />
           </Suspense>
@@ -92,7 +116,7 @@ export default async function SettingsPage() {
       </div>
 
       <Banner title="Manual mode is active.">
-        <p>No broker, mailbox or cloud drive is connected, and none is planned. Wallet sync is the one optional exception.</p>
+        <p>Nothing else is connected. Wallet sync is optional.</p>
       </Banner>
     </Page>
   );

@@ -1,3 +1,4 @@
+import { FormModal } from "@/components/ui/form-modal";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -69,11 +70,15 @@ export default async function FamilyRecordPage({ params, searchParams }: { param
         <p className={styles.meta}><Link href={`/family/${item.id}`} className={styles.link}>Show amounts to edit</Link></p>
       </Panel>}
       {!item.deleted && d && <>
-        <Panel title="Edit details" description="Changes here never touch your ledger.">
-          <EditForm d={d} relations={RELATION_OPTIONS} kinds={KIND_OPTIONS} today={today} />
-        </Panel>
-        <Panel title="Change amount, date, account or given/lent" description="The current payment is reversed and a corrected one posted.">
-          <RepostForm d={d} accounts={accounts} today={today} />
+        <Panel title="Edit">
+          <div className="flex flex-wrap gap-2">
+            <FormModal label="Edit details" title="Edit details" description="Never changes your balances.">
+              <EditForm d={d} relations={RELATION_OPTIONS} kinds={KIND_OPTIONS} today={today} />
+            </FormModal>
+            <FormModal label="Change payment" title="Change amount, date or account" description="The old payment is reversed and a corrected one recorded.">
+              <RepostForm d={d} accounts={accounts} today={today} />
+            </FormModal>
+          </div>
         </Panel>
       </>}
       <Panel title={item.deleted ? "Restore" : "Remove"}>

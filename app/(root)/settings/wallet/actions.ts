@@ -185,6 +185,8 @@ export async function syncWalletNowAction(prev: ActionState, form: FormData): Pr
   const outcome = await services().wallet.sync.execute({ userId, force: true });
   revalidateWallet();
   revalidatePath("/accounts");
+  // Started from the header on any screen, and new transactions move figures on most of them.
+  revalidatePath("/", "layout");
   if (outcome.status === "not-connected") return fail("Connect Wallet first.");
   if (outcome.status === "already-running") return ok("A sync is already running.");
   if (outcome.status === "rate-limited") return fail(`Wallet asked us to wait. Try again after ${outcome.retryAt}.`);

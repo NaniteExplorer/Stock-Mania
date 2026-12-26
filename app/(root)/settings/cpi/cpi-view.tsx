@@ -12,7 +12,7 @@ export type CpiState =
   | { readonly kind: "ready"; readonly rows: readonly CpiRow[] }
   | { readonly kind: "empty" };
 
-const INTRO = "Type each month's CPI Urban index as MoSPI publishes it. Nothing is fetched and no inflation rate is assumed; a month you have not entered is never interpolated.";
+const INTRO = "Months you have not entered stay unknown; nothing is assumed.";
 
 export function CpiView({ state, form, remove, editing }: {
   state: CpiState;
@@ -22,8 +22,8 @@ export function CpiView({ state, form, remove, editing }: {
   editing: string | null;
 }) {
   return <Page>
-    <Masthead title="Inflation (CPI)" subtitle="The monthly CPI Urban index you record. It turns nominal net worth into real (inflation-adjusted) values on the net-worth chart." />
-    <p className={styles.note}>{INTRO} Months before Jan 2026 are on the 2012 base; from Jan 2026 on the 2024 base.</p>
+    <Masthead title="Inflation (CPI)" subtitle="Shows your net worth after inflation." side={form} />
+    <p className={styles.note}>{INTRO}</p>
     {state.kind === "empty"
       ? <Banner title="No CPI recorded yet"><p>Real values on the net-worth chart stay unknown until you record CPI for the months it covers.</p></Banner>
       : <>
@@ -48,8 +48,5 @@ export function CpiView({ state, form, remove, editing }: {
           </Table>
         </Panel>
       </>}
-    <Section heading={editing ? `Edit ${editing}` : "Record a month"} />
-    {editing ? <p className={styles.note}><Link href="/settings/cpi">Cancel editing</Link></p> : null}
-    {form}
   </Page>;
 }

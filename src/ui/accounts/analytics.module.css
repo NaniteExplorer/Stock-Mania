@@ -402,3 +402,14 @@
 .moveOut {
   border-left-color: rgba(255, 255, 255, 0.3);
 }
+
+/* Recurring payment to commitment */
+.trackAction,
+.tracked {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.tracked {
+  color: var(--pop-t5);
+  font-size: 11px;
+}

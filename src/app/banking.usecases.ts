@@ -14,6 +14,7 @@
  * other path from a row to the ledger.
  */
 
+import { rupee } from "@/core/format";
 import { AppError, Clock, Err, NotFoundError, Ok, Query, Result, UseCase, UserId, ValidationError, newUuid } from "@/core/kernel";
 import { Currency, Money } from "@/core/money";
 import { Percentage, Quantity } from "@/core/numeric";
@@ -540,9 +541,9 @@ export class StageStatementImport
 
     const short = implied.minus(ledger);
     return (
-      `This statement starts from ${implied.toDecimalString()} on ${first.date.toISO()}, ` +
-      `but the ledger has ${ledger.toDecimalString()} on that date — a difference of ` +
-      `${short.toDecimalString()}. Posting these rows will leave the account off by that ` +
+      `This statement starts from ${rupee(implied)} on ${first.date.toISO()}, ` +
+      `but the ledger has ${rupee(ledger)} on that date — a difference of ` +
+      `${rupee(short)}. Posting these rows will leave the account off by that ` +
       "amount until the statements covering the earlier period are imported."
     );
   }

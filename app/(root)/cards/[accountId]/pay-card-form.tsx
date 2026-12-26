@@ -5,6 +5,7 @@ import * as React from "react";
 import { Field } from "@/components/ui/field";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { accrueChargesAction, payCardAction, type CardActionState } from "../actions";
+import { useKeptForm } from "@/ui/use-kept-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,12 +46,14 @@ export default function PayCardForm({
     accrueChargesAction,
     null,
   );
+  const payKept = useKeptForm(payAction, payState);
+  const chargeKept = useKeptForm(chargeAction, chargeState);
   const [fromId, setFromId] = React.useState("");
   const from = accounts.find((account) => account.id === fromId);
 
   return (
     <div className="space-y-6">
-      <form action={payAction} className="grid gap-4 md:grid-cols-2">
+      <form {...payKept} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="cardAccountId" value={cardAccountId} />
 
         <Field name="fromAccountId" label="Pay from" required>
@@ -109,7 +112,7 @@ export default function PayCardForm({
         )}
       </form>
 
-      <form action={chargeAction} className="grid gap-4 border-t border-(--border) pt-5 md:grid-cols-2">
+      <form {...chargeKept} className="grid gap-4 border-t border-(--border) pt-5 md:grid-cols-2">
         <input type="hidden" name="cardAccountId" value={cardAccountId} />
 
         <Field

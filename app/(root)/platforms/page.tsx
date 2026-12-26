@@ -7,6 +7,7 @@ import { groupLabel, groupOf } from "@/domain/asset-groups";
 import { institutionKindLabel, type InstitutionKind } from "@/domain/institutions";
 import { count, percentage, rupee, unknown } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, FigureCell, TextCell, UnknownCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
@@ -137,10 +138,11 @@ export default async function Page() {
 
   return (
     <PageShell>
-      <Masthead title="Platforms" hero={rows.length > 0 ? (totalValue ? rupee(totalValue) : unknown(UNPRICED_REASON)) : undefined} />
-      <p className="text-sm text-(--fg-secondary)">
-        The same holdings as the investments screen, grouped by where they are held. Every figure is a rollup — nothing here is stored a second time.
-      </p>
+      <Masthead title="Platforms" hero={rows.length > 0 ? (totalValue ? rupee(totalValue) : unknown(UNPRICED_REASON)) : undefined} side={
+        <FormModal label="Add platform" add variant="default" id="add-platform" title="Add a platform" description="A broker, app or vault that holds your investments.">
+          <AddPlatformForm />
+        </FormModal>
+      } />
 
       {rows.length > 0 && (
         <KpiStrip>
@@ -161,7 +163,7 @@ export default async function Page() {
 
       {rows.length === 0 ? (
         <Banner title="Nothing held anywhere yet">
-          <p>Register a holding on the investments screen and choose its platform. This page groups what you own by broker, app or vault — and shows what each one has actually made you.</p>
+          <p>Choose a platform on a holding to see it here, with what it has made you.</p>
         </Banner>
       ) : (
         <Panel title="Where your holdings are" flush>
@@ -231,7 +233,7 @@ export default async function Page() {
       {idle.length > 0 && (
         <Panel
           title="Registered, holding nothing"
-          description="Shipped with the app so the picker is useful on day one. Archive the ones you do not use — it hides them from every form and changes nothing else."
+          description="Archive the ones you do not use to hide them from forms."
         >
           <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {idle.map((row) => (
@@ -295,13 +297,6 @@ export default async function Page() {
           </ul>
         </Panel>
       )}
-
-      <Panel
-        title="Add a platform"
-        description="Anything that holds an investment for you — a broker, an app, a bullion vault. It holds no money of its own; the value stays in the holdings underneath it."
-      >
-        <AddPlatformForm />
-      </Panel>
     </PageShell>
   );
 }

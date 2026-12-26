@@ -1,7 +1,7 @@
 import { compact, figureParts, percentage, rupee, signed, unknown, type Figure, type FigureValue } from "@/core/format";
 import { Currency, Money } from "@/core/money";
 import { Percentage } from "@/core/numeric";
-import { check, checkTrue, done, section, throws } from "./harness";
+import { check, checkDeep, checkTrue, done, section, throws } from "./harness";
 
 const money = (value: string) => Money.fromRupees(value);
 
@@ -91,6 +91,7 @@ const negativeParts = figureParts(signed(money("-123456.78")));
 check("part sign retains the mathematical minus", negativeParts.sign, "−");
 check("part amount retains Indian commas and decimal digits", negativeParts.amount, "1,23,456.78");
 check("positive explicit sign is its own part", figureParts(signed(money("42"))).sign, "+");
+checkDeep("a word in a figure's place is shown whole, not thrown", { ...figureParts("Paid" as Figure) }, { sign: "", currency: "", amount: "Paid", unit: "" });
 check("zero has no sign part", figureParts(signed(Money.zero())).sign, "");
 for (const [value, expected] of [["1000", "K"], ["100000", "L"], ["10000000", "Cr"]]) {
   check(`compact ${expected} is its own part`, figureParts(compact(money(value))).unit, expected);

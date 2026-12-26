@@ -238,7 +238,7 @@ async function main() {
   check("and the valuation is retained for audit", leaseCreditEvent?.netToHolding.toDecimalString() ?? "", "1514.98");
   checkTrue(
     "the reason names the price it was valued at",
-    first.value.because.includes("16400"),
+    first.value.because.includes("₹16,400.00/g"),
   );
 
   const incomeAccount = (await accounts.findByCode(userId, AccountCode.parse("Income:Investing:Interest")))!;
@@ -298,7 +298,7 @@ async function main() {
   // Eight months gross is 0.117304g, net 0.1055736g; less the 0.0923769g already
   // booked, this run posts exactly one month.
   check("only the new month is posted", second.value.postedGrams.toDecimalString(), "0.0131967");
-  checkTrue("at the newer price", second.value.because.includes("16500"));
+  checkTrue("at the newer price", second.value.because.includes("₹16,500.00/g"));
 
   section("no price means no accrual, rather than a zero one");
 

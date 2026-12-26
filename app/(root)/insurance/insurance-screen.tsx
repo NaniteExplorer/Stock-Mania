@@ -62,7 +62,7 @@ export function InsuranceScreen({ view }: { view: InsuranceView; addForm?: React
       <p>Recording that you hold none is not available yet; until then each kind stays unknown, never &ldquo;not covered&rdquo;.</p>
     </Banner> : <>
       <Section heading="Policies" actions={<Button asChild size="sm"><Link href="/insurance/new">Add policy</Link></Button>} />
-      <Panel title="Policies" description="In force first, then ended. Open a policy for payments, plan details and changes.">
+      <Panel title="Policies" description="Open a policy for payments and details.">
         <ul className={styles.policies} aria-label="Insurance policies">{view.policies.map((row) => <PolicyItem key={row.id} row={row} />)}</ul>
       </Panel>
 

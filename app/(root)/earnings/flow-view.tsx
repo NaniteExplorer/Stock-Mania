@@ -30,7 +30,7 @@ const SLOT_CLASS: Record<FlowSlot, string> = {
 /** Per-FY stacked bars on one absolute scale, newest first (D-MF5). Exact figures in the focus/hover note and the table. */
 function FlowYears({ years }: { years: FlowView["years"] }) {
   if (years.rows.length < 1) return <Panel title="By financial year"><p className={styles.muted}>No financial year has a recorded salary yet.</p></Panel>;
-  return <Panel title="By financial year" description="April to March, newest first, on one scale. The tick marks what came in; anything past it was paid from drawdowns or is an unexplained surplus.">
+  return <Panel title="By financial year" description="April to March, newest first. The tick marks what came in; anything past it is drawdowns or an unexplained surplus.">
     <ul className={styles.yearLegend} aria-label="Colour key">
       {years.legend.map((l) => <li key={l.key}><svg className={styles.legendSwatch} viewBox="0 0 1 1" aria-hidden="true" focusable="false"><rect className={SLOT_CLASS[l.slot]} width="1" height="1" /></svg>{l.label}</li>)}
     </ul>
@@ -99,7 +99,7 @@ export function FlowCard({ view, premiumsUnavailable }: { view: FlowView; premiu
       </ul>
     </Panel>
 
-    <Panel title="From received to destinations" description="Each step takes its slice off what was received; a step back up means money was drawn down from savings or assets.">
+    <Panel title="From received to destinations" description="Where each rupee went. A step up means savings were used.">
       <ol className={styles.waterfall} aria-label="Waterfall from received to destinations">
         {view.waterfall.map((s) => <li key={s.key}>
           <span className={styles.flowLabel}>{s.label}</span>

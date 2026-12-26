@@ -5,6 +5,7 @@ import { Money } from "@/core/money";
 import { todayInIST } from "@/core/time/today";
 import { count, rupee, unknown } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FigureCell, TextCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
@@ -48,17 +49,18 @@ export default async function Page() {
         title="Loans"
         hero={loans.length > 0 ? owed : undefined}
         side={
-          loans.length > 0 ? (
-            <Button asChild variant="outline" size="sm">
-              <Link href="/loans/payoff">Compare payoff plans</Link>
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap gap-2">
+            {loans.length > 0 && (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/loans/payoff">Compare payoff plans</Link>
+              </Button>
+            )}
+            <FormModal label="Add loan" add variant="default" id="add-loan" title="Add a loan" description="Copy the terms from your sanction letter.">
+              <AddLoanForm />
+            </FormModal>
+          </div>
         }
       />
-      <p className="text-sm text-(--fg-secondary)">
-        Schedules are generated from the terms, with the final instalment adjusted so the balance closes at exactly zero.
-      </p>
-
       {loans.length > 0 && (
         <KpiStrip>
           <Kpi label="Monthly commitment" value={monthly} detail="Sum of the instalments" />
@@ -73,7 +75,7 @@ export default async function Page() {
 
       {loans.length === 0 ? (
         <Banner title="No loans yet">
-          <p>Add a loan with its principal, rate and term. The EMI, the schedule and — for a flat-rate loan — the rate it really costs are all computed from those three.</p>
+          <p>Add one with its amount, rate and term. Kosh works out the EMI and what it really costs.</p>
         </Banner>
       ) : (
         <Panel title="Your loans" flush>
@@ -129,13 +131,6 @@ export default async function Page() {
           </Table>
         </Panel>
       )}
-
-      <Panel
-        title="Add a loan"
-        description="A loan disbursed into an account you track raises the debt and the balance together, so net worth is unchanged — borrowing does not make anyone richer."
-      >
-        <AddLoanForm />
-      </Panel>
     </PageShell>
   );
 }

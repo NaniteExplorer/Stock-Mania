@@ -5,6 +5,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { FigureCell, FigureText } from "../../../../components/ui/data-cell";
 import { XirrValue } from "./gold-xirr";
 import { formatIsoDate } from "../display-format";
+import { rupee } from "@/core/format";
 
 /**
  * The same rupees, on the same dates, into each alternative — post-tax.
@@ -30,7 +31,7 @@ export default function GoldBenchmarkTable({
   return (
     <Panel
       title="Was digital gold the right vehicle?"
-      description="Your own dated outflows replayed into each alternative, taxed at the holding period each dated purchase implies."
+      description="The same money on the same dates in each alternative, after tax."
       actions={<span className="text-xs text-(--fg-muted)">as of {formatIsoDate(comparison.asOf.toISO())}</span>}
     >
       {unavailable.length > 0 && (
@@ -83,7 +84,7 @@ export default function GoldBenchmarkTable({
                 )}
                 <TableCell className="text-right">
                   {row.taxDue ? (
-                    <span className="tnum text-(--warn)">−{row.taxDue.toDecimalString()}</span>
+                    <span className="tnum text-(--warn)">−{rupee(row.taxDue)}</span>
                   ) : (
                     <span className="text-xs text-(--fg-muted)">—</span>
                   )}
@@ -114,23 +115,29 @@ export default function GoldBenchmarkTable({
         </Table>
       )}
 
-      <div>
-        <h3 className="text-sm font-semibold text-(--fg)">What this table is, exactly</h3>
+      <details>
+        <summary className="cursor-pointer text-sm font-semibold text-(--fg)">Assumptions</summary>
         <p className="mt-2 whitespace-pre-line text-xs text-(--fg-secondary)">{basis}</p>
-        <p className="mt-3 text-xs text-(--fg-muted)">
-          Physical-gold assumptions: {assumptions.metalGstPercent.toFixed(2)}% GST on metal,{" "}
-          {assumptions.makingChargePercent.toFixed(2)}% making charge taxed at{" "}
-          {assumptions.makingGstPercent.toFixed(2)}%, {assumptions.coinPremiumPercent.toFixed(2)}%
-          coin premium, resale discounted{" "}
-          {assumptions.resalePurityDiscountPercent.toFixed(2)}% on jewellery and{" "}
-          {assumptions.coinResaleDiscountPercent.toFixed(2)}% on coins. Fund entry costs:{" "}
-          {assumptions.etfEntryCostPercent.toFixed(2)}% ETF,{" "}
-          {assumptions.equityEntryCostPercent.toFixed(2)}% index. FD at{" "}
-          {assumptions.fdAnnualRatePercent.toFixed(2)}% p.a. Slab income taxed at{" "}
-          {assumptions.slabRatePercent.toFixed(2)}%, which is your assumption and not a
-          regime lookup.
-        </p>
-      </div>
+        <dl className="mt-3 grid gap-x-8 gap-y-2 text-xs sm:grid-cols-2">
+          {[
+            ["GST on metal", assumptions.metalGstPercent],
+            ["Making charge", assumptions.makingChargePercent],
+            ["GST on making charge", assumptions.makingGstPercent],
+            ["Coin premium", assumptions.coinPremiumPercent],
+            ["Jewellery resale discount", assumptions.resalePurityDiscountPercent],
+            ["Coin resale discount", assumptions.coinResaleDiscountPercent],
+            ["ETF entry cost", assumptions.etfEntryCostPercent],
+            ["Index fund entry cost", assumptions.equityEntryCostPercent],
+            ["FD rate, per year", assumptions.fdAnnualRatePercent],
+            ["Your tax slab (assumed)", assumptions.slabRatePercent],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="flex items-baseline justify-between gap-3">
+              <dt className="text-(--fg-muted)">{String(label)}</dt>
+              <dd className="tabular-nums">{(value as typeof assumptions.slabRatePercent).toFixed(2)}%</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </Panel>
   );
 }

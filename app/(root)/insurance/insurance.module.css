@@ -102,7 +102,7 @@
 .inlineLink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Edit / delete, opened on demand under a policy. Flat: the page keeps one raised action. */
-.manage { display: grid; gap: 24px; padding-top: 16px; }
+.manage { display: grid; justify-items: start; gap: 24px; padding-top: 16px; }
 .deleteForm { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 
 /* Summary row link — the whole row opens the policy page; hairline focus, no radius. */

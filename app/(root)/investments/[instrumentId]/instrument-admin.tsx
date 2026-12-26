@@ -13,6 +13,7 @@ import { hintsFor } from "@/ui/instrument-hints";
 import { Input } from "../../../../components/ui/input";
 import { FormField as Field } from "./form-field";
 import { Button } from "@/components/ui/button";
+import { FormModal } from "@/components/ui/form-modal";
 
 import { useKeptForm } from "@/ui/use-kept-form";
 /**
@@ -53,11 +54,6 @@ export default function InstrumentAdmin({
   isClosed: boolean;
   canDelete: boolean;
 }) {
-  const [updateState, update, updating] = React.useActionState<
-    InvestingActionState | null,
-    FormData
-  >(updateInstrumentAction, null);
-  const updateKept = useKeptForm(update, updateState);
   const [closeState, close, closing] = React.useActionState<InvestingActionState | null, FormData>(
     closeInstrumentAction,
     null,
@@ -69,10 +65,83 @@ export default function InstrumentAdmin({
   >(deleteInstrumentAction, null);
   const removeKept = useKeptForm(remove, deleteState);
 
-  const errors = updateState?.fieldErrors ?? {};
-
   return (
     <div className="space-y-4">
+      <FormModal label="Edit details" title="Edit holding">
+        <EditDetailsForm instrumentId={instrumentId} kind={kind} name={name} isin={isin} exchange={exchange}
+          quoteRef={quoteRef} currency={currency} institutionId={institutionId} platforms={platforms} />
+      </FormModal>
+
+      <div className="flex flex-wrap items-center gap-3 border-t border-(--border) pt-4">
+        <form {...closeKept}>
+          <input type="hidden" name="instrumentId" value={instrumentId} />
+          {isClosed && <input type="hidden" name="reopen" value="on" />}
+          <Button type="submit" variant="outline" size="sm" disabled={closing}>
+            {closing ? "Saving…" : isClosed ? "Reopen holding" : "Close holding"}
+          </Button>
+        </form>
+        <p className="text-xs text-(--fg-muted)">
+          Closing keeps every trade and hides it from the pickers. It is the right control for a
+          position you have exited.
+        </p>
+        {closeState && (
+          <p
+            className={closeState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"}
+            role="status"
+          >
+            {closeState.message}
+          </p>
+        )}
+      </div>
+
+      {canDelete && (
+        <div className="flex flex-wrap items-center gap-3">
+          <form {...removeKept}>
+            <input type="hidden" name="instrumentId" value={instrumentId} />
+            <Button
+              type="submit"
+              variant="outline" size="sm" className="text-(--loss)"
+              disabled={removing}
+            >
+              {removing ? "Removing…" : "Remove holding"}
+            </Button>
+          </form>
+          <p className="text-xs text-(--fg-muted)">
+            Only offered because nothing has been traded here — this is the registration typo case.
+          </p>
+          {deleteState && (
+            <p
+              className={deleteState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"}
+              role="status"
+            >
+              {deleteState.message}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Inside the modal so a save can close it. */
+function EditDetailsForm({ instrumentId, kind, name, isin, exchange, quoteRef, currency, institutionId, platforms }: {
+  instrumentId: string;
+  kind: InstrumentKind;
+  name: string;
+  isin: string | null;
+  exchange: string | null;
+  quoteRef: string | null;
+  currency: string;
+  institutionId: string | null;
+  platforms: readonly PlatformOption[];
+}) {
+  const [updateState, update, updating] = React.useActionState<
+    InvestingActionState | null,
+    FormData
+  >(updateInstrumentAction, null);
+  const updateKept = useKeptForm(update, updateState);
+  const errors = updateState?.fieldErrors ?? {};
+  return (
       <form {...updateKept} className="grid gap-4 md:grid-cols-3">
         <input type="hidden" name="instrumentId" value={instrumentId} />
 
@@ -153,54 +222,5 @@ export default function InstrumentAdmin({
           )}
         </div>
       </form>
-
-      <div className="flex flex-wrap items-center gap-3 border-t border-(--border) pt-4">
-        <form {...closeKept}>
-          <input type="hidden" name="instrumentId" value={instrumentId} />
-          {isClosed && <input type="hidden" name="reopen" value="on" />}
-          <Button type="submit" variant="outline" size="sm" disabled={closing}>
-            {closing ? "Saving…" : isClosed ? "Reopen holding" : "Close holding"}
-          </Button>
-        </form>
-        <p className="text-xs text-(--fg-muted)">
-          Closing keeps every trade and hides it from the pickers. It is the right control for a
-          position you have exited.
-        </p>
-        {closeState && (
-          <p
-            className={closeState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"}
-            role="status"
-          >
-            {closeState.message}
-          </p>
-        )}
-      </div>
-
-      {canDelete && (
-        <div className="flex flex-wrap items-center gap-3">
-          <form {...removeKept}>
-            <input type="hidden" name="instrumentId" value={instrumentId} />
-            <Button
-              type="submit"
-              variant="outline" size="sm" className="text-(--loss)"
-              disabled={removing}
-            >
-              {removing ? "Removing…" : "Remove holding"}
-            </Button>
-          </form>
-          <p className="text-xs text-(--fg-muted)">
-            Only offered because nothing has been traded here — this is the registration typo case.
-          </p>
-          {deleteState && (
-            <p
-              className={deleteState.ok ? "text-sm text-(--gain)" : "text-sm text-(--loss)"}
-              role="status"
-            >
-              {deleteState.message}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

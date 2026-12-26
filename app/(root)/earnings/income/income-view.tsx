@@ -52,6 +52,7 @@ export function IncomeScreen({ view, form }: { view: IncomeView; form: ReactNode
     <Masthead title="Income" hero={s.receivedThisMonth} side={<>
       <MastFigure label="Expected this month" value={s.expectedThisMonth} />
       <MastFigure label="Missing" value={countFigure(s.missingThisMonth)} />
+      {form}
     </>} />
     <KpiStrip>
       <Kpi label="Received" value={s.receivedFy} detail={`${s.fyLabel} to date`} />
@@ -61,14 +62,12 @@ export function IncomeScreen({ view, form }: { view: IncomeView; form: ReactNode
     </KpiStrip>
     <Section heading="Streams" />
     <div className={styles.stack}>{view.streams.map((stream) => <StreamPanel key={stream.id} stream={stream} />)}</div>
-    <Panel title="Add an income stream" description="Salary, rent, a retainer: anything you expect to be paid again. Leave the amount blank if you do not know it; it stays unknown, never zero.">{form}</Panel>
   </Page>;
 }
 
 export function IncomeEmpty({ form }: { form: ReactNode }) {
   return <Page>
-    <Masthead title="Income" />
+    <Masthead title="Income" side={form} />
     <Banner title="No income streams yet. Add your salary or any regular inflow." />
-    <Panel title="Add an income stream" description="Leave the amount blank if you do not know it; it stays unknown, never zero.">{form}</Panel>
   </Page>;
 }

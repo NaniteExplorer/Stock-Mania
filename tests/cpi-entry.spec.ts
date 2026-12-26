@@ -37,7 +37,10 @@ checkTrue("ready lists every month", ["Feb 2026", "Dec 2025", "Nov 2025"].every(
 checkTrue("each row has an edit link", ready.includes('href="/settings/cpi?edit=2025-12#cpi-entry"'));
 checkTrue("each row has a remove control", ready.includes('data-remove="2025-11"'));
 const editing = render(h(CpiView, { state: { kind: "ready", rows: buildCpiRows(points) }, form, remove: () => null, editing: "2025-12" }));
-checkTrue("editing offers a cancel link", editing.includes("Cancel editing"));
+checkTrue("editing marks the row being edited", editing.includes('aria-current="true"'));
+const cpiPage = readFileSync("app/(root)/settings/cpi/page.tsx", "utf8");
+checkTrue("editing opens the modal on the chosen month", cpiPage.includes("defaultOpen={initial !== null}"));
+checkTrue("closing the edit modal leaves edit mode", cpiPage.includes('closeHref={initial ? "/settings/cpi" : undefined}'));
 checkTrue("loading.tsx exists", existsSync("app/(root)/settings/cpi/loading.tsx"));
 checkTrue("error.tsx offers Retry", readFileSync("app/(root)/settings/cpi/error.tsx", "utf8").includes("Retry"));
 

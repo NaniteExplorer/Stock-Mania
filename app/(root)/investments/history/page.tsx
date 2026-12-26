@@ -88,11 +88,10 @@ export default async function Page({
         }
       />
       <UnconvertedSalesBanner view={unconvertedSales} />
-      <p className="text-sm text-(--fg-muted)">Profit already taken, by year, category and platform. Settled at the moment of sale, so nothing here depends on a live price.</p>
 
       {view.total.disposals === 0 ? (
         <Banner title={selected ? `Nothing was sold in ${selected.label}` : "Nothing sold yet"}>
-          <p>Realised gain is what a sale actually banked. Record a sale on a holding and it appears here, split into short and long term the way a return needs it.</p>
+          <p>Record a sale on a holding to see your gains here.</p>
         </Banner>
       ) : (
         <>
@@ -105,24 +104,20 @@ export default async function Page({
             <Kpi
               label="Short term"
               value={rupee(view.total.shortTerm)}
-              detail="Held under 365 days, at the tier fixed on the day of sale"
+              detail="As classed on the day of sale"
             />
             <Kpi label="Long term" value={rupee(view.total.longTerm)} detail="Held 365 days or more" />
             <Kpi
               label="Before charges"
               value={rupee(beforeCharges)}
-              detail={`Realised is after ${rupee(view.total.charges)} in brokerage and statutory charges`}
+              detail={`${rupee(view.total.charges)} in charges`}
             />
           </KpiStrip>
 
           {view.unattributed > 0 && (
-            <Panel title="Disposals with no holding behind them">
+            <Panel title="Sales with no holding">
               <p className="text-sm text-(--fg-secondary)">
-                {view.unattributed} disposal(s) reference an instrument that is no longer readable,
-                so they are in the totals above but in none of the breakdowns below. That gap is
-                shown rather than hidden — the gain is still taxable, and a breakdown quietly
-                missing a slice of the total is the kind of thing nobody notices until a return
-                does not add up.
+                {view.unattributed} {view.unattributed === 1 ? "sale is" : "sales are"} in the totals but missing from the breakdowns below. Still taxable.
               </p>
             </Panel>
           )}
@@ -154,13 +149,11 @@ export default async function Page({
           <div className="mb-6 grid gap-4 lg:grid-cols-2">
             <Breakdown
               title="By category"
-              subtitle="Digital metals, equity, funds — what each has actually made."
               rows={view.groups}
               total={view.total}
             />
             <Breakdown
               title="By platform"
-              subtitle="Which broker, app or vault the profit came from."
               rows={view.platforms}
               total={view.total}
               marks
@@ -170,7 +163,7 @@ export default async function Page({
           {!selected && view.years.length > 0 && (
             <Panel
               title="By financial year"
-              description="The split a return is filed on. The tier was fixed on the day of each sale."
+              description="For your tax return."
               flush
             >
               <Table>
@@ -208,7 +201,7 @@ export default async function Page({
 
           <Panel
             title="By holding"
-            description="Every position that has been sold from, best first. Closed holdings included — an exited position is exactly the one you look back at."
+            description="Best first, closed holdings included."
           >
             <Table>
               <caption className="sr-only">Realised gain by holding</caption>
@@ -244,10 +237,7 @@ export default async function Page({
             </Table>
             {returnOnCost && (
               <p className="mt-3 text-xs text-(--fg-muted)">
-                Over what those units cost, the realised gain is {percentage(returnOnCost)}. It is
-                not an annualised return — a gain taken after six months and one taken after six
-                years are both in it, which is why the holding-period split above is the number
-                that decides the tax.
+                {percentage(returnOnCost)} on cost, not per year.
               </p>
             )}
           </Panel>
@@ -267,20 +257,18 @@ export default async function Page({
  */
 function Breakdown({
   title,
-  subtitle,
   rows,
   total,
   marks = false,
 }: {
   title: string;
-  subtitle: string;
   rows: readonly RealisedBucket[];
   total: RealisedBucket;
   /** Rows are platforms: show each one's institution mark (DESIGN.md §9). */
   marks?: boolean;
 }) {
   return (
-    <Panel title={title} description={subtitle}>
+    <Panel title={title}>
       {rows.length === 0 ? (
         <p className="text-sm text-(--fg-muted)">Nothing to break down yet.</p>
       ) : (

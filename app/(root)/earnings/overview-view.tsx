@@ -63,7 +63,7 @@ export function OverviewScreen({ view, flow }: { view: OverviewView; flow?: Reac
         <OverviewChart
           subtitle={view.unrecordedCount > 0 ? `${view.chartSummary} A year with no bar is unrecorded, not zero.` : view.chartSummary}
           rows={view.years.map((y) => ({ key: y.key, label: y.label, promised: text(y.promised), received: text(y.received), chart: y.chart }))} />
-        <Panel title="Year by year" description="Each figure's formula is beside it. Received ÷ promised shows how much of the offer reached your account." flush>
+        <Panel title="Year by year" description="How much of your offer reached your account." flush>
           <Table aria-label="Promised CTC, cash received and realisation per financial year">
             <TableHeader><TableRow>
               <TableHead>Year</TableHead><TableHead align="right">Promised</TableHead><TableHead align="right">Received</TableHead><TableHead align="right">Received ÷ promised</TableHead><TableHead>How promised is worked out</TableHead>

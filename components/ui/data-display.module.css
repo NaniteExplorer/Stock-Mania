@@ -1,4 +1,5 @@
-.table { width:100%; border-collapse:separate; border-spacing:0; color:var(--pop-t7, var(--fg)); font-family:var(--sans); font-size:13px; line-height:18px; }
+/* Positioned, so hidden labels inside stay within the table's scroller instead of widening the page. */
+.table { position:relative; width:100%; border-collapse:separate; border-spacing:0; color:var(--pop-t7, var(--fg)); font-family:var(--sans); font-size:13px; line-height:18px; }
 .table th, .table td { box-sizing:border-box; height:var(--row-h); padding:var(--cell-pad); border-bottom:1px solid var(--pop-divider, var(--border-subtle)); border-radius:0; text-align:left; vertical-align:middle; white-space:nowrap; }
 .table[data-density="compact"] { --row-h:var(--h-md); --cell-pad:6px 12px; }
 .table thead th { background:var(--pop-base, var(--bg-surface)); color:var(--pop-t5, var(--fg-muted)); font-size:11px; font-weight:800; letter-spacing:2px; text-transform:uppercase; border-bottom:1px solid var(--pop-line, var(--border)); }

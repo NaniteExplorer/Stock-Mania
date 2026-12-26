@@ -1,3 +1,4 @@
+import { Count } from "@/core/units";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CalendarDate } from "@/core/time";
@@ -13,6 +14,10 @@ import { buildCreditPanel } from "./credit-health-model";
 import { composite } from "@/domain/scoring/composite";
 import { CreditHealthSubRow } from "./credit-health-panel";
 import { AccessTierSection } from "./access-tier-section";
+import { stateSnapshot, type LoanStanding } from "@/app/badges.usecases";
+import { badgesHeld, type Badge } from "@/domain/scoring/badges";
+import type { Transaction } from "@/domain/transactions";
+import type { Measurement } from "@/domain/scoring/composite";
 import { AccessTierHistorySection, type AccessTierHistoryData } from "./access-tier-history-section";
 
 export const metadata: Metadata = { title: "Standing" };
@@ -67,10 +72,43 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const card = scoreCard(measurements, facts, previous);
   // Placement (3.8): no owner income/net-worth figure is wired to it yet, and no reference table is transcribed; every scale refuses with its reason.
   const placement = placementRows(REFERENCE_DISTRIBUTIONS, null, null, "Your income and net worth are not yet wired to placement.");
+  const badges = await loadBadges(userId, today, measurements);
   const catalogCurrent = params.catalog === "current";
   const masked = params.mask === "1";
   const history = await loadAccessTierHistory(userId, today, catalogCurrent);
-  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations, methodChanges })} placement={placement} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} access={<><AccessTierSection access={result.value.accessTier ?? null} /><AccessTierHistorySection data={history} masked={masked} catalogCurrent={catalogCurrent} today={today.toISO()} /></>} />;
+  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations, methodChanges })} placement={placement} badges={badges} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} access={<><AccessTierSection access={result.value.accessTier ?? null} /><AccessTierHistorySection data={history} masked={masked} catalogCurrent={catalogCurrent} today={today.toISO()} /></>} />;
+}
+
+/** An entry that still counts: neither a reversal nor one that was reversed. */
+function standingEntry(entries: readonly Transaction[]): boolean {
+  const reversed = new Set(entries.map((entry) => entry.reversesTransactionId?.value));
+  return entries.some((entry) => !entry.isReversal && !reversed.has(entry.id.value));
+}
+
+/** Badges held (DESIGN §9f.4). Supplementary: a failed read is null and says so, it never reads as "none held". */
+async function loadBadges(userId: Awaited<ReturnType<typeof currentUserId>>, asOf: CalendarDate, measurements: ReadonlyMap<string, Measurement>): Promise<readonly Badge[] | null> {
+  try {
+    const { cards, repositories } = services();
+    const accounts = await repositories.accounts.list(userId, { includeClosed: true });
+    const [listed, products] = await Promise.all([cards.list.execute({ userId, asOf }), repositories.lending.loadLoans(userId, accounts)]);
+    const loans: LoanStanding[] = await Promise.all(products.map(async ({ account }) => ({
+      id: account.id.value, name: account.displayName, isClosed: account.isClosed,
+      used: account.isClosed && standingEntry((await repositories.journal.find(userId, { accountIds: [account.id], limit: Count(1000) })).transactions),
+      outstanding: await repositories.balances.balanceOf(userId, account.id, asOf),
+    })));
+    if (!listed.ok) throw new Error(listed.error.message);
+    // A card is judged only on recorded terms: without them its due dates would be defaults, not facts.
+    const open = accounts.filter((account) => account.subtype === "CREDIT_CARD" && !account.isClosed);
+    const terms = await repositories.cardTerms.findManyFor(userId, open.map((account) => account.id));
+    const listedIds = new Set(listed.value.cards.map((summary) => summary.card.account.id.value));
+    const unmeasured = await Promise.all(open.filter((account) => !terms.has(account.id.value) || !listedIds.has(account.id.value)).map(async (account) =>
+      // The seeded group account is not a card, but it can hold a synced card debt.
+      account.code.toString() !== "Liabilities:Credit Cards" || !(await repositories.balances.balanceOf(userId, account.id, asOf)).isZero));
+    return badgesHeld(stateSnapshot({ measurements, cards: unmeasured.includes(true) ? null : listed.value.cards, loans }));
+  } catch (error) {
+    console.error("badges unavailable", error instanceof Error ? error.name : "unknown");
+    return null;
+  }
 }
 
 /** Access tier history (step 6) is supplementary: a failure shows its own error state and the rest of Standing renders. */

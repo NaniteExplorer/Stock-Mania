@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useReportToModal } from "./form-modal-context";
 
 /**
  * Submits a form to a `useActionState` dispatcher without React 19's automatic
@@ -24,6 +25,9 @@ export function useKeptForm(
   const ref = React.useRef<HTMLFormElement | null>(null);
   const seen = React.useRef<unknown>(state);
 
+  // Inside a FormModal a save also closes the modal.
+  const modal = useReportToModal(state);
+
   React.useEffect(() => {
     if (state === seen.current) return;
     seen.current = state;
@@ -39,9 +43,10 @@ export function useKeptForm(
       event.preventDefault();
       const pressed = (event.nativeEvent as SubmitEvent).submitter;
       const data = new FormData(event.currentTarget, pressed instanceof HTMLElement ? pressed : null);
+      modal?.setBusy(true);
       React.startTransition(() => formAction(data));
     },
-    [formAction, onSubmit],
+    [formAction, onSubmit, modal],
   );
 
   return { ref, onSubmit: handleSubmit };

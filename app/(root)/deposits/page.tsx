@@ -5,6 +5,7 @@ import { Money } from "@/core/money";
 import { todayInIST } from "@/core/time/today";
 import { count, rupee, unknown, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionCell, FigureCell, FigureText, TextCell } from "@/components/ui/data-cell";
 import { Banner } from "@/components/ui/banner";
@@ -53,7 +54,16 @@ export default async function Page() {
 
   return (
     <PageShell>
-      <Masthead title="Deposits" hero={rupee(total)} />
+      <Masthead title="Deposits" hero={rupee(total)} side={
+        <FormModal label="Add deposit" add variant="default" id="add-deposit" title="Add a deposit" description="Copy the terms from your receipt or passbook.">
+          <AddDepositForm
+            fundingAccounts={fundingAccounts ?? []}
+            fundingFailed={fundingAccounts === null}
+            walletAccounts={walletAccounts}
+            today={today.toISO()}
+          />
+        </FormModal>
+      } />
       <p className="text-sm text-(--fg-secondary)">
         FDs, RDs, PPF, EPF and NPS. Each value is worked out from the deposit&apos;s own terms whenever you open this page, so it is always current.
       </p>
@@ -78,7 +88,7 @@ export default async function Page() {
       {maturing.length > 0 && (
         <Panel
           title="Maturity ladder"
-          description="When each deposit comes due, and what it will be worth on the day."
+          description="What each is worth when it matures."
         >
           <MaturityLadder
             rungs={maturing.map((position) => ({
@@ -96,7 +106,7 @@ export default async function Page() {
 
       {positions.length === 0 ? (
         <Banner title="No deposits yet">
-          <p>Add a fixed or recurring deposit, or a PPF, EPF or NPS account. Maturity values are computed from the terms, so they match the certificate.</p>
+          <p>Add an FD, RD, PPF, EPF or NPS account to see what it is worth.</p>
         </Banner>
       ) : (
         <Panel title="Your deposits" flush>
@@ -156,8 +166,8 @@ export default async function Page() {
 
       {unvalued.length > 0 && (
         <Panel
-          title="Priced, not accrued"
-          description="These hold units of a scheme fund. Their value is units × NAV, and without a NAV there is no value to show."
+          title="Waiting for a price"
+          description="No NAV yet, so no value to show."
         >
           <ul className="space-y-1 text-sm text-(--fg-secondary)">
             {unvalued.map((name) => (
@@ -166,18 +176,6 @@ export default async function Page() {
           </ul>
         </Panel>
       )}
-
-      <Panel
-        title="Add a deposit"
-        description="Enter your bank's own ROI for an FD or RD. EPF uses financial-year rates; NPS uses scheme units × NAV, not an assumed ROI. The terms are the record, so computed maturity can match the certificate."
-      >
-        <AddDepositForm
-          fundingAccounts={fundingAccounts ?? []}
-          fundingFailed={fundingAccounts === null}
-          walletAccounts={walletAccounts}
-          today={today.toISO()}
-        />
-      </Panel>
     </PageShell>
   );
 }

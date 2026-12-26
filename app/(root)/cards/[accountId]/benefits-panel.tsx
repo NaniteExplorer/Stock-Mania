@@ -1,6 +1,7 @@
 import { rupee, unknown, type Figure, type FigureValue } from "@/core/format";
 import { Money } from "@/core/money";
 import { Kpi, KpiStrip, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import type { CardBenefitsView } from "@/app/card-benefits.usecases";
 import type { LoungeState, LoungeStatus } from "@/domain/card-catalog";
@@ -46,16 +47,21 @@ export default function BenefitsPanel({
     <>
       <Panel
         title="Card benefits"
-        description="Match this card to the catalog to see its lounge access, fees and rewards. You still set the limit and statement terms yourself."
+        info="Matching this card to the catalog shows its lounge access, fees and rewards. You still set the limit and statement terms yourself."
+        actions={
+          <FormModal label={linkedId ? "Change card" : "Match card"} title="Which card is this?">
+            <LinkProductForm cardAccountId={cardAccountId} current={linkedId} suggested={suggestedId} choices={choices} />
+          </FormModal>
+        }
       >
-        <LinkProductForm cardAccountId={cardAccountId} current={linkedId} suggested={suggestedId} choices={choices} />
+        <p className="text-sm text-(--fg-secondary)">{choices.find((choice) => choice.id === linkedId)?.label ?? "Not matched to a card yet."}</p>
       </Panel>
 
       {product && (
         <>
           <Panel
             title="Lounge access"
-            description="Visits count only what you log here. Spend gates are measured on this card's spends in Kosh, before any exclusions the bank applies (fuel, rent, wallet loads), so treat them as approximate."
+            description="Approximate: visits are only what you log, and spend gates ignore bank exclusions (fuel, rent, wallet loads)."
           >
             {product.lounges.length === 0 ? (
               <p className="text-sm text-(--fg-secondary)">The catalog lists no complimentary lounge access on this card.</p>
@@ -82,7 +88,9 @@ export default function BenefitsPanel({
                     {status.term.notes && <p className="text-xs text-(--fg-muted)">Card terms: {status.term.notes}</p>}
                   </section>
                 ))}
-                <LogVisitForm cardAccountId={cardAccountId} scopes={product.lounges.map((l) => l.scope)} today={today} />
+                <FormModal label="Log a visit" add title="Log a lounge visit">
+                  <LogVisitForm cardAccountId={cardAccountId} scopes={product.lounges.map((l) => l.scope)} today={today} />
+                </FormModal>
                 {view.uses.length > 0 && (
                   <ul className="divide-y divide-(--border-control) text-sm" aria-label="Logged visits">
                     {view.uses.map((use) => {

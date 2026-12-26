@@ -5,6 +5,7 @@ import { CashAsset } from "@/domain/assets";
 import type { ImportBatchStats, ImportBatchStatus } from "@/domain/banking";
 import { Count, Ordinal } from "@/core/units";
 import { Masthead, Page as PageShell, Panel } from "../../../components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Banner } from "../../../components/ui/banner";
 import { Button } from "../../../components/ui/button";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
@@ -115,27 +116,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
 
   return (
     <PageShell>
-      <Masthead title="Import a statement" />
+      <Masthead title="Imports" side={options.length > 0 && (
+        <FormModal label="Import a statement" add variant="default" id="upload" title="Import a statement" description="Anything you already have is skipped." closeOnSave={false}>
+          <UploadForm accounts={options} defaultAccountId={preselectedAccountId(filters.account, options)} />
+        </FormModal>
+      )} />
 
-      <section id="upload" className={css.upload} aria-labelledby="upload-title">
-        <p className={css.eyebrow}>Step one</p>
-        <h2 id="upload-title" className={css.title}>Drop in your full statement</h2>
-        <p className={css.sub}>Pick the account, choose the file. Anything you already have is skipped.</p>
-        {options.length === 0 ? (
+      {options.length === 0 && (
           <Banner title="Open an account first">
             <p>A statement belongs to an account, so there has to be one to import into.</p>
             <Button asChild variant="outline" size="sm">
               <Link href="/accounts">Open an account</Link>
             </Button>
           </Banner>
-        ) : (
-          <UploadForm accounts={options} defaultAccountId={preselectedAccountId(filters.account, options)} />
-        )}
-      </section>
+      )}
 
       <Panel
         title="What's covered"
-        description="Each square is one month of one account. Pick a missing month to see what's there, then import its statement."
+        description="One square per month. Pick a gap to fill it."
         actions={
           <nav className={css.yearNav} aria-label="Choose year">
             <Link className={css.linkAction} href={href({ year: String(year - 1), page: undefined })} aria-label={`Show ${year - 1}`}>

@@ -1,3 +1,4 @@
+import { rupee } from "@/core/format";
 import type { Metadata } from "next";
 import type { Money } from "@/core/money";
 import type { Assumption } from "@/domain/projection/assumptions";
@@ -35,6 +36,12 @@ function fieldText(a: Assumption, kind: string): string {
   if (kind === "percent") return percentText(a.value as number);
   if (kind === "rupees") return (a.value as Money).toDecimalString();
   return String(a.value);
+}
+
+function shownText(a: Assumption, kind: string): string {
+  if (a.value === null) return "";
+  if (kind === "rupees") return `${rupee(a.value as Money)} a month`;
+  return `${fieldText(a, kind)} ${UNITS[kind]}`;
 }
 
 function sourceNote(a: Assumption): string {
@@ -98,7 +105,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   });
   const fields: AssumptionFieldView[] = FORM_FIELDS.map((f) => {
     const a = assumptions.get(f.key);
-    return { key: f.key, label: a.label, unit: UNITS[f.kind], text: fieldText(a, f.kind), sourceNote: sourceNote(a) };
+    return { key: f.key, label: a.label, unit: UNITS[f.kind], text: fieldText(a, f.kind), shown: shownText(a, f.kind), sourceNote: sourceNote(a) };
   });
   const nps = assumptions.get("npsAnnuityShareNonGovt").verifiedOn ?? assumptions.get("npsAnnuityShareGovt").verifiedOn;
 
@@ -109,9 +116,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
           <ul className="list-disc pl-5">{dropped.map((d) => <li key={d}>{d}</li>)}</ul>
         </Banner>
       )}
-      <div id="assumptions">
-        <AssumptionsForm fields={fields} currentAge={assumptions.get("currentAge").value} npsVerifiedOn={nps?.toString() ?? ""} />
-      </div>
+      <AssumptionsForm fields={fields} currentAge={assumptions.get("currentAge").value} npsVerifiedOn={nps?.toString() ?? ""} />
     </ProjectionScreen>
   );
 }

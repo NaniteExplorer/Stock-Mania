@@ -18,6 +18,7 @@ import {
 import { WALLET_INTERVALS, istTime, relativeTime, resultSummary, retryDetail, walletHealth } from "./labels";
 
 import { useKeptForm } from "@/ui/use-kept-form";
+import { FormModal } from "@/components/ui/form-modal";
 type Act = (prev: ActionState, form: FormData) => Promise<ActionState>;
 const IDLE: ActionState = { ok: true, message: "" };
 // null until the first submit, so no status line shows before the user acts.
@@ -41,7 +42,7 @@ export default function WalletSyncSection({ view }: { view: WalletSettingsView }
         <p id="wallet-connect-h" className={styles.headline}>Not connected</p>
         <p className={styles.meta}>Optional. Kosh only reads from Wallet; it never writes back.</p>
       </div>
-      <Connect />
+      <FormModal label="Connect Wallet" variant="default" title="Connect Wallet"><Connect /></FormModal>
     </section>
   );
 }
@@ -109,7 +110,7 @@ function Connected({ view }: { view: ConnectedView }) {
       {view.needsReconnect && (
         <div role="alert" className={styles.stack}>
           <p className={styles.err}>Wallet rejected the saved token. Paste a new one to resume syncing.</p>
-          <Connect />
+          <FormModal label="Paste a new token" variant="default" title="Reconnect Wallet"><Connect /></FormModal>
         </div>
       )}
 

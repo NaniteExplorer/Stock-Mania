@@ -18,6 +18,7 @@ import type { Transaction } from "@/domain/transactions";
 import { Field } from "@/components/ui/field";
 import { rupee, type Figure } from "@/core/format";
 import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { FormModal } from "@/components/ui/form-modal";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,11 +159,12 @@ export default async function Page({
     <PageShell>
       <Masthead
         title={account.displayName}
+        subtitle={`Balance as at ${dayLabel(asOf)}`}
         hero={rupee(balance)}
         side={
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href={account.isClosed ? "/imports" : `/imports?account=${account.id.value}`}>
+              <Link href={account.isClosed ? "/imports" : `/imports?account=${account.id.value}#upload`}>
                 <Upload className="h-3.5 w-3.5" aria-hidden />
                 Import a statement
               </Link>
@@ -220,7 +222,6 @@ export default async function Page({
 
       {/* ── Balance, on a date the user chooses ─────────────────────────── */}
       <KpiStrip>
-        <Kpi label="Balance" value={rupee(balance)} detail={`As at ${dayLabel(asOf)}`} />
         <Kpi label="Postings" value={String(postingCount) as Figure} detail="Lines behind that figure" />
         <Kpi label="Money in" value={rupee(thisMonth.moneyIn)} detail={`This account, ${monthLabel(asOf)}`} />
         <Kpi label="Money out" value={rupee(thisMonth.moneyOut)} detail={`This account, ${monthLabel(asOf)}`} />
@@ -252,20 +253,20 @@ export default async function Page({
 
       <BalanceChart points={points} currency={account.currency.code} />
 
+      <div className="flex flex-wrap gap-2">
       {!account.isClosed && (
+        <FormModal label="Reconcile" title="Reconcile against a statement" description="See the difference from your bank. Nothing is changed." closeOnSave={false}>
         <ReconcilePanel
           accountId={account.id.value}
           accountName={account.displayName}
           today={today.toISO()}
         />
+        </FormModal>
       )}
 
       {/* ── Details ─────────────────────────────────────────────────────── */}
       {!account.isSystem && (
-        <Panel
-          title="Details"
-          description="Only the last four digits of an account number are ever stored."
-        >
+        <FormModal label="Edit details" title="Account details" description="Only the last four digits of an account number are ever stored.">
           <ActionForm
             action={updateCashAccountAction}
             fields={{ accountId: account.id.value }}
@@ -372,15 +373,12 @@ export default async function Page({
               </div>
             </>
           </ActionForm>
-        </Panel>
+        </FormModal>
       )}
 
       {/* ── Manual entry (for accounts with no statement, e.g. Cash) ────── */}
       {!account.isSystem && account.acceptsPostings && account.type === AccountType.ASSET && (
-        <Panel
-          title="Add an entry"
-          description="For money with no statement to import, like cash. Each entry is balanced and can be undone."
-        >
+        <FormModal label="Add entry" add title="Add an entry" description="For money with no statement, like cash. You can undo it.">
           <ManualEntry
             accountId={account.id.value}
             today={today.toISO()}
@@ -394,8 +392,9 @@ export default async function Page({
                 !a.id.equals(account.id),
             )}
           />
-        </Panel>
+        </FormModal>
       )}
+      </div>
 
       {/* ── This account's ledger ───────────────────────────────────────── */}
       <Panel
@@ -459,7 +458,7 @@ export default async function Page({
       {!account.isSystem && (
         <Panel
           title="Closing and deleting"
-          description="Closing is reversible and keeps everything. Deleting is not, which is why it insists the account is closed first."
+          description="Closing can be undone. Deleting cannot, so close it first."
         >
           <div className="flex flex-wrap gap-3">
             {!account.isClosed && closeBlocked && (

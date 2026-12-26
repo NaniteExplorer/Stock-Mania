@@ -132,7 +132,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       {pendingImportRows > 0 && (
         <Banner tone="warning" title="Net worth is missing a part-reviewed import">
-          <p>{count(pendingImportRows, pendingImportRows === 1 ? "imported row" : "imported rows")} {pendingImportRows === 1 ? "has" : "have"} not been added to your transactions yet, so {pendingImportRows === 1 ? "it is" : "they are"} not in the figure below.</p>
+          <p>{count(pendingImportRows, pendingImportRows === 1 ? "imported row is" : "imported rows are")} not counted yet.</p>
           <Link href="/imports">Finish the review</Link>
         </Banner>
       )}
@@ -153,7 +153,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <Suspense fallback={<NetWorthAgeLoading />}>
             <NetWorthAgeSection userId={userId} today={today} requested={requestedBasis} />
           </Suspense>
-          <Panel title="Where it is" description="By asset class, from the account subtypes. Liabilities are not netted off.">
+          <Panel title="Where it is" description="By asset class, before debts.">
             {statements.value.allocation.length === 0 ? (
               <p className="text-sm text-(--fg-muted)">Nothing recorded yet.</p>
             ) : (
@@ -189,34 +189,23 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </FullAnalytics>
       )}
 
-      <Panel
-        title="The books"
-        description="Assets − liabilities = equity + (income − expenses). Checked on the same balances the figures above came from."
-      >
+      <Panel title="The books" info="Assets less liabilities should equal equity plus income less expenses, and each month should follow from the one before.">
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          {statements.value.identityHolds ? (
-            <>
-              <StatusBadge tone="gain">B02 holds</StatusBadge>
-              <span className="text-(--fg-secondary)">
-                The balance sheet and the income statement are the same system.
-              </span>
-            </>
-          ) : (
-            <>
-              <StatusBadge tone="loss">B02 fails</StatusBadge>
-              <span className="text-(--loss)">
-                The statements are out by <FigureText value={statements.value.identityDifference} /> — this is a bug
-                in the ledger, not a rounding difference, and the figures above should not be
-                trusted until it is found.
-              </span>
-            </>
+          {statements.value.identityHolds
+            ? <StatusBadge tone="gain">Balanced</StatusBadge>
+            : (
+              <>
+                <StatusBadge tone="loss">Not balanced</StatusBadge>
+                <span className="text-(--loss)">
+                  Your books are out by <FigureText value={statements.value.identityDifference} />. This is a bug in Kosh:
+                  do not trust the figures above until it is fixed.
+                </span>
+              </>
+            )}
+          {!series.value.continuityHolds && (
+            <span className="text-(--warn)">One month does not follow from the last, usually because of a backdated entry.</span>
           )}
         </div>
-        <p className="mt-3 text-xs text-(--fg-muted)">
-          {series.value.continuityHolds
-            ? "Book net worth is continuous month to month (B03): every change is explained by the movements in that month."
-            : "A month's net worth does not follow from the previous one — usually a backdated entry that a cached figure has not caught up with."}
-        </p>
       </Panel>
 
       <Panel title="Go to">

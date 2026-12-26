@@ -45,7 +45,7 @@ export default function TaxSettingsForm(props: TaxSettingsFormProps) {
       <Field
         name="financialYear"
         label="Financial year"
-        hint="Settings are stored per year, so a reprinted return keeps its own rate."
+        hint="Saved separately for each year."
         required
         error={errors.financialYear?.[0]}
       >
@@ -82,7 +82,7 @@ export default function TaxSettingsForm(props: TaxSettingsFormProps) {
       <Field
         name="ltcgExemption"
         label="Annual LTCG exemption"
-        hint="₹1,25,000 under the FY2025-26 rules. Stored so a budget change is a data edit."
+        hint="₹1,25,000 under the FY2025-26 rules."
         required
         error={errors.ltcgExemption?.[0]}
       >
@@ -116,8 +116,7 @@ export default function TaxSettingsForm(props: TaxSettingsFormProps) {
         <Button type="submit" loading={pending} disabled={pending}>Save tax settings</Button>
         {props.isAssumed && !state?.ok && (
           <p className="text-xs text-(--warn)" role="status">
-            Nothing is stored for this year yet, so the tax panel runs at the top slab — a ceiling
-            rather than an estimate.
+            Not saved yet. Tax is worked out at the highest slab until you save.
           </p>
         )}
         {state && (

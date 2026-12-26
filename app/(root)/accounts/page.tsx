@@ -20,6 +20,7 @@ import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
 import { describeFreshness } from "@/domain/account-reset";
 import { buildAccountsAnalytics, parseRange } from "@/app/account-analytics.usecases";
 import { AccountsAnalytics } from "./analytics-sections";
+import type { TrackedCommitment } from "./recurring-commitment";
 
 // Display serif (--font-pop-display) is loaded by app/(root)/layout.tsx.
 
@@ -56,7 +57,7 @@ export default async function Page({
   const today = CalendarDate.parse(new SystemClock().today());
   const monthRange = DateRange.monthOf(today);
 
-  const [result, flows, pendingRows, postingCounts, lastPosted, importSummaries, analytics] = await Promise.all([
+  const [result, flows, pendingRows, postingCounts, lastPosted, importSummaries, analytics, commitments] = await Promise.all([
     banking.listCashPositions.execute({ userId, asOf: today, includeClosed: true }),
     repositories.balances.monthlyFlows(userId, monthRange),
     repositories.imports.pendingRowCounts(userId),
@@ -69,6 +70,13 @@ export default async function Page({
       console.error("accounts analytics failed", error);
       return null;
     }),
+    // Ended ones do not count as tracked: the payment is still being taken.
+    repositories.commitments.list(userId).then((all) => all
+      .filter((commitment) => commitment.endsOn === null || !commitment.endsOn.isBefore(today))
+      .map((commitment): TrackedCommitment => ({
+        name: commitment.name, cadence: commitment.schedule.cadence,
+        priceMinor: commitment.price.on(today)?.minor.toString() ?? null,
+      }))).catch(() => null),
   ]);
   const todayIst = todayInIST();
 
@@ -266,7 +274,7 @@ export default async function Page({
             </section>
           )}
 
-          {positions.length > 0 && analytics && <AccountsAnalytics view={analytics} query={filters} />}
+          {positions.length > 0 && analytics && <AccountsAnalytics view={analytics} query={filters} commitments={commitments} />}
           {positions.length > 0 && !analytics && (
             <p className={styles.analyticsUnavailable} role="status">Analytics are unavailable right now. Your accounts below are unaffected.</p>
           )}

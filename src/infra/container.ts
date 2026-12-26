@@ -14,7 +14,7 @@ import {
   SetWalletMappings,
   SyncDueWalletUsers,
   SyncWallet,
-  ViewWalletSettings,
+  ReadWalletSyncStatus, ViewWalletSettings,
   type WalletSyncDeps,
 } from "@/app/wallet-sync.usecases";
 import { DrizzleWalletLinkStore, PersonalTokenProvider, SecretBoxWalletTokens } from "@/infra/wallet/wallet-link-store";
@@ -778,6 +778,7 @@ export const services = cache(() => {
       sync: walletSync,
       syncDue: new SyncDueWalletUsers(walletDeps, walletSync),
       view: new ViewWalletSettings(walletDeps),
+      status: new ReadWalletSyncStatus(walletDeps),
     },
     banking: {
       openCashAccount: new OpenCashAccount(accounts, openAccount),

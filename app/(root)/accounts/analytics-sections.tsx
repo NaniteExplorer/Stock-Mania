@@ -5,6 +5,8 @@ import { formatMoney } from "@/ui/format";
 import styles from "@/ui/accounts/analytics.module.css";
 import { RANGES, type AccountsAnalyticsView, type RangeKey } from "@/app/account-analytics.usecases";
 import { BalanceOverTime, CashFlowChart } from "./analytics-charts";
+import { TrackCommitment } from "./track-commitment";
+import { draftFrom, isTracked, type TrackedCommitment } from "./recurring-commitment";
 
 /**
  * Accounts analytics sections (plan: _architecture/requirements/accounts-analytics.md;
@@ -70,7 +72,17 @@ function Tile({ eyebrow, value, sub, tone }: { eyebrow: string; value: React.Rea
   );
 }
 
-export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView; query: Record<string, string | undefined> }) {
+/** Offers a detected payment as a commitment. `commitments` is null when they could not be read, so nothing is offered twice. */
+function RecurringCommitment({ recurring, commitments }: { recurring: AccountsAnalyticsView["recurring"][number]; commitments: readonly TrackedCommitment[] | null }) {
+  const draft = draftFrom(recurring);
+  if (!draft || commitments === null) return null;
+  if (isTracked(recurring, draft, commitments)) return <Link href="/commitments" className={styles.tracked}>In commitments</Link>;
+  return <span className={styles.trackAction}>
+    <TrackCommitment label={recurring.label} draft={draft} />
+  </span>;
+}
+
+export function AccountsAnalytics({ view, query, commitments = null }: { view: AccountsAnalyticsView; query: Record<string, string | undefined>; commitments?: readonly TrackedCommitment[] | null }) {
   if (view.accounts.length === 0) {
     return (
       <section className={styles.emptyCard} aria-labelledby="an-empty">
@@ -270,6 +282,7 @@ export function AccountsAnalytics({ view, query }: { view: AccountsAnalyticsView
                   <span className={styles.rowMeta}>
                     every ~{r.cadenceDays} days · {r.hits} times · {m0(r.annualCost)}/yr · next ~{longDate(r.nextExpected)}
                   </span>
+                  <RecurringCommitment recurring={r} commitments={commitments} />
                 </li>
               ))}
             </ul>

@@ -1,3 +1,4 @@
+import { FormModal } from "@/components/ui/form-modal";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { currentUserId, services } from "@/infra/container";
@@ -21,7 +22,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const points = loaded.value;
   const { edit } = await searchParams;
   const initial = editValues(points, typeof edit === "string" ? edit : undefined);
-  const form = <CpiForm key={initial?.month ?? "new"} action={recordCpiPointAction} initial={initial} />;
+  const form = <FormModal key={initial?.month ?? "new"} label="Record a month" add variant="default" title={initial ? `Edit ${initial.month}` : "Record a month"}
+    description="The CPI Urban index as MoSPI publishes it." defaultOpen={initial !== null} closeHref={initial ? "/settings/cpi" : undefined}>
+    <CpiForm action={recordCpiPointAction} initial={initial} />
+  </FormModal>;
   const remove = (row: { month: string; monthLabel: string }) => <RemoveCpiButton action={removeCpiPointAction} month={row.month} label={row.monthLabel} />;
   return <CpiView
     state={points.length === 0 ? { kind: "empty" } : { kind: "ready", rows: buildCpiRows(points) }}

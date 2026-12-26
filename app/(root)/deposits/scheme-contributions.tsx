@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { rupee } from "@/core/format";
 import { Money } from "@/core/money";
 import { Button } from "@/components/ui/button";
+import { FormModal } from "@/components/ui/form-modal";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,6 +27,7 @@ import {
 } from "./actions";
 import { Sheet } from "./deposit-lifecycle";
 import OfficialRates from "./official-rates";
+import { NPS_CHOICE_LABEL } from "./nps-plan-schema";
 import { NpsPlanForm, type NpsPlanView } from "./nps-plan";
 import type { OfficialRateView } from "@/app/lending.usecases";
 import type { FundingAccount } from "./add-deposit-form";
@@ -280,7 +282,7 @@ export default function SchemeContributions(props: SchemeProps) {
       )}
       {props.officialRates !== undefined && (props.kind === "PPF" || props.kind === "EPF") && (
         <Sheet open={open === "official"} onClose={() => setOpen("rates")} eyebrow="Official rates" title="PPF and EPF">
-          <OfficialRates rates={props.officialRates} defaultScheme={props.kind} />
+          <OfficialRates rates={props.officialRates} defaultScheme={props.kind} inSheet />
         </Sheet>
       )}
       {props.ppfClosure && (
@@ -909,8 +911,13 @@ export function SchemeRatesPanel(props: SchemeProps) {
 export function SchemePlanPanel(props: SchemeProps) {
   return (
     <div className={styles.body}>
-      {props.npsPlan && <NpsPlanForm accountId={props.accountId} plan={props.npsPlan} />}
-      {props.npsSplit && <SplitForm accountId={props.accountId} split={props.npsSplit} />}
+      {props.npsPlan && (
+        <>
+          <p className={styles.lede}>{props.npsPlan.choice ? NPS_CHOICE_LABEL[props.npsPlan.choice] : "No investment choice entered yet."}</p>
+          <FormModal label="Edit plan" title="Investment plan"><NpsPlanForm accountId={props.accountId} plan={props.npsPlan} /></FormModal>
+        </>
+      )}
+      {props.npsSplit && <FormModal label="Tier I / II split" title="Tier I / II split"><SplitForm accountId={props.accountId} split={props.npsSplit} /></FormModal>}
       {!props.npsPlan && !props.npsSplit && <p className={styles.empty}>No plan settings for this account.</p>}
     </div>
   );

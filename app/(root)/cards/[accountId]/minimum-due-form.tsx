@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Field } from "@/components/ui/field";
+import { useKeptForm } from "@/ui/use-kept-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
@@ -24,11 +25,12 @@ export default function MinimumDueForm({
   entered: string | null;
 }) {
   const [state, action, pending] = React.useActionState<CardActionState | null, FormData>(recordMinimumDueAction, null);
+  const kept = useKeptForm(action, state);
   const errors = state?.fieldErrors ?? {};
 
   return (
     <div className="space-y-4">
-      <form action={action} className="grid gap-4 md:grid-cols-2">
+      <form {...kept} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="accountId" value={cardAccountId} />
         <input type="hidden" name="statementThrough" value={statementThrough} />
         <Field name="amount" label={`Minimum due on statement ${statementLabel}`} error={errors.amount?.[0]} required>

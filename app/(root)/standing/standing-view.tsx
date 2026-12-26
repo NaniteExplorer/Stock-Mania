@@ -3,6 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { UnknownFigure } from "../../../components/ui/data-cell";
 import { Banner } from "../../../components/ui/banner";
 import type { FigureValue } from "@/core/format";
+import type { Badge } from "@/domain/scoring/badges";
 import { AXIS_STATUS_LABEL, DATA_STATE_LABEL, PROVENANCE_STATUS_LABEL, type StandingView } from "./standing-model";
 import { GuessFirst } from "./guess-first";
 import { PlacementPanel, type PlacementRow } from "./placement-section";
@@ -26,7 +27,8 @@ function SourceLink({ href, children }: { href: string; children: string }) {
 function HowCalculated({ view }: { view: StandingView }) {
   if (view.breakdown === null) return null;
   return <Panel flush title="How the score is calculated"
-    description="Each indicator scores 0–100 against its benchmark; a pillar averages its indicators. The standing score is the geometric mean of the pillars that apply, equally weighted, so one weak pillar pulls it down and cannot be offset by a strong one. Factors multiply to the score.">
+    description="One weak pillar pulls the whole score down."
+    info="Each indicator scores 0–100 against its benchmark; a pillar averages its indicators. The standing score is the geometric mean of the pillars that apply, equally weighted. Factors multiply to the score.">
       <Table>
         <TableHeader><TableRow><TableHead>Pillar</TableHead><TableHead align="right">Weight</TableHead><TableHead align="right">Pillar score (0–100)</TableHead><TableHead align="right">Factor (score ^ weight)</TableHead></TableRow></TableHeader>
         <TableBody>
@@ -113,7 +115,18 @@ function Pending({ view }: { view: StandingView }) {
   </Banner>;
 }
 
-export function StandingScreen({ view, placement = [], credit, access }: { view: StandingView; placement?: readonly PlacementRow[]; credit?: CreditSlot; access?: ReactNode }) {
+/** §9f.4: a quiet list. No count, no next badge, no praise; one no longer met is simply absent. */
+function Badges({ badges }: { badges: readonly Badge[] | null }) {
+  return <Panel title="Badges" description="States your records show today.">
+    {badges === null
+      ? <p className={styles.line} role="status">Badges could not be loaded.</p>
+      : badges.length === 0
+        ? <p className={styles.line}>None that your records can show yet.</p>
+        : <ul className={styles.list}>{badges.map((badge) => <li key={badge.id}><strong>{badge.title}</strong><br /><span className={styles.note}>{badge.meaning}</span></li>)}</ul>}
+  </Panel>;
+}
+
+export function StandingScreen({ view, placement = [], badges, credit, access }: { view: StandingView; placement?: readonly PlacementRow[]; badges?: readonly Badge[] | null; credit?: CreditSlot; access?: ReactNode }) {
   const c = view.composite;
   return <Page>
     <Masthead title="Standing" />
@@ -130,6 +143,7 @@ export function StandingScreen({ view, placement = [], credit, access }: { view:
         </Banner>
         <KpiStrip><Kpi label="Standing score" value={c.hero} detail="Scale 0–100 · refused, not zero" /></KpiStrip>
         <Measures view={view} credit={credit} />
+        {badges !== undefined && <Badges badges={badges} />}
         {placement.length > 0 && <PlacementPanel rows={placement} revealed={false} />}
       </>
       : <GuessFirst options={view.guessOptions} actual={c.tier}>
@@ -141,6 +155,7 @@ export function StandingScreen({ view, placement = [], credit, access }: { view:
         {view.change && <p className={styles.line}>{view.change}</p>}
         <HowCalculated view={view} />
         <Measures view={view} credit={credit} />
+        {badges !== undefined && <Badges badges={badges} />}
         {placement.length > 0 && <PlacementPanel rows={placement} revealed />}
       </GuessFirst>}
     {access}

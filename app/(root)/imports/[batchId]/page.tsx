@@ -218,15 +218,14 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
           }
           description={
             continuity.breaks.length === 0
-              ? `${count(continuity.checked)} of ${count(rows.length, rows.length === 1 ? "row" : "rows")} checked against the balance the bank printed beside them — the first row has no balance above it to check against. Every debit and credit was read the right way round.`
-              : "The bank's own printed balance does not follow from the row above it plus this row's amount. Either a column was read the wrong way round, or the file has a gap in it."
+              ? `${count(continuity.checked)} of ${count(rows.length, rows.length === 1 ? "row" : "rows")} checked against the bank's own balance.`
+              : "These rows do not add up to the balance the bank printed. A column may be misread, or the file may have a gap."
           }
         >
           {continuity.breaks.length === 0 && printedClosing ? (
             <p className="text-sm text-(--fg-secondary)">
               Closing balance on the file:{" "}
-              <span className="tnum text-(--fg)">{formatMoney(printedClosing)}</span>. When every
-              row is added, the account should read exactly this.
+              <span className="tnum text-(--fg)">{formatMoney(printedClosing)}</span>. Your account should match it once every row is added.
             </p>
           ) : (
             <ul className="space-y-2 text-sm">
@@ -261,7 +260,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
         */}
       {continuity.checked === 0 && (
         <Banner tone="warning" title="This statement cannot check itself">
-          <p>The file printed no running balance, so there is nothing to test the reading against. The rows may well be right — but nothing here proves it, and a statement that cannot be checked should not look the same as one that passed.</p>
+          <p>It has no running balance, so check the amounts yourself before adding.</p>
         </Banner>
       )}
 
@@ -358,8 +357,8 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
             {toAdd === 0
               ? "Nothing here is waiting to be added."
               : continuity.breaks.length > 0
-                ? "The running balance breaks, so adding every row at once is off. Check the rows above and confirm them one by one."
-                : "Unclear rows go to Uncategorised and own-account transfers to Transfers in transit; categorise them later. Rows that look familiar stay held."}
+                ? "The balance does not add up, so confirm rows one by one."
+                : "You can categorise and undo later."}
           </p>
 
           <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -416,7 +415,7 @@ export default async function Page({ params }: { params: Promise<{ batchId: stri
       {batch.diagnostics && batch.diagnostics.problems.length > 0 ? (
         <Panel
           title={`${count(batch.diagnostics.problems.length, batch.diagnostics.problems.length === 1 ? "line" : "lines")} could not be read`}
-          description="Listed rather than counted: a line the parser could not read is a transaction your records will simply not contain, and a number alone gives you no way to find out which."
+          description="These are missing from your records. Add them by hand if they are transactions."
         >
           <ul className="space-y-2 text-sm">
             {batch.diagnostics.problems.slice(0, 25).map((problem) => (

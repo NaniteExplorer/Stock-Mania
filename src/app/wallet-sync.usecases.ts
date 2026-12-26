@@ -618,6 +618,23 @@ export interface WalletSettingsData {
   koshAccounts: { id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms: boolean }[];
 }
 
+export type WalletSyncStatus =
+  | { state: "not-connected" }
+  | { state: "needs-reconnect" }
+  | { state: "ready"; lastSyncAt: Date | null };
+
+/** The header's Sync button: one row read, no balances and no token. */
+export class ReadWalletSyncStatus {
+  constructor(private readonly deps: Pick<WalletSyncDeps, "store">) {}
+
+  async execute(input: { userId: UserId }): Promise<WalletSyncStatus> {
+    const link = await this.deps.store.get(input.userId);
+    if (!link || link.status === "revoked") return { state: "not-connected" };
+    if (link.status === "needs_reconnect") return { state: "needs-reconnect" };
+    return { state: "ready", lastSyncAt: link.lastSyncAt };
+  }
+}
+
 /** Reads the card's data. Never opens the token. Balances are compared, never fixed. */
 export class ViewWalletSettings {
   constructor(private readonly deps: WalletSyncDeps) {}

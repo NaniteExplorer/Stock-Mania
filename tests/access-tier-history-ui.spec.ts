@@ -42,7 +42,7 @@ section("masked mode");
 checkTrue("masked hides card names in events", sectionSrc.includes('masked ? "" : `${e.accountName} · `'));
 checkTrue("masked hides names in marker titles", chart.includes("masked ? `${e.effectiveOn} · ${KIND_LABEL"));
 checkTrue("masked passed to chart", sectionSrc.includes("masked={masked} />"));
-checkTrue("masked hides write controls", sectionSrc.includes("const readOnly = catalogCurrent || masked") && sectionSrc.includes("!readOnly && proposals.length") && sectionSrc.includes("!readOnly && <LifecycleEventActions") && sectionSrc.includes("!readOnly && <details"));
+checkTrue("masked hides write controls", sectionSrc.includes("const readOnly = catalogCurrent || masked") && sectionSrc.includes("!readOnly && <BackfillReview") && sectionSrc.includes("!readOnly && <LifecycleEventActions") && sectionSrc.includes("!readOnly && <details"));
 
 section("forms");
 checkTrue("future dates blocked", (forms.match(/max=\{today\}/g) ?? []).length >= 2 && forms.includes("effectiveOn > today"));

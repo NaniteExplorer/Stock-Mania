@@ -13,7 +13,7 @@ export default function DateOfBirthForm({ bornOn }: { bornOn: string }) {
   const actionKept = useKeptForm(action, state);
   return (
     <form {...actionKept} className="mt-4 flex flex-wrap items-end gap-4">
-      <Field name="bornOn" label="Date of birth" hint="Optional. Used only to state your age on the projection and the net-worth chart. Leave empty and save to remove it." error={state?.fieldErrors?.bornOn?.[0]}>
+      <Field name="bornOn" label="Date of birth" hint="Leave empty and save to remove it." error={state?.fieldErrors?.bornOn?.[0]}>
         {(fieldProps) => <DatePicker {...fieldProps} name="bornOn" defaultValue={bornOn} />}
       </Field>
       <Button type="submit" loading={pending} disabled={pending}>Save</Button>

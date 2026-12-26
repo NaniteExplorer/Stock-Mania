@@ -18,6 +18,7 @@ import type { CompoundingFrequency } from "@/domain/deposits";
 import { DatePicker } from "@/ui/date-picker";
 import { ProviderPicker } from "@/ui/provider-picker";
 import { Field } from "@/components/ui/field";
+import { useReportToModal } from "@/ui/form-modal-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dropdown } from "@/components/ui/dropdown";
@@ -108,6 +109,7 @@ export default function AddDepositForm({
     },
     null,
   );
+  useReportToModal(state, { pending });
 
   return (
     <div className={styles.form}>
@@ -150,10 +152,13 @@ function DepositFields({
   // success), so a double click, retry or resend saves one deposit. Minted on the
   // first submit, in the browser, so server and client markup never differ.
   const idempotencyKey = React.useRef<string | null>(null);
-  const submitOnce = (form: FormData) => {
+  // By hand, not `action=`: React resets uncontrolled fields after an action, refusals included.
+  const submitOnce = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
     idempotencyKey.current ??= crypto.randomUUID();
     form.set("idempotencyKey", idempotencyKey.current);
-    submit(form);
+    React.startTransition(() => submit(form));
   };
   const [values, setValues] = React.useState<Record<string, string>>({
     name: "",
@@ -229,7 +234,7 @@ function DepositFields({
   const isBankDeposit = kind === "FIXED_DEPOSIT" || kind === "RECURRING_DEPOSIT";
 
   return (
-    <form action={submitOnce} className={styles.form} noValidate aria-busy={pending || undefined}>
+    <form onSubmit={submitOnce} className={styles.form} noValidate aria-busy={pending || undefined}>
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="mode" value={mode} />
 
@@ -431,25 +436,28 @@ function DepositFields({
 
         {kind === "PPF" && (
           <div className={styles.fieldGrid}>
-            <Field name="rate" label="Rate (% a year)" required hint={`Current government rate is ${PPF_CURRENT_RATE}%. Past years use the official rate for each year; this rate covers years not yet notified. Change any year under Rates.`} error={error("rate")}>
+            <Field name="rate" label="Rate (% a year)" required hint={`Currently ${PPF_CURRENT_RATE}%. Past years use the official rates.`} error={error("rate")}>
               {(p) => <Input {...p} name="rate" value={values.rate} onChange={onInput("rate")} className="tabular-nums" inputMode="decimal" placeholder={PPF_CURRENT_RATE} />}
             </Field>
           </div>
         )}
         {(kind === "PPF" || kind === "EPF") && (
-          <p className={styles.lede}>
-            {kind === "PPF"
-              ? "PPF runs 15 years from the end of the financial year it opened; the maturity date is worked out for you. Interest is counted monthly on the lowest balance after the 5th and credited each 31 March. Set up a SIP below if you pay regularly; add one-off or past payments with Add entry once it is created."
-              : "EPF earns the rate declared each financial year, so no rate or maturity is asked here. Set up the monthly contribution below; add a passbook year or past entries with Add entry once it is created."}
-          </p>
+          <details className={styles.advanced}>
+            <summary>{`How ${kind} works in Kosh`}</summary>
+            <p className={styles.lede}>
+              {kind === "PPF"
+                ? "PPF runs 15 years from the end of the financial year it opened. Interest is counted monthly on the lowest balance after the 5th and credited each 31 March. Add one-off or past payments with Add entry once it is created."
+                : "EPF earns the rate declared each financial year, so no rate or maturity is asked here. Add a passbook year or past entries with Add entry once it is created."}
+            </p>
+          </details>
         )}
         {kind === "NPS" && (
-          <p className={styles.lede}>NPS is valued from scheme units and NAV, not a rate. Until units are entered it shows at cost.</p>
+          <p className={styles.lede}>Shows at cost until you enter units.</p>
         )}
         {(kind === "PPF" || kind === "EPF" || kind === "NPS") && mode !== "NEW" && (
           <fieldset className={styles.step}>
             <legend className={styles.eyebrow}>Opening balance</legend>
-            <p className={styles.lede}>What the account already holds (from the passbook or statement). It is booked to equity, not income, and never touches a bank. Leave blank to add later.</p>
+            <p className={styles.lede}>What it already holds, from the passbook. Optional.</p>
             <div className={styles.fieldGrid}>
               <Field name="openingBalance" label="Balance (₹)" error={error("openingBalance")}>
                 {(p) => <Input {...p} name="openingBalance" inputMode="decimal" placeholder="0" />}
@@ -653,7 +661,7 @@ function SipSection({
           {error("sip_mode") && <p className={styles.error} role="alert">{error("sip_mode")}</p>}
           <p className={styles.lede}>
             {walletSync
-              ? "Synced from Wallet: only payments that arrive from your linked Wallet account count. Change this under Sync from Wallet above."
+              ? "Only payments from your linked Wallet account count."
               : values.sip_mode === "MANUAL"
                 ? "Manual counts only the entries you add."
                 : "Auto counts every payment due up to today as paid."}

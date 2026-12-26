@@ -8,6 +8,8 @@
 import { useState, useTransition } from "react";
 import type { CardOptionView, LifecycleEventView, ProposalView } from "@/app/access-tier-history.usecases";
 import { acceptBackfill, editCardEvent, recordCardEvent, removeCardEvent, restoreCardEvent, undoBackfill, type HistoryActionResult } from "./access-tier-history-actions";
+import { FormModal } from "../../../components/ui/form-modal";
+import { useReportToModal } from "@/ui/form-modal-context";
 import styles from "./access-tier-history.module.css";
 
 export type ProductChoice = { id: string; label: string; issuer: string };
@@ -153,29 +155,42 @@ export function LifecycleEventActions({ event, cards, choices, today }: { event:
 
 type Draft = { include: boolean; effectiveOn: string; edited: boolean; precision: Precision; productId: string };
 
+/** Keeps the modal around it from being dismissed while a save runs. */
+function HoldModal({ pending }: { pending: boolean }) {
+  useReportToModal(null, { pending });
+  return null;
+}
+
+/** The table opens in a modal; the outcome and its Undo stay on the page, so closing never loses them. */
 export function BackfillReview({ proposals, choices, today }: { proposals: readonly ProposalView[]; choices: readonly ProductChoice[]; today: string }) {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(proposals.map((p) => [p.key, { include: true, effectiveOn: p.effectiveOn, edited: false, precision: p.precision, productId: p.productId ?? "" }])));
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [batch, setBatch] = useState<{ id: string; count: number } | null>(null);
+  // Newest last: a second accept must not cost the first one its Undo.
+  const [batches, setBatches] = useState<readonly { id: string; count: number }[]>([]);
+  const batch = batches.at(-1) ?? null;
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
-  const set = (key: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [key]: { ...d[key], ...patch } }));
-  const chosen = proposals.filter((p) => drafts[p.key]?.include);
-  const missing = chosen.filter((p) => p.needsProduct && p.kind === "OPENED" && !drafts[p.key].productId);
-  const future = chosen.filter((p) => drafts[p.key].effectiveOn > today);
+  // Only edits are stored: suggestions can arrive after this has mounted.
+  const draftOf = (p: ProposalView, all = drafts): Draft => all[p.key] ?? { include: true, effectiveOn: p.effectiveOn, edited: false, precision: p.precision, productId: p.productId ?? "" };
+  const set = (p: ProposalView, patch: Partial<Draft>) => setDrafts((all) => ({ ...all, [p.key]: { ...draftOf(p, all), ...patch } }));
+  const chosen = proposals.filter((p) => draftOf(p).include);
+  const missing = chosen.filter((p) => p.needsProduct && p.kind === "OPENED" && !draftOf(p).productId);
+  const future = chosen.filter((p) => draftOf(p).effectiveOn > today);
 
   function accept() {
     setFailure(null); setMessage("");
     start(async () => {
       const rows = chosen.map((p) => {
-        const d = drafts[p.key];
+        const d = draftOf(p);
         // P8c-2: the proposal's own precision unless the owner edited the date.
         return { accountId: p.accountId, kind: p.kind, effectiveOn: d.effectiveOn, precision: d.edited ? d.precision : p.precision, productId: d.productId || null, source: p.source === "WALLET_IMPORT" ? "WALLET_IMPORT" as const : "BACKFILL" as const };
       });
       const r = await acceptBackfill(rows);
       if (!r.ok) { setFailure(r); return; }
-      setBatch({ id: r.batchId, count: r.count });
+      const { batchId: id, count } = r;
+      setBatches((all) => [...all, { id, count }]);
+      setConfirmUndo(false);
       setMessage(`${r.count} event${r.count === 1 ? "" : "s"} accepted.`);
     });
   }
@@ -184,48 +199,55 @@ export function BackfillReview({ proposals, choices, today }: { proposals: reado
     start(async () => {
       const r = await undoBackfill(batch.id);
       setConfirmUndo(false);
-      if (r.ok) { setBatch(null); setMessage(`Undone — ${r.tombstoned} event${r.tombstoned === 1 ? "" : "s"} removed.`); } else setMessage(r.message);
+      if (r.ok) { setBatches((all) => all.filter((one) => one.id !== batch.id)); setMessage(`Undone — ${r.tombstoned} event${r.tombstoned === 1 ? "" : "s"} removed.`); } else setMessage(r.message);
     });
   }
 
-  if (batch) return <div className={styles.review}>
+  const accepted = batch && <div className={styles.sub}>
     <p className={styles.line} role="status" aria-live="polite">{message}</p>
     {confirmUndo
-      ? <span className={styles.confirm} role="group" aria-label="Confirm undo"><span>Undo all {batch.count} accepted events?</span>
+      ? <span className={styles.confirm} role="group" aria-label="Confirm undo"><span>Undo the {batches.length > 1 ? "last " : ""}{batch.count} accepted event{batch.count === 1 ? "" : "s"}?</span>
         <button type="button" className={styles.danger} onClick={undo} disabled={pending}>{pending ? "Undoing…" : "Yes, undo"}</button>
         <button type="button" className={styles.textButton} onClick={() => setConfirmUndo(false)} disabled={pending}>Keep them</button></span>
       : <button type="button" className={styles.textButton} onClick={() => setConfirmUndo(true)}>Undo</button>}
   </div>;
-  if (proposals.length === 0) return <p className={styles.line} role="status">{message || "Nothing to review — every card with entries already has its events."}</p>;
-  return <div className={styles.review}>
-    <table className={styles.table}>
-      <caption className={styles.srOnly}>Proposed card events from your entries</caption>
-      <thead><tr><th scope="col">Use</th><th scope="col">Card</th><th scope="col">Event</th><th scope="col">Date</th><th scope="col">How sure</th><th scope="col">Product</th></tr></thead>
-      <tbody>{proposals.map((p) => {
-        const d = drafts[p.key];
-        return <tr key={p.key}>
-          <td><input type="checkbox" checked={d.include} onChange={(e) => set(p.key, { include: e.target.checked })} aria-label={`Use ${p.kind.toLowerCase()} for ${p.accountName}`} /></td>
-          <th scope="row">{p.accountName}<span className={styles.meta}>{p.reason}</span></th>
-          <td>{p.kind === "OPENED" ? "Opened" : "Closed"}</td>
-          <td><input type="date" className={styles.input} value={d.effectiveOn} max={today} aria-label={`Date for ${p.accountName}`} aria-invalid={d.effectiveOn > today || undefined}
-            onChange={(e) => set(p.key, { effectiveOn: e.target.value, edited: e.target.value !== p.effectiveOn, precision: e.target.value !== p.effectiveOn ? (d.edited ? d.precision : "EXACT") : p.precision })} /></td>
-          <td>{d.edited
-            ? <select className={styles.input} value={d.precision} onChange={(e) => set(p.key, { precision: e.target.value as Precision })} aria-label={`How sure is the date for ${p.accountName}`}>
-              <option value="EXACT">Exact day</option><option value="MONTH">Month only</option></select>
-            : <span className={styles.tag}>{p.precision.toLowerCase()}</span>}</td>
-          <td>{p.kind === "OPENED" && (p.needsProduct || !p.productId)
-            ? <ProductSelect id={`ath-bf-${p.key}`} name="productId" value={d.productId} onChange={(v) => set(p.key, { productId: v })} choices={choices} invalid={d.include && !d.productId} ariaLabel={`Product for ${p.accountName}`} />
-            : <span className={styles.meta}>{p.productId ? "Linked" : "—"}</span>}
-            {d.include && p.needsProduct && p.kind === "OPENED" && !d.productId && <p className={styles.fieldError}>Choose a product to accept this row.</p>}
-          </td>
-        </tr>;
-      })}</tbody>
-    </table>
+  if (proposals.length === 0) return accepted ? accepted : message ? <p className={styles.line} role="status">{message}</p> : null;
+  return <section className={styles.sub} aria-labelledby="ath-review">
+    <h3 id="ath-review" className={styles.subTitle}>Suggested dates ({proposals.length})</h3>
+    <p className={styles.meta}>Worked out from your entries. Accept them in one go; you can undo.</p>
+    {accepted}
+    <FormModal key={batch?.id ?? "none"} label="Review dates" title="Review suggested dates" closeOnSave={false}>
+    <HoldModal pending={pending} />
+    <ul className={styles.events}>{proposals.map((p) => {
+      const d = draftOf(p);
+      const chooseProduct = p.kind === "OPENED" && (p.needsProduct || !p.productId);
+      return <li key={p.key} className={styles.event}>
+        <label className={styles.check}>
+          <input type="checkbox" checked={d.include} onChange={(e) => set(p, { include: e.target.checked })} aria-label={`Use ${p.kind.toLowerCase()} for ${p.accountName}`} />
+          <span>{p.accountName} · {p.kind === "OPENED" ? "Opened" : "Closed"}</span>
+        </label>
+        <p className={styles.meta}>{p.reason}</p>
+        <div className={styles.formGrid}>
+          <div className={styles.field}><span className={styles.label}>Date</span>
+            <input type="date" className={styles.input} value={d.effectiveOn} max={today} aria-label={`Date for ${p.accountName}`} aria-invalid={d.effectiveOn > today || undefined}
+              onChange={(e) => set(p, { effectiveOn: e.target.value, edited: e.target.value !== p.effectiveOn, precision: e.target.value !== p.effectiveOn ? (d.edited ? d.precision : "EXACT") : p.precision })} /></div>
+          <div className={styles.field}><span className={styles.label}>How sure</span>
+            {d.edited
+              ? <select className={styles.input} value={d.precision} onChange={(e) => set(p, { precision: e.target.value as Precision })} aria-label={`How sure is the date for ${p.accountName}`}>
+                <option value="EXACT">Exact day</option><option value="MONTH">Month only</option></select>
+              : <span className={styles.line}>{p.precision.toLowerCase()}</span>}</div>
+          {chooseProduct && <div className={styles.field}><span className={styles.label}>Product</span>
+            <ProductSelect id={`ath-bf-${p.key}`} name="productId" value={d.productId} onChange={(v) => set(p, { productId: v })} choices={choices} invalid={d.include && !d.productId} ariaLabel={`Product for ${p.accountName}`} />
+            {d.include && p.needsProduct && !d.productId && <p className={styles.fieldError}>Choose a product to accept this row.</p>}</div>}
+        </div>
+      </li>;
+    })}</ul>
     {failure && <p className={styles.fieldError} role="alert">{failure.message}{failure.fieldErrors ? ` ${Object.values(failure.fieldErrors).flat().join(" ")}` : ""}</p>}
     <div className={styles.actions}>
       <button type="button" className={styles.primary} onClick={accept} disabled={pending || chosen.length === 0 || missing.length > 0 || future.length > 0}>{pending ? "Accepting…" : `Accept ${chosen.length} event${chosen.length === 1 ? "" : "s"}`}</button>
       {missing.length > 0 && <span className={styles.meta}>{missing.length} row{missing.length === 1 ? "" : "s"} still need a product.</span>}
     </div>
-    <p className={styles.status} role="status" aria-live="polite">{message}</p>
-  </div>;
+    </FormModal>
+    {!batch && <p className={styles.status} role="status" aria-live="polite">{message}</p>}
+  </section>;
 }

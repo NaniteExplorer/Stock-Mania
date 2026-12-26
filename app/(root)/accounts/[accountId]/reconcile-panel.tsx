@@ -4,7 +4,6 @@ import { DatePicker } from "@/ui/date-picker";
 import * as React from "react";
 import { Scale } from "lucide-react";
 import { Field } from "@/components/ui/field";
-import { Panel } from "@/components/ui/page-shell";
 import { Input } from "@/components/ui/input";
 import { ActionForm, SubmitButton } from "@/ui/action-form";
 import type { ActionState } from "@/ui/action-state";
@@ -41,10 +40,7 @@ export default function ReconcilePanel({
   const differs = report !== null && !report.ok && closing !== "";
 
   return (
-    <Panel
-      title="Reconcile against a statement"
-      description="Type the closing balance your bank prints. Nothing is changed — you are told the difference, and what to do about it."
-    >
+    <>
       <ActionForm
         action={reconcileAccountAction}
         fields={{ accountId }}
@@ -115,6 +111,6 @@ export default function ReconcilePanel({
           )}
         </div>
       )}
-    </Panel>
+    </>
   );
 }

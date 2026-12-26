@@ -21,6 +21,7 @@ import { resolveMinimumDue } from "@/app/card-minimum-due.usecases";
 import CardFace, { shortCardName } from "@/ui/cards/card-face";
 import BenefitsPanel from "./benefits-panel";
 import { Banner } from "@/components/ui/banner";
+import { FormModal } from "@/components/ui/form-modal";
 import { safeError } from "@/infra/safe-log";
 import type { CardBenefitsView } from "@/app/card-benefits.usecases";
 
@@ -174,7 +175,7 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
 
       <Panel
         title="Statements"
-        description="Rebuilt from your transactions — opening + spends + charges − payments − refunds = closing."
+        description="Worked out from your transactions."
         flush
       >
         <Table aria-label="Statements with opening balance, spends, charges, payments, refunds and closing balance">
@@ -215,36 +216,44 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
         <Panel
           title="Minimum due"
           description={latestResolved.entered
-            ? `Typed from statement ${latest.cycle.label}; it overrides the card rule (${ruleText}) for this statement only.`
-            : `Computed from the card rule: ${ruleText}, never above the balance. Type the printed figure if your issuer's differs.`}
+            ? `Typed from statement ${latest.cycle.label}`
+            : "Worked out from the card's rule"}
+          info={latestResolved.entered
+            ? `Your figure replaces the card rule (${ruleText}) for this statement only.`
+            : `The rule is ${ruleText}, never above the balance. Enter the printed figure if your bank's differs.`}
         >
           {latestResolved.refused ? <p className="mb-3 text-sm text-(--loss)" role="alert">{latestResolved.refused}</p> : null}
-          <MinimumDueForm
-            key={`${latest.cycle.through.toISO()}-${latestResolved.entered ? latest.minimumDue.toDecimalString() : "rule"}`}
-            cardAccountId={detail.card.id.value}
-            statementThrough={latest.cycle.through.toISO()}
-            statementLabel={latest.cycle.label}
-            entered={latestResolved.entered ? latest.minimumDue.toDecimalString() : null}
-          />
+          <p className="mb-3 text-lg tabular-nums">{rupee(latest.minimumDue)}</p>
+          <FormModal label={latestResolved.entered ? "Correct" : "Enter printed amount"} title="Minimum due" description="As printed on your statement.">
+            <MinimumDueForm
+              cardAccountId={detail.card.id.value}
+              statementThrough={latest.cycle.through.toISO()}
+              statementLabel={latest.cycle.label}
+              entered={latestResolved.entered ? latest.minimumDue.toDecimalString() : null}
+            />
+          </FormModal>
         </Panel>
       ) : null}
 
       <Columns>
         <Panel
           title="Pay this card"
-          description="Recorded as a transfer between two accounts you own — never as an expense, because the spending was already recorded when the card was used."
+          info="Recorded as a transfer, not an expense: the spending was already counted when you used the card."
         >
-          <PayCardForm
-            cardAccountId={detail.card.id.value}
-            accounts={payFrom}
-            suggestedAmount={latest?.totalDue.toDecimalString() ?? "0.00"}
-            defaultDate={today.toISO()}
-          />
+          <FormModal label="Pay card" variant="default" title="Pay this card" description="Moves money from your account to the card.">
+            <PayCardForm
+              cardAccountId={detail.card.id.value}
+              accounts={payFrom}
+              suggestedAmount={latest?.totalDue.toDecimalString() ?? "0.00"}
+              defaultDate={today.toISO()}
+            />
+          </FormModal>
         </Panel>
 
         <Panel
           title="Reward points"
-          description="Earned on spending, valued only when redeemed."
+          description="Not counted in net worth."
+          info="Points are a quantity, not money. The bank can change what they are worth, and it differs by how you redeem them."
         >
           <p className="text-3xl font-semibold text-(--fg) tabular-nums">
             {detail.points.points.toDecimalString()}
@@ -253,10 +262,6 @@ export default async function Page({ params }: { params: Promise<{ accountId: st
             {detail.card.terms.pointsPerHundred.isZero
               ? "This card earns no points. Set a rate on the card to track them."
               : `${detail.card.terms.pointsPerHundred.toDecimalString()} points per ₹100 spent, over the statements above.`}
-          </p>
-          <p className="mt-3 text-xs text-(--fg-muted)">
-            Points are a quantity, not money: the redemption rate is the issuer&rsquo;s to change and
-            differs by route, so they never enter net worth.
           </p>
         </Panel>
       </Columns>

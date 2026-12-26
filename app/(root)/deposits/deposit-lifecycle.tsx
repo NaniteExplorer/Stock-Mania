@@ -144,8 +144,10 @@ export function Sheet({ open, onClose, eyebrow, title, children }: { open: boole
     if (open && !node.open) node.showModal();
     if (!open && node.open) node.close();
   }, [open]);
+  // The dialog also fires "close" when `open` turns false. Reporting that would undo the
+  // switch when one sheet hands over to another, so only a dismissal by the user counts.
   return (
-    <dialog ref={dialog} className={styles.sheet} aria-labelledby={titleId} onClose={onClose}>
+    <dialog ref={dialog} className={styles.sheet} aria-labelledby={titleId} onClose={() => { if (open) onClose(); }}>
       {open && (
         <div className={styles.body}>
           <div className={styles.head}>

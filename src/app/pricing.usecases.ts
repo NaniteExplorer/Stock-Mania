@@ -10,6 +10,7 @@
  * resumable from what is already stored.
  */
 
+import { rupee } from "@/core/format";
 import { AppError, Clock, Err, Ok, Result, UseCase, UserId } from "@/core/kernel";
 import { CalendarDate, DateRange } from "@/core/time";
 import { Quantity, UnitPrice } from "@/core/numeric";
@@ -571,8 +572,8 @@ export function detectPriceAlarms(input: PriceAlarmInput): readonly PriceAlarm[]
       quoteKey: input.quoteKey,
       onDate: current.asOf,
       message:
-        `${input.quoteKey} ${direction} from ${previous.close.toDecimalString()} to ` +
-        `${current.close.toDecimalString()} on ${day} — more than ${threshold}% in one day, ` +
+        `${input.quoteKey} ${direction} from ${rupee(previous.close.toMoney())} to ` +
+        `${rupee(current.close.toMoney())} on ${day} — more than ${threshold}% in one day, ` +
         `with no corporate action logged and none reported by the source. That is either a ` +
         `demerger or a corrupt print; check it before trusting the chart.`,
     });

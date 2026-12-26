@@ -43,18 +43,21 @@ export function Section({ heading, actions }: { heading: string; actions?: React
   return <div className={styles.section}><h2 className={styles.heading}>{heading}</h2><span className={styles.rule} aria-hidden="true" />{actions}</div>;
 }
 
-/** `href` makes the title a link (the heading stays an h2; the link is inside it). */
-type PanelProps = { title: string; href?: string; description?: string; actions?: ReactNode } & (
+/**
+ * `href` makes the title a link (the heading stays an h2; the link is inside it).
+ * `description` is one short visible line; `info` holds method and rules behind an (i).
+ */
+type PanelProps = { title: string; href?: string; description?: string; info?: string; actions?: ReactNode } & (
   | { flush: true; children: ReactElement<React.ComponentProps<typeof Table>, React.JSXElementConstructor<React.ComponentProps<typeof Table>>> }
   | { flush?: false; children: ReactNode }
 );
 
-export function Panel({ title, href, description, actions, children, flush = false }: PanelProps) {
+export function Panel({ title, href, description, info, actions, children, flush = false }: PanelProps) {
   if (flush && (!isValidElement(children) || children.type !== Table)) {
     throw new Error("A flush Panel requires a library Table as its body");
   }
   return <section className={styles.panel}>
-    <header className={styles.panelHeader}><div><h2>{href ? <Link href={href} className={styles.titleLink}>{title}</Link> : title}</h2>{description && <p>{description}</p>}</div>{actions && <div className={styles.actions}>{actions}</div>}</header>
+    <header className={styles.panelHeader}><div><h2>{href ? <Link href={href} className={styles.titleLink}>{title}</Link> : title}</h2>{info && <InfoButton label={title} explanation={info} />}{description && <p>{description}</p>}</div>{actions && <div className={styles.actions}>{actions}</div>}</header>
     {flush
       ? <div className={styles.tableBody} role="region" tabIndex={0} aria-label={title}>{children}</div>
       : <div className={styles.panelBody}>{children}</div>}
@@ -88,8 +91,8 @@ function hasRecoveryContent(value: ReactNode): boolean {
 }
 
 /** State is explicit, so a missing figure is never drawn as an empty or zero chart. */
-export function ChartPanel({ title, href, description, actions, summary, state }: {
-  title: string; href?: string; description?: string; actions?: ReactNode; summary: string; state: ChartPanelState;
+export function ChartPanel({ title, href, description, info, actions, summary, state }: {
+  title: string; href?: string; description?: string; info?: string; actions?: ReactNode; summary: string; state: ChartPanelState;
 }) {
   if (!summary.trim()) throw new Error("ChartPanel requires a specific chart summary");
   if ("reason" in state && !state.reason.trim()) throw new Error("ChartPanel state requires a specific reason");
@@ -105,5 +108,5 @@ export function ChartPanel({ title, href, description, actions, summary, state }
     case "refused": content = <Banner title="Chart calculation refused"><p>{state.reason}</p></Banner>; break;
     case "stale": content = <><Banner tone="warning" title="Chart is out of date"><p>{state.reason}</p></Banner>{state.children}</>; break;
   }
-  return <Panel title={title} href={href} description={description} actions={actions}><figure data-state={state.kind} aria-busy={state.kind === "loading" || undefined}><figcaption className={styles.summary}>{summary}</figcaption>{content}</figure></Panel>;
+  return <Panel title={title} href={href} description={description} info={info} actions={actions}><figure data-state={state.kind} aria-busy={state.kind === "loading" || undefined}><figcaption className={styles.summary}>{summary}</figcaption>{content}</figure></Panel>;
 }
