@@ -27,6 +27,10 @@ const schema = z.object({
   forWhom: z.enum(["SELF", "FAMILY"]).optional().or(z.literal("")),
   beneficiaryName: z.string().trim().max(60, "A name is at most 60 characters.").optional().or(z.literal("")),
   beneficiaryRelation: z.enum(BENEFICIARY_RELATIONS, { message: "Choose a relation." }).optional().or(z.literal("")),
+  // Edit only: carried as hidden fields so an edit keeps the entry's links. The store re-checks ownership.
+  postingId: optionalText(64),
+  incomeStreamId: optionalText(64),
+  physicalAssetId: optionalText(64),
 });
 
 export type ParsedJournalForm =
@@ -69,9 +73,9 @@ export function parseJournalForm(formData: FormData, labels?: Readonly<Record<Jo
       otherDeductions: money(f.otherDeductions),
       net: money(f.net),
       tags: (f.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
-      postingId: null,
-      incomeStreamId: null,
-      physicalAssetId: null,
+      postingId: f.postingId || null,
+      incomeStreamId: f.incomeStreamId || null,
+      physicalAssetId: f.physicalAssetId || null,
       // Self ignores any name/relation left in hidden fields; Family requires both (P12-AC2).
       forWhom: family ? "FAMILY" : "SELF",
       beneficiaryName: family ? f.beneficiaryName || null : null,

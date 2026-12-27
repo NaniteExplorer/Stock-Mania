@@ -24,7 +24,7 @@ import {
   type MoneyJournalEntry,
 } from "@/domain/money-journal";
 import { parseJournalForm } from "../app/(root)/earnings/journal/journal-form";
-import { barPercent, buildJournalView, humanDate, parseFilter } from "../app/(root)/earnings/journal/journal-model";
+import { amountText, barPercent, buildJournalView, humanDate, parseFilter } from "../app/(root)/earnings/journal/journal-model";
 import { JournalOverviewQuery } from "@/app/money-journal.usecases";
 import { UserId } from "@/core/kernel";
 import { check, checkDeep, checkTrue, done, section, throws } from "./harness";
@@ -163,5 +163,20 @@ check("left after spends = received − spends", view.lifetime.left, view.lifeti
 check("spent bar of received", view.lifetime.spentBar, 100);
 checkTrue("fy bars within 0–100", view.years.every((y) => y.earnedBar >= 0 && y.earnedBar <= 100 && y.spentBar <= 100));
 checkTrue("top spend bar is 100", view.topSpends.length === 0 || view.topSpends[0].bar === 100);
+
+
+section("edit: links ride along, amounts round-trip");
+const edited = parseJournalForm(form({ occurredOn: "2026-01-14", direction: "OUT", category: "MEDICAL", gross: "67000", forWhom: "FAMILY", beneficiaryName: "Maa", beneficiaryRelation: "PARENT", postingId: "p-1", physicalAssetId: "" }));
+checkTrue("edit form parses", edited.ok);
+if (edited.ok) {
+  check("posting link kept", edited.input.postingId, "p-1");
+  check("blank link stays null", edited.input.physicalAssetId, null);
+  check("for whom changes to family", edited.input.forWhom, "FAMILY");
+}
+const addOnly = parseJournalForm(form({ occurredOn: "2025-04-01", direction: "IN", category: "BONUS", gross: "1" }));
+check("add form without link fields has no links", addOnly.ok && addOnly.input.postingId, null);
+check("amount text, whole rupees", amountText(Money.fromRupees("67000", Currency.INR)), "67000");
+check("amount text, paise kept", amountText(Money.fromRupees("1500.05", Currency.INR)), "1500.05");
+check("amount text, not stated is blank", amountText(null), "");
 
 done();

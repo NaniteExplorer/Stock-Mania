@@ -168,7 +168,7 @@ export function Dropdown({
         break;
       case "Tab": setOpen(false); break;
       default:
-        if (!showSearch && event.key.length === 1) {
+        if (!showSearch && typeof event.key === "string" && event.key.length === 1) {
           const now = event.timeStamp;
           const t = typeahead.current;
           t.text = now - t.at < 600 ? t.text + event.key.toLowerCase() : event.key.toLowerCase();

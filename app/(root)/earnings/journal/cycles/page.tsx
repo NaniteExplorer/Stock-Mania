@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CalendarDate } from "@/core/time";
 import { moneyJournalServices } from "@/infra/money-journal-wiring";
-import { buildCyclesList } from "./cycles-model";
+import { buildCyclesList, parseSpendRange, rangeBounds } from "./cycles-model";
 import { CyclesScreen } from "./cycles-view";
 
 export const metadata: Metadata = { title: "Salary cycles" };
@@ -13,6 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const params = await searchParams;
   const masked = params.mask === "1";
   const { userId, clock, cycles } = await moneyJournalServices();
-  const view = await cycles.execute({ userId, asOf: CalendarDate.parse(clock.today()) });
-  return <CyclesScreen view={buildCyclesList(view, masked)} />;
+  const range = parseSpendRange(params);
+  const view = await cycles.execute({ userId, asOf: CalendarDate.parse(clock.today()), range: rangeBounds(range) });
+  return <CyclesScreen view={buildCyclesList(view, masked, range)} />;
 }

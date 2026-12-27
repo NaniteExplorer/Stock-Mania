@@ -99,7 +99,7 @@ import { DrizzleMoneyFlowLedgerReader } from "@/infra/money-flow-store";
 import { CreateJournalEntry, JournalOverviewQuery, RemoveJournalEntry, RestoreJournalEntry, UpdateJournalEntry } from "@/app/money-journal.usecases";
 import { DrizzleMoneyJournalRepository, DrizzleMoneyJournalWriter } from "@/infra/money-journal-store";
 import { BeneficiarySuggestionsQuery, SalaryCyclesQuery, familyRegisterReaderFrom } from "@/app/money-journal.usecases";
-import { DrizzleCycleNetWorthReader } from "@/infra/money-journal-readers";
+import { DrizzleCycleNetWorthReader, DrizzleNormalSpendLedgerReader } from "@/infra/money-journal-readers";
 import { DrizzleFamilyHeldRepository, DrizzleFamilyHeldWriter } from "@/infra/family-held-store";
 import { FamilyHeldService } from "@/app/family-held.usecases";
 import { DrizzleCreditHealthReader, DrizzleCreditHealthWriter } from "@/infra/credit-health-store";
@@ -694,7 +694,7 @@ export const services = cache(() => {
     moneyJournal: {
       overview: new JournalOverviewQuery(new DrizzleMoneyJournalRepository(db)),
       /** Salary-to-salary cycles (P12): journal + book net worth (`balances.totals`) + family register, all read-only. */
-      cycles: new SalaryCyclesQuery(new DrizzleMoneyJournalRepository(db), new DrizzleCycleNetWorthReader(db, balances), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId))),
+      cycles: new SalaryCyclesQuery(new DrizzleMoneyJournalRepository(db), new DrizzleCycleNetWorthReader(db, balances), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId)), new DrizzleNormalSpendLedgerReader(db)),
       beneficiaries: new BeneficiarySuggestionsQuery(new DrizzleMoneyJournalRepository(db), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId))),
       /** "Where it went" (earnings-money-flow.md D-MF2): read-only, Earnings Overview only. */
       flow: new MoneyFlowQuery(new DrizzleMoneyJournalRepository(db), new DrizzleMoneyFlowLedgerReader(db), insurance),

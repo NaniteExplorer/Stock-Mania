@@ -46,7 +46,7 @@ export interface OverviewView {
   readonly query: OverviewQuery;
   readonly hasCareer: boolean;
   readonly hasJournal: boolean;
-  readonly kpis: { readonly ctc: KpiView; readonly inHand: KpiView; readonly lifetime: KpiView; readonly hike: KpiView };
+  readonly kpis: { readonly ctc: KpiView; readonly inHand: KpiView; readonly lifetime: KpiView; readonly received: KpiView; readonly hike: KpiView };
   readonly years: readonly YearRowView[];
   readonly unrecordedCount: number;
   readonly timeline: readonly TimelineView[];
@@ -87,7 +87,8 @@ export function buildOverviewView(
     kpis: {
       ctc: { value: money(k.currentCtc), detail: query.equity ? "Total incl. ESOP, recurring" : "Cash, recurring", formula: formula(k.currentCtc) },
       inHand: { value: money(k.currentInHand), detail: "A month, after deductions", formula: formula(k.currentInHand) },
-      lifetime: { value: money(k.lifetimeReceived), detail: "In-hand, every money-in entry", formula: formula(k.lifetimeReceived) },
+      lifetime: { value: money(k.lifetimeReceived), detail: "Salary, bonus, arrears, govt schemes", formula: formula(k.lifetimeReceived) },
+      received: { value: money(k.totalReceived), detail: "Every money-in, incl. loans back and family money", formula: formula(k.totalReceived) },
       hike: {
         value: pct(k.lastHike),
         detail: k.lastHikeOn ? `${k.lastHikeIsSwitch ? "Job switch" : "Revision"}, ${my(k.lastHikeOn)}` : "Recurring pay vs the revision before",

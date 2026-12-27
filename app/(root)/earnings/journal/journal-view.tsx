@@ -77,7 +77,10 @@ function CategoryRow({ c, tone }: { c: CategoryView; tone: "in" | "out" }) {
   </li>;
 }
 
-function EntriesTable({ view }: { view: JournalView }) {
+/** Renders the Edit control for one row; supplied by the page, which holds the form's option lists. */
+export type RowEditor = (row: JournalView["rows"][number]) => ReactNode;
+
+function EntriesTable({ view, editor }: { view: JournalView; editor?: RowEditor }) {
   return <Table density="compact">
     <TableCaption>Journal entries, newest first. {NOT_IN_NET_WORTH}.</TableCaption>
     <TableHeader><TableRow>
@@ -96,12 +99,12 @@ function EntriesTable({ view }: { view: JournalView }) {
         {r.gap && <span className={styles.warnText}>Stated in-hand differs from gross less deductions by {r.gap}</span>}
       </TableCell>
       <TableCell>{r.hint ? <StatusBadge tone={r.hint.tone === "warning" ? "warning" : r.hint.tone === "info" ? "info" : "neutral"}>{r.hint.label}</StatusBadge> : null}</TableCell>
-      <TableCell><RemoveEntryButton id={r.id} title={r.title} /></TableCell>
+      <TableCell><span className={styles.rowActions}>{editor?.(r)}<RemoveEntryButton id={r.id} title={r.title} /></span></TableCell>
     </TableRow>)}</TableBody>
   </Table>;
 }
 
-export function JournalScreen({ view, search, form }: { view: JournalView; search: JournalSearch; form: ReactNode }) {
+export function JournalScreen({ view, search, form, editor }: { view: JournalView; search: JournalSearch; form: ReactNode; editor?: RowEditor }) {
   const l = view.lifetime;
   return <Page>
     <Masthead title="Money journal" subtitle={<>{NOT_IN_NET_WORTH}. Lifetime in-hand money in{l.span ? `, ${l.span}` : ""}.</>} hero={l.receivedNet} side={<>{form}
@@ -194,7 +197,7 @@ export function JournalScreen({ view, search, form }: { view: JournalView; searc
       ? <Panel title="No matching entries" description={NOT_IN_NET_WORTH}><p className={styles.empty}>Nothing matches these filters. <a href="/earnings/journal" className={styles.link}>Clear filters</a></p></Panel>
       : <Panel title={view.filtered ? `${view.rows.length} of ${view.total} entries` : `${view.total} entries`} description={`${NOT_IN_NET_WORTH}. “Possible duplicate” means a ledger movement of the same amount within 3 days; nothing is merged.`} flush>
           {/* Called, not rendered as <EntriesTable/>: a flush Panel checks that its child is the library Table element itself. */}
-          {EntriesTable({ view })}
+          {EntriesTable({ view, editor })}
         </Panel>}
 
 

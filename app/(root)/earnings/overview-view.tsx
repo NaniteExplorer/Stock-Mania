@@ -39,7 +39,8 @@ export function OverviewScreen({ view, flow }: { view: OverviewView; flow?: Reac
     <KpiStrip>
       <Kpi label="Current CTC" value={k.ctc.value} detail={k.ctc.detail} info={k.ctc.formula} />
       <Kpi label="Monthly in-hand" value={k.inHand.value} detail={k.inHand.detail} info={k.inHand.formula} />
-      <Kpi label="Lifetime received" value={k.lifetime.value} detail={k.lifetime.detail} info={k.lifetime.formula} />
+      <Kpi label="Lifetime earned" value={k.lifetime.value} detail={k.lifetime.detail} info={k.lifetime.formula} />
+      <Kpi label="Total received" value={k.received.value} detail={k.received.detail} info={k.received.formula} />
       <Kpi label="Last hike" value={k.hike.value} detail={k.hike.detail} info={k.hike.formula} />
     </KpiStrip>
 

@@ -5,7 +5,7 @@ import { CalendarDate } from "@/core/time";
 import { moneyJournalServices } from "@/infra/money-journal-wiring";
 import { BENEFICIARY_RELATIONS, relationLabel } from "@/domain/money-journal";
 import { buildJournalView, parseFilter, type JournalSearch } from "./journal-model";
-import { JournalEmpty, JournalScreen } from "./journal-view";
+import { JournalEmpty, JournalScreen, type RowEditor } from "./journal-view";
 import QuickAddForm from "./quick-add-form";
 
 export const metadata: Metadata = { title: "Money journal" };
@@ -25,6 +25,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const relations = BENEFICIARY_RELATIONS.map((value) => ({ value, label: relationLabel(value) }));
   const suggestions = names.map((s) => ({ name: s.name, relation: s.relation, label: `${s.name} · ${relationLabel(s.relation)}` }));
   const form = <FormModal label="Add entry" add variant="default" id="add-entry" title="Add an entry" description="Date, direction, category and amount are enough."><QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} relations={relations} suggestions={suggestions} /></FormModal>;
+  const editor: RowEditor = (r) => <FormModal label="Edit" variant="ghost" size="xs" triggerLabel={`Edit ${r.title}`} title="Edit entry" description="Change any field. Links to your accounts are kept.">
+    <QuickAddForm today={today.toISO()} inCategories={view.filterOptions.inCategories} outCategories={view.filterOptions.outCategories} relations={relations} suggestions={suggestions} draft={r.draft} />
+  </FormModal>;
   if (!view.hasEntries) return <JournalEmpty form={form} removed={view.removed} />;
-  return <JournalScreen view={view} search={search} form={form} />;
+  return <JournalScreen view={view} search={search} form={form} editor={editor} />;
 }

@@ -41,7 +41,9 @@ function resolve(from: string, spec: string): string {
 const strip = (p: string) => p.replace(/\.(ts|tsx|mts)$/, "").replace(/\/index$/, "");
 
 const isJournalModule = (p: string) =>
-  /^src\/domain\/money-journal$/.test(p) || /^src\/domain\/salary-cycles$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
+  /^src\/domain\/money-journal$/.test(p) || /^src\/domain\/salary-cycles$/.test(p)
+  // Normal spend (Amendment 2026-12-27, D-NS1): the owner-approved read-only exception lives on the island too.
+  || /^src\/domain\/normal-spend$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
   || p.startsWith("app/(root)/earnings/journal/")
   // Earnings hub Overview (earnings-hub.md D-EH2) reads journal figures, so it is held to the same island rules.
   || /^src\/domain\/earnings-overview$/.test(p) || /^app\/\(root\)\/earnings\/[^/]+$/.test(p);
@@ -114,6 +116,12 @@ check("no worth/standing/scoring/projection module imports salary-cycles", cycle
 const readersSrc = readFileSync("src/infra/money-journal-readers.ts", "utf8");
 checkTrue("cycle readers never write", !/\.(insert|update|delete)\(/.test(readersSrc));
 checkTrue("cycle readers import no ledger code (net worth arrives as a structural port)", !/repositories|domain\/transactions/.test(readersSrc));
+
+section("D-NS1: normal spend stays on the island");
+const nsImports = specifiers(readFileSync("src/domain/normal-spend.ts", "utf8")).map((spec) => strip(resolve("src/domain/normal-spend.ts", spec)));
+checkTrue("normal-spend imports only core, the journal and salary cycles", nsImports.every((t) => /^src\/(core\/|domain\/(money-journal|salary-cycles)$)/.test(t)));
+const nsImporters = files.filter((f) => specifiers(readFileSync(f, "utf8")).some((spec) => strip(resolve(f, spec)) === "src/domain/normal-spend"));
+check("no worth/standing/scoring/projection module imports normal-spend", nsImporters.filter((f) => WORTH_SCORING.test(strip(f))).join("\n"), "");
 
 section("the store never writes ledger tables");
 const store = readFileSync("src/infra/money-journal-store.ts", "utf8");

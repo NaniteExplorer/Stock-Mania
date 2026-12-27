@@ -40,9 +40,10 @@ import {
   type SalaryCycle,
 } from "@/domain/salary-cycles";
 import { Currency, Money as MoneyValue, type Money } from "@/core/money";
+import { normalSpend, rangeSpend, type BookChangeDay, type NormalSpend, type NormalSpendLedgerReader, type RangeSpendInput } from "@/domain/normal-spend";
 import type { Percentage } from "@/core/numeric";
 import { Count } from "@/core/units";
-import type { FinancialYear } from "@/core/time";
+import { FinancialYear } from "@/core/time";
 
 async function guarded<T>(work: () => Promise<T>): Promise<Result<T>> {
   try {
@@ -169,9 +170,26 @@ export type NetWorthCell =
 
 export interface CycleRow {
   readonly cycle: SalaryCycle;
+  /** Book NW at the end of the day before the salary (D-NS1). */
+  readonly nwBefore: NetWorthCell;
   readonly nwStart: NetWorthCell;
   readonly nwEnd: NetWorthCell;
   readonly register: RegisterMemo | null;
+  /** Everyday spend left after major spends (Amendment 2026-12-27). */
+  readonly normal: NormalSpend;
+}
+
+interface LedgerFacts { days: readonly BookChangeDay[] | null; hasLoans: boolean; carriedAssets: ReadonlySet<string> }
+const NO_CARRIED: ReadonlySet<string> = new Set();
+
+/** D-NS5: normal spend over one date range, read from book net worth at its two ends. */
+export interface RangeTotal {
+  readonly from: CalendarDate;
+  readonly to: CalendarDate;
+  /** The asked range was moved to fit [first salary in reach, today]: journal income starts at the first salary. */
+  readonly clamped: boolean;
+  readonly input: RangeSpendInput;
+  readonly normal: NormalSpend;
 }
 
 export interface SalaryCyclesView {
@@ -182,6 +200,12 @@ export interface SalaryCyclesView {
   readonly beforeFirstSalary: CycleBook["beforeFirstSalary"];
   /** True when the family register could not be read; memos are then absent, said aloud. */
   readonly registerUnavailable: boolean;
+  /** The owner has a loan or mortgage in the ledger: a lump-sum loan repayment is then neutral (D-NS3). */
+  readonly hasLedgerLoans: boolean;
+  /** Asset accounts with a linked purchase: only spends linked to these are neutral. */
+  readonly carriedAssets: ReadonlySet<string>;
+  /** Null when there is no salary cycle yet, or normal spend is not set up. */
+  readonly totals: { readonly lifetime: RangeTotal | null; readonly fy: RangeTotal | null; readonly range: RangeTotal | null };
 }
 
 export interface SalaryCycleDetail {
@@ -190,6 +214,8 @@ export interface SalaryCycleDetail {
   /** Journal entry id → register record ids it may duplicate (advisory). */
   readonly registerHints: ReadonlyMap<string, readonly string[]>;
   readonly registerUnavailable: boolean;
+  readonly hasLedgerLoans: boolean;
+  readonly carriedAssets: ReadonlySet<string>;
   readonly previousKey: string | null;
   readonly nextKey: string | null;
 }
@@ -200,7 +226,8 @@ export interface BeneficiarySuggestion {
 }
 
 /** Net worth is read for at most this many of the newest cycles in the list (one read per boundary). */
-export const CYCLE_NET_WORTH_LIMIT = 24;
+/** Raised from 24 for the lifetime spend breakdown (D-NS5); boundaries are shared, so about one read per cycle. */
+export const CYCLE_NET_WORTH_LIMIT = 60;
 
 export const NW_REASONS = Object.freeze({
   noAccounts: "No account transactions are recorded, so there is no book net worth for this date.",
@@ -218,7 +245,30 @@ export class SalaryCyclesQuery {
     private readonly repository: MoneyJournalRepository,
     private readonly netWorth: CycleNetWorthReader,
     private readonly register: FamilyRegisterReader,
+    /** Optional so older wiring keeps working; without it normal spend reads unknown with a reason. */
+    private readonly ledger?: NormalSpendLedgerReader,
   ) {}
+
+  private async bookChanges(userId: UserId, cycles: readonly SalaryCycle[]): Promise<LedgerFacts> {
+    if (!this.ledger || cycles.length === 0) return { days: null, hasLoans: false, carriedAssets: NO_CARRIED };
+    const from = cycles.reduce((m, c) => (c.start.isBefore(m) ? c.start : m), cycles[0].start);
+    const to = cycles.reduce((m, c) => (c.end.isAfter(m) ? c.end : m), cycles[0].end);
+    try {
+      return await this.ledger.bookChanges(userId, from, to);
+    } catch {
+      return { days: null, hasLoans: false, carriedAssets: NO_CARRIED };
+    }
+  }
+
+  private row(cycle: SalaryCycle, cells: Map<string, NetWorthCell>, ledger: LedgerFacts, register: RegisterMemo | null): CycleRow {
+    const nwBefore = cells.get(cycle.start.plusDays(-1).toISO())!;
+    const nwStart = cells.get(cycle.start.toISO())!;
+    const nwEnd = cells.get(cycle.end.toISO())!;
+    const normal = this.ledger
+      ? normalSpend({ cycle, nwBefore, nwEnd, bookChanges: ledger.days, hasLedgerLoans: ledger.hasLoans, carriedAssets: ledger.carriedAssets })
+      : { kind: "unknown" as const, reason: "Normal spend is not set up here." };
+    return { cycle, nwBefore, nwStart, nwEnd, register, normal };
+  }
 
   private async netWorthCells(userId: UserId, dates: readonly CalendarDate[]): Promise<Map<string, NetWorthCell>> {
     const out = new Map<string, NetWorthCell>();
@@ -251,25 +301,55 @@ export class SalaryCyclesQuery {
     }
   }
 
-  async execute({ userId, asOf }: { userId: UserId; asOf: CalendarDate }): Promise<SalaryCyclesView> {
+  async execute({ userId, asOf, range }: { userId: UserId; asOf: CalendarDate; range?: { from: CalendarDate | null; to: CalendarDate | null } }): Promise<SalaryCyclesView> {
     const [entries, register] = await Promise.all([this.repository.list(userId), this.registerFacts(userId)]);
     const book = buildSalaryCycles(entries, asOf);
     const newest = [...book.cycles].reverse();
     const withNw = newest.slice(0, CYCLE_NET_WORTH_LIMIT);
-    const cells = await this.netWorthCells(userId, withNw.flatMap((c) => [c.start, c.end]));
+    // Ranges never start before the oldest cycle in reach: journal income starts with the first salary.
+    const first = withNw.length > 0 ? withNw[withNw.length - 1].start : null;
+    const bounds = first === null ? [] : this.rangeBounds(first, asOf, range);
+    const [cells, ledger] = await Promise.all([
+      this.netWorthCells(userId, [...withNw.flatMap((c) => [c.start.plusDays(-1), c.start, c.end]), ...bounds.flatMap((b) => (b ? [b.from.plusDays(-1), b.to] : []))]),
+      this.bookChanges(userId, withNw),
+    ]);
+    const total = (b: { from: CalendarDate; to: CalendarDate; clamped: boolean } | null): RangeTotal | null => {
+      if (b === null || !this.ledger) return null;
+      const input: RangeSpendInput = {
+        from: b.from, to: b.to, entries, nwBefore: cells.get(b.from.plusDays(-1).toISO())!, nwEnd: cells.get(b.to.toISO())!,
+        bookChanges: ledger.days, hasLedgerLoans: ledger.hasLoans, carriedAssets: ledger.carriedAssets,
+      };
+      return { ...b, input, normal: rangeSpend(input) };
+    };
     const older: NetWorthCell = { kind: "unknown", reason: NW_REASONS.older };
     return {
       asOf,
       hasEntries: entries.length > 0,
-      rows: newest.map((cycle, i) => ({
-        cycle,
-        nwStart: i < CYCLE_NET_WORTH_LIMIT ? cells.get(cycle.start.toISO())! : older,
-        nwEnd: i < CYCLE_NET_WORTH_LIMIT ? cells.get(cycle.end.toISO())! : older,
-        register: register.unavailable ? null : registerMemo(register.facts, cycle.start, cycle.end),
-      })),
+      rows: newest.map((cycle, i) => {
+        const memo = register.unavailable ? null : registerMemo(register.facts, cycle.start, cycle.end);
+        return i < CYCLE_NET_WORTH_LIMIT
+          ? this.row(cycle, cells, ledger, memo)
+          : { cycle, nwBefore: older, nwStart: older, nwEnd: older, register: memo, normal: older };
+      }),
       beforeFirstSalary: book.beforeFirstSalary,
       registerUnavailable: register.unavailable,
+      hasLedgerLoans: ledger.hasLoans,
+      carriedAssets: ledger.carriedAssets,
+      totals: { lifetime: total(bounds[0] ?? null), fy: total(bounds[1] ?? null), range: total(bounds[2] ?? null) },
     };
+  }
+
+  /** [lifetime, this FY, asked range], each clamped to [first salary, asOf]; null when empty. */
+  private rangeBounds(first: CalendarDate, asOf: CalendarDate, range?: { from: CalendarDate | null; to: CalendarDate | null }) {
+    const clamp = (from: CalendarDate, to: CalendarDate) => {
+      const f = from.isBefore(first) ? first : from;
+      const t = to.isAfter(asOf) ? asOf : to;
+      return f.isAfter(t) ? null : { from: f, to: t, clamped: from.isBefore(first) || to.isAfter(asOf) };
+    };
+    const lifetime = clamp(first, asOf);
+    const fy = clamp(FinancialYear.containing(asOf).start, asOf);
+    const asked = range && (range.from || range.to) ? clamp(range.from ?? first, range.to ?? asOf) : lifetime;
+    return [lifetime, fy, asked];
   }
 
   /** One cycle by its key (ISO start date). Null for an unknown key or another owner's — indistinguishable (P12-AC13). */
@@ -280,7 +360,10 @@ export class SalaryCyclesQuery {
     const index = cycles.findIndex((c) => c.key === key);
     if (index < 0) return null;
     const cycle = cycles[index];
-    const cells = await this.netWorthCells(userId, [cycle.start, cycle.end]);
+    const [cells, ledger] = await Promise.all([
+      this.netWorthCells(userId, [cycle.start.plusDays(-1), cycle.start, cycle.end]),
+      this.bookChanges(userId, [cycle]),
+    ]);
     const hints = new Map<string, readonly string[]>();
     for (const e of cycle.entries) {
       const ids = registerDuplicateIds(e, register.facts);
@@ -288,14 +371,11 @@ export class SalaryCyclesQuery {
     }
     return {
       asOf,
-      row: {
-        cycle,
-        nwStart: cells.get(cycle.start.toISO())!,
-        nwEnd: cells.get(cycle.end.toISO())!,
-        register: register.unavailable ? null : registerMemo(register.facts, cycle.start, cycle.end),
-      },
+      row: this.row(cycle, cells, ledger, register.unavailable ? null : registerMemo(register.facts, cycle.start, cycle.end)),
       registerHints: hints,
       registerUnavailable: register.unavailable,
+      hasLedgerLoans: ledger.hasLoans,
+      carriedAssets: ledger.carriedAssets,
       previousKey: cycles[index - 1]?.key ?? null,
       nextKey: cycles[index + 1]?.key ?? null,
     };

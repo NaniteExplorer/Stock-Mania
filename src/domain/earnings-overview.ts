@@ -16,7 +16,7 @@ import {
   financialYearPeriod, financialYearsSpanned, hikes, periodCompensation, rateSegments,
   type CtcBasis, type Derived, type Hike,
 } from "./compensation-metrics";
-import { effectiveNet, financialYearOf, type InCategory, type JournalEntryInput } from "./money-journal";
+import { NOT_EARNED, effectiveNet, financialYearOf, type InCategory, type JournalEntryInput } from "./money-journal";
 
 /** Journal IN categories that count as money earned from work (D-EH3). */
 export const EARNED_FROM_WORK: readonly InCategory[] = Object.freeze([
@@ -25,7 +25,10 @@ export const EARNED_FROM_WORK: readonly InCategory[] = Object.freeze([
 const EARNED_SET: ReadonlySet<string> = new Set(EARNED_FROM_WORK);
 
 export const RECEIVED_FORMULA = "Received = Σ in-hand (net, else gross − TDS − other deductions) of journal money-in entries in salary, bonus, variable pay, arrears, leave encashment, joining/retention bonus, ESOP/RSU sale, freelance and gratuity";
-export const LIFETIME_FORMULA = "Lifetime received = Σ in-hand of every journal money-in entry (all categories)";
+export const LIFETIME_FORMULA = "Lifetime earned = Σ in-hand of journal money-in entries that are your own earnings (salary, bonus, arrears, government contributions, interest…), excluding refunds, asset sales, PF withdrawals, loans paid back to you (#lent) and family money (#family-funded)";
+export const TOTAL_RECEIVED_FORMULA = "Total received = Σ in-hand of every journal money-in entry (all categories and tags)";
+/** Money-in that is not the owner's own earning: loan repayments and pass-through family money (D-NS7, 27b). */
+const NOT_OWN_IN_TAGS: readonly string[] = ["lent", "family-funded"];
 
 export function isEarnedFromWork(entry: Pick<JournalEntryInput, "direction" | "category">): boolean {
   return entry.direction === "IN" && EARNED_SET.has(entry.category);
@@ -89,7 +92,10 @@ export interface EarningsKpis {
   /** Recurring CTC of the revision in force on `asOf` (one-time bonuses excluded). */
   readonly currentCtc: Derived<Money>;
   readonly currentInHand: Derived<Money>;
+  /** Own earnings only (salary, bonus, arrears, government contributions…). */
   readonly lifetimeReceived: Derived<Money>;
+  /** Every money-in entry, including refunds, loans paid back and family money. */
+  readonly totalReceived: Derived<Money>;
   readonly lastHike: Derived<Percentage>;
   readonly lastHikeOn: CalendarDate | null;
   readonly lastHikeIsSwitch: boolean;
@@ -112,10 +118,15 @@ export function earningsKpis(input: EarningsInput): EarningsKpis {
       ? { ok: false, reason: "The pay change in force has no in-hand pay entered." }
       : { ok: true, value: net, formula: "monthly net pay of the revision in force (entered, else gross − PF − PT − TDS − other)" };
   }
-  const ins = input.entries.filter((e) => e.direction === "IN");
+  const allIns = input.entries.filter((e) => e.direction === "IN");
+  const ins = allIns.filter((e) => !NOT_EARNED.has(e.category as InCategory) && !e.tags.some((t) => NOT_OWN_IN_TAGS.includes(t)));
+  const total = (xs: readonly JournalEntryInput[]) => xs.reduce((t, e) => t.plus(effectiveNet(e)), Money.zero(COMPENSATION_CURRENCY));
   const lifetimeReceived: Derived<Money> = ins.length === 0
+    ? { ok: false, reason: "No earning in the journal yet." }
+    : { ok: true, value: total(ins), formula: LIFETIME_FORMULA };
+  const totalReceived: Derived<Money> = allIns.length === 0
     ? { ok: false, reason: "No money-in entry in the journal yet." }
-    : { ok: true, value: ins.reduce((t, e) => t.plus(effectiveNet(e)), Money.zero(COMPENSATION_CURRENCY)), formula: LIFETIME_FORMULA };
+    : { ok: true, value: total(allIns), formula: TOTAL_RECEIVED_FORMULA };
   const past: Hike[] = hikes(input.revisions).filter((h) => !h.to.effectiveOn.isAfter(input.asOf));
   const last = past.at(-1) ?? null;
   const pick = last ? (input.includeEquity ? last.total : last.cash) : null;
@@ -123,6 +134,7 @@ export function earningsKpis(input: EarningsInput): EarningsKpis {
     currentCtc,
     currentInHand,
     lifetimeReceived,
+    totalReceived,
     lastHike: pick ?? { ok: false, reason: "Needs two pay changes." },
     lastHikeOn: last?.to.effectiveOn ?? null,
     lastHikeIsSwitch: last?.isSwitch ?? false,

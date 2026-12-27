@@ -20,6 +20,19 @@ export async function createJournalEntryAction(_previous: ActionState | null, fo
   return ok(`${parsed.input.title} added to the journal.`);
 }
 
+export async function updateJournalEntryAction(_previous: ActionState | null, formData: FormData): Promise<ActionState> {
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) return fail("No entry was named.");
+  const parsed = parseJournalForm(formData, CATEGORY_LABELS);
+  if (!parsed.ok) return fail(parsed.fieldErrors.form?.[0] ?? "Check the highlighted fields.", parsed.fieldErrors);
+  const { userId, update } = await moneyJournalServices();
+  const result = await update.execute({ userId, id, input: parsed.input });
+  if (!result.ok) return fail(result.error.userMessage);
+  revalidatePath("/earnings/journal");
+  revalidatePath("/earnings/journal/cycles", "layout");
+  return ok(`${parsed.input.title} updated.`);
+}
+
 export async function removeJournalEntryAction(_previous: ActionState | null, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "").trim();
   if (!id) return fail("No entry was named.");

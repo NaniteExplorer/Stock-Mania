@@ -38,6 +38,32 @@ export function barPercent(part: Money, whole: Money): number {
   return Math.min(100, Math.round(p * 10) / 10);
 }
 
+/** Every form field of an entry as text, for the Edit form. Amounts in plain rupees (no grouping), blank when not stated. */
+export interface EntryDraft {
+  id: string; occurredOn: string; direction: "IN" | "OUT"; category: string; title: string; counterparty: string; note: string;
+  gross: string; tds: string; otherDeductions: string; net: string; tags: string;
+  forWhom: "SELF" | "FAMILY"; beneficiaryName: string; beneficiaryRelation: string;
+  postingId: string; incomeStreamId: string; physicalAssetId: string;
+}
+
+export function amountText(m: Money | null): string {
+  if (m === null) return "";
+  const minor = m.minor < 0n ? -m.minor : m.minor;
+  const rupees = minor / 100n;
+  const paise = minor % 100n;
+  return paise === 0n ? rupees.toString() : `${rupees}.${paise.toString().padStart(2, "0")}`;
+}
+
+export function entryDraft(e: JournalOverview["rows"][number]["entry"]): EntryDraft {
+  return {
+    id: e.id, occurredOn: e.occurredOn.toISO(), direction: e.direction, category: e.category, title: e.title,
+    counterparty: e.counterparty ?? "", note: e.note ?? "", gross: amountText(e.gross), tds: amountText(e.tds),
+    otherDeductions: amountText(e.otherDeductions), net: amountText(e.net), tags: e.tags.join(", "),
+    forWhom: e.forWhom === "FAMILY" ? "FAMILY" : "SELF", beneficiaryName: e.beneficiaryName ?? "", beneficiaryRelation: e.beneficiaryRelation ?? "",
+    postingId: e.postingId ?? "", incomeStreamId: e.incomeStreamId ?? "", physicalAssetId: e.physicalAssetId ?? "",
+  };
+}
+
 export interface JournalSearch { dir?: string; cat?: string; fy?: string; tag?: string; q?: string }
 
 /** Unknown query values are ignored rather than refused: a stale link still opens the page. */
@@ -162,6 +188,7 @@ export function buildJournalView(o: JournalOverview, filter: JournalFilter) {
         tds: e.tds ? rupee(e.tds, 0) : null,
         gap: gap ? signed(gap, { fractionDigits: 0 }) : null,
         hint: hintView(hint),
+        draft: entryDraft(e),
       };
     }),
     removed: o.removed.map((e) => ({ id: e.id, on: humanDate(e.occurredOn), title: e.title, amount: rupee(e.gross, 0) })),
