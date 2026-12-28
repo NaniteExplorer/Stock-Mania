@@ -216,3 +216,31 @@ the owner explicitly accepts the known failures.
 
 ## Owner-approved Wallet feed extension (2026-12-14)
 The owner's approval following Wallet feasibility research permits the existing authenticated Wallet pull feed for explicitly selected credit-card/loan accounts and many-to-one same-currency liability groups. This narrow exception supersedes manual-only wording in 4.6 for that feed; file parsing remains bank-only and market-data restrictions are unchanged. Ledger auditability, exact money, tenant isolation and no staging remain binding. See _architecture/requirements/wallet-sync.md.
+
+## 11. Implementation standards — ACID, LLD, class-based (owner rule, 2026-12-29)
+
+These bind every agent and every change. QA checks them; a breach is a FAIL, not a nit.
+
+### 11.1 Plan the LLD before code
+- Write or amend the requirement plan (`_architecture/requirements/<slug>.md`) with the low-level design **before** production code: classes, their constructor dependencies, ports, the transaction boundary, error types, and the tests that prove each invariant.
+- Layering: `src/domain` (pure rules, no I/O, no framework) ← `src/app` (use cases, ports) ← `src/infra` (Drizzle, Wallet, providers; wired in `src/infra/container.ts`). Routes and components stay thin and call use cases; they never compute money.
+
+### 11.2 Class-based instances, not exported free functions
+- New logic is a class: `<Domain><Concept><Role>` (e.g. `HorizonReallocationCalculator`, `TransitTransferMatcher`, `EarnedIncomePolicy`, `LiquidityBucketBuilder`).
+- Dependencies arrive through the **constructor** (ports/interfaces), never imported singletons; wire them once in `container.ts`.
+- Small private helpers inside a class are fine. Exporting a new top-level function that holds business logic is not. React components and Next.js route/action exports are the only function exports.
+- Use cases return typed results (`{ ok: true, value } | { ok: false, code }`), not thrown exceptions, for expected failures.
+
+### 11.3 ACID for every write
+- **Atomic:** one user action = one SQL transaction (`mutateAtomic` / `saveBatch`). The change, its audit record and its domain event commit together or not at all. A test injects a failure (e.g. audit insert) and proves nothing is left behind.
+- **Consistent:** ownership and invariants are checked **inside** the transaction. Ledger postings for every transaction sum to zero. Money is integer minor units (`bigint`) or the `Money` type; never floats. The audit row stores the real before and after values.
+- **Isolated:** writes use compare-and-set on what the user saw (expected version/value). A mismatch returns `STALE` with fresh figures, never a silent overwrite. A page reads all its figures from one consistent snapshot.
+- **Durable / idempotent:** nothing is reported as done before commit. Every confirm carries an idempotency key (stored with the audit record or as the transaction `reference`); a repeat submit or re-run writes nothing. Corrections are **reversals**, never edits or hard deletes of posted history.
+- Live-data repairs: back up `data/finance.db` first, dry-run on a copy, report before → after totals, then apply only with owner approval.
+
+### 11.4 Naming and folders
+- Finance-precise names (Reallocation, LiquidityBucket, Receivable, Reconciliation, EarnedIncome) — no placeholder words (vault, move, stuff, data, info) in logic. UI words (Sheet, Card, Dialog) only in `_components/`.
+- Route folders: route files flat (`page.tsx`, `actions.ts`), at most one level of `_model/`, `_components/`, `_<feature>/`; cross-route code in `app/(root)/_shared/<feature>/` (ARCHITECTURE.md §3 amendment).
+
+### 11.5 Integrations
+- Wallet (BudgetBakers) access is **read-only**. Kosh never writes to Wallet and never asks the owner to re-record anything there; all correction happens in Kosh's ledger.

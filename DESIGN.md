@@ -1380,3 +1380,23 @@ Numbered 9f.3 because 9f.2 already holds the 2026-11-03 QA repair; the brief's "
 ## Net | Gross P/L surfaces (2026-12-26, plan `avg-buy-price-incl-excl-tax.md`)
 - `SegmentedControl` gains `mode="radio"`: a `radiogroup` with one tab stop and Arrow-key selection (WAI-ARIA radio pattern); the checked segment reuses the pressed style. Used for the holdings table `NET | GROSS` switch (default Net, persisted in localStorage `kosh.plView`); both figures are server-rendered and the switch only hides one (`app/(root)/investments/pl-view.tsx`).
 - Holding page: `AVG COST · ALL-IN` / `AVG PRICE · PRICE ONLY` and `NET P/L · AFTER CHARGES` / `GROSS P/L · BEFORE CHARGES` as `Kpi`s with `info` tooltips, then a "Charges paid" strip and a tax-credit line ("not a cost"). Unknown charges show a warning `StatusBadge` ("Charges not recorded for N buys"); an empty position shows "No units held"; an unpriced one "Price unavailable" — never zero.
+
+## 11. CRED-style premium design — the house style (owner rule, 2026-12-29)
+
+Full mechanics: `.claude/skills/cred-style-design/SKILL.md`. Borrow the principles, never the brand (no CRED name, logo, Gilroy or NeoPOP naming).
+
+**Mood.** Dark, sparse, confident. One focal number or action per section; black space is a feature. Hierarchy from size and opacity, not colour.
+
+**Colour.** Near-black tiers (`#0d0d0d` base, `#121212` panels, `#161616` raised). Text is white at fixed opacity: 0.9 heading, 0.7 sub, 0.5 body; 0.3 is decoration only. One accent per screen (lime `#E5FE40` on black) for the primary action or key status. Gain/loss always with ▲/▼ or a sign, never colour alone. No raw hex in components — tokens only (`src/ui/tokens.css`).
+
+**Type.** Sans for UI; serif for hero figures and headlines. Caps eyebrows (10–12px, 700–800, 2px tracking) above figures. Money `en-IN` (`₹1,23,456.00`), tabular, right-aligned in lists.
+
+**Surfaces.** Square corners. No blurred shadows. Depth is the 3px hard "plunk" edge, and only on the one primary CTA (and at most one hero card). Lists, rows, menus and popovers are flat with hairlines. Press = 3px sink in 120ms; honour `prefers-reduced-motion`; 2px accent focus ring.
+
+**Disclosure — decide what to show.** Do not throw every number at the user. Each page shows the few figures that matter; the rest sits behind a side sheet (`DialogContent variant="sheet"`, opened by a `?panel=` URL key) that explains the formula, the inputs and what is left out. Next moves are action cards, not tables. Choices that change data (e.g. horizon) never sit inline: they open a modal that previews the impact before confirm.
+
+**Shared components, not local patches.** Panels and dialogs use `components/ui/dialog.tsx`: `DialogHeader`, `DialogBody` (the one standard inset), `DialogFooter`. Fix spacing or styling in the shared component once; never pad each page locally. No inline `style=` (meters use stepped `data-*` attributes styled in CSS).
+
+**Responsive.** Every surface is designed for desktop, tablet (~834px) and phone (~390px): grids collapse (e.g. 3 → 1 column below 640px), sheets become bottom sheets on phones, tap targets ≥ 44px.
+
+**Mockups first.** Redesigns are reviewed as artifacts before code; links live in `artifacts.md`.
