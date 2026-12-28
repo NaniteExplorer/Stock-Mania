@@ -19,6 +19,8 @@ import { badgesHeld, type Badge } from "@/domain/scoring/badges";
 import type { Transaction } from "@/domain/transactions";
 import type { Measurement } from "@/domain/scoring/composite";
 import { AccessTierHistorySection, type AccessTierHistoryData } from "./access-tier-history-section";
+import { CelestialRankSection } from "./celestial-rank-section";
+import { celestialRank, daysAtUpper, worthGrowth, type Growth } from "@/domain/scoring/celestial-rank";
 
 export const metadata: Metadata = { title: "Standing" };
 
@@ -76,7 +78,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const catalogCurrent = params.catalog === "current";
   const masked = params.mask === "1";
   const history = await loadAccessTierHistory(userId, today, catalogCurrent);
-  return <StandingScreen view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations, methodChanges })} placement={placement} badges={badges} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} access={<><AccessTierSection access={result.value.accessTier ?? null} /><AccessTierHistorySection data={history} masked={masked} catalogCurrent={catalogCurrent} today={today.toISO()} /></>} />;
+  const rankNode = await loadRank(userId, today, card);
+  return <StandingScreen rank={rankNode} view={buildStandingView({ card, measurements, previous, oldestInput, today, limitations, methodChanges })} placement={placement} badges={badges} credit={<CreditHealthSubRow model={creditPanel} error={creditError} />} access={<><AccessTierSection access={result.value.accessTier ?? null} /><AccessTierHistorySection data={history} masked={masked} catalogCurrent={catalogCurrent} today={today.toISO()} /></>} />;
 }
 
 /** An entry that still counts: neither a reversal nor one that was reversed. */
@@ -125,4 +128,23 @@ async function loadAccessTierHistory(userId: Awaited<ReturnType<typeof currentUs
     console.error("access tier history unavailable", error instanceof Error ? error.name : "unknown");
     return { status: "error", message: "Access tier history could not be loaded." };
   }
+}
+
+/** Celestial rank (celestial-tiers.md): display only; record time from tier history, growth from Total worth a year ago. */
+async function loadRank(userId: Awaited<ReturnType<typeof currentUserId>>, today: CalendarDate, card: ReturnType<typeof scoreCard>) {
+  if (card.composite.state !== "scored" || card.tier === null) return null;
+  const { repositories, plans } = services();
+  const history = "all" in repositories.tierHistory ? await repositories.tierHistory.all(userId) : [];
+  const rank = celestialRank({ score: card.composite.score, tier: card.tier, daysAtUpper: daysAtUpper(history, today), provisional: card.provisional.length > 0 });
+  const since = today.plusYears(-1);
+  let growth: Growth | null = null;
+  try {
+    const [now, then] = await Promise.all([plans.worth.execute({ userId, asOf: today }), plans.worth.execute({ userId, asOf: since })]);
+    const value = (r: typeof now) => (r.ok ? Number(r.value.breakdown.total.toDecimalString()) : null);
+    const nowValue = value(now);
+    growth = nowValue === null ? { state: "refused", reason: "Total worth could not be measured." } : worthGrowth(nowValue, value(then), since);
+  } catch (error) {
+    console.error("rank growth unavailable", error instanceof Error ? error.name : "unknown");
+  }
+  return <CelestialRankSection rank={rank} growth={growth} />;
 }

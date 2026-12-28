@@ -1,4 +1,7 @@
 import { LinkWalletDepositPayments, ListDepositSplits, ListDepositWalletStatus, SetDepositSplit } from "@/app/deposit-wallet-bridge.usecases";
+import { GadgetCommands, GadgetsQuery } from "@/app/gadgets.usecases";
+import { DrizzleGadgetRepository, DrizzleGadgetWriter } from "./gadgets-store";
+import { LentMoneyQuery } from "@/app/lent-money.usecases";
 import { DrizzleDepositWalletBridgeStore } from "@/infra/deposit-wallet-bridge-store";
 import "server-only";
 
@@ -691,10 +694,20 @@ export const services = cache(() => {
     /** Lifetime money journal reference record (D-MJ1; never in net worth). Screen: `/earnings/journal`. */
     /** Family register (family-held-assets-feasibility.md; class B, never in net worth). Screen: `/family`. */
     familyHeld: new FamilyHeldService(new DrizzleFamilyHeldRepository(db), accounts, journal, clock, (userId) => new DrizzleFamilyHeldWriter(db, newRequestContext(userId.value, clock))),
+    /** Gadget register (lent-money-and-gadgets.md, 0054): an island; touches no ledger, Wallet or net-worth code. */
+    gadgets: {
+      query: new GadgetsQuery(new DrizzleGadgetRepository(db)),
+      writes: async () => {
+        const userId = await currentUserId();
+        return { userId, commands: new GadgetCommands(new DrizzleGadgetWriter(db, newRequestContext(userId.value, clock))) };
+      },
+    },
     moneyJournal: {
       overview: new JournalOverviewQuery(new DrizzleMoneyJournalRepository(db)),
       /** Salary-to-salary cycles (P12): journal + book net worth (`balances.totals`) + family register, all read-only. */
       cycles: new SalaryCyclesQuery(new DrizzleMoneyJournalRepository(db), new DrizzleCycleNetWorthReader(db, balances), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId)), new DrizzleNormalSpendLedgerReader(db)),
+      /** Lent money (lent-money-and-gadgets.md D-LG1): journal `lent` rows only. */
+      lent: new LentMoneyQuery(new DrizzleMoneyJournalRepository(db)),
       beneficiaries: new BeneficiarySuggestionsQuery(new DrizzleMoneyJournalRepository(db), familyRegisterReaderFrom((userId) => new DrizzleFamilyHeldRepository(db).list(userId))),
       /** "Where it went" (earnings-money-flow.md D-MF2): read-only, Earnings Overview only. */
       flow: new MoneyFlowQuery(new DrizzleMoneyJournalRepository(db), new DrizzleMoneyFlowLedgerReader(db), insurance),

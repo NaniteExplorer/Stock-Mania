@@ -32,8 +32,8 @@ export type Tier = "LOWER" | "MIDDLE" | "UPPER";
 
 const ORDER: Record<Tier, number> = { LOWER: 0, MIDDLE: 1, UPPER: 2 };
 const BY_ORDER: readonly Tier[] = ["LOWER", "MIDDLE", "UPPER"];
-/** Neutral placeholders: the owner has not named the tiers (owner item, plan §3.3). */
-export const TIER_LABEL: Readonly<Record<Tier, string>> = Object.freeze({ LOWER: "Tier 1", MIDDLE: "Tier 2", UPPER: "Tier 3" });
+/** Band names, owner decision 2026-12-27 (celestial-tiers.md Q1; MEMORY P12). Not FinHealth's names. */
+export const TIER_LABEL: Readonly<Record<Tier, string>> = Object.freeze({ LOWER: "Ignite", MIDDLE: "Radiant", UPPER: "Celestial" });
 
 const FINHEALTH_STRUCTURE = {
   kind: "CITED",

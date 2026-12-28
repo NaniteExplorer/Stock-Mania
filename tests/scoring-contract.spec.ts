@@ -68,7 +68,7 @@ check("the FOIR ceiling is the registry's cited 50%", `${FOIR_CEILING.value}:${F
 check("the health ceiling is a product rule, owner-set and confirmed", HEALTH_CEILING.provenance.kind, "OWNER_SET");
 checkDeep("no owner decision is pending once the margin is approved (2026-11-03 16:11)", pendingOwnerDecisions([DEMOTION_MARGIN_SOURCE, HEALTH_CEILING, FOIR_CEILING]).length, 0);
 checkDeep("an unconfirmed owner-set threshold is still listed", pendingOwnerDecisions([{ value: 1, provenance: { kind: "OWNER_SET", decision: "made-up test item", confirmed: false } }]).length, 1);
-checkDeep("tier names are neutral placeholders", Object.values(TIER_LABEL), ["Tier 1", "Tier 2", "Tier 3"]);
+checkDeep("tier names are the owner-chosen band names", Object.values(TIER_LABEL), ["Ignite", "Radiant", "Celestial"]);
 const capped = tierFor(Ratio(0.99), { healthCover: "declared-absent", foir: Ratio(0.2) }, null);
 check("ceiling applies before the label: label is the capped tier's", capped.label, TIER_LABEL.MIDDLE);
 

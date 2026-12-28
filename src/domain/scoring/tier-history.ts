@@ -44,6 +44,11 @@ export interface TierHistoryReader {
   latestBefore(userId: UserId, before: CalendarDate): Promise<TierRecord | null>;
 }
 
+/** Every kept record, oldest first (Celestial record time, celestial-tiers.md). */
+export interface TierHistoryLister {
+  all(userId: UserId): Promise<readonly TierRecord[]>;
+}
+
 export interface TierHistoryWriter {
   /** Stores the day's record; a second record on the same day replaces it (at most one row per day). */
   record(userId: UserId, record: TierRecord): Promise<void>;

@@ -46,7 +46,7 @@ const BEFORE = [
   "/settings",
 ];
 // Added after the regroup, each with its reason: /settings/cpi is the owner CPI Urban entry screen.
-const ADDED = ["/settings/cpi", "/settings/allocation", "/worth", "/earnings", "/family"]; // family: owner request 2026-12-26 (family register in the nav) // earnings: owner request 2026-12-23 (Earnings hub; /income lives on as its Income tab, see MOVED) // worth: owner request 2026-12-13 (Net = Short + Mid − liabilities, Total = Net + Long; moved off Investments)
+const ADDED = ["/settings/cpi", "/settings/allocation", "/worth", "/earnings", "/family", "/gadgets"]; // gadgets: owner request 2026-12-27 (gadget lifecycle register, lent-money-and-gadgets.md) // family: owner request 2026-12-26 (family register in the nav) // earnings: owner request 2026-12-23 (Earnings hub; /income lives on as its Income tab, see MOVED) // worth: owner request 2026-12-13 (Net = Short + Mid − liabilities, Total = Net + Long; moved off Investments)
 // allocation: owner request 2026-11-05 (target + band entry)
 // Moved into a hub tab: still reachable, by redirect, from the old path (earnings-hub.md D-EH1).
 const MOVED: Record<string, string> = { "/income": "/earnings/income" };

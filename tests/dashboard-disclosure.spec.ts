@@ -53,7 +53,7 @@ check("word", view.health.word, "Unscored");
 check("six pillars listed", view.health.pillars.length, 6);
 checkTrue("unknown pillars show the em-dash", view.health.pillars.every((p) => p.value === "—" && !p.known));
 const scored = { ...refusedCard, tier: { tier: "MIDDLE", label: "Tier 2", earned: "MIDDLE", ceilings: [], toNext: null, droppedFrom: null, heldByMargin: false } } as unknown as ScoreCard;
-check("scored tier shows as one level word", buildDashboardView({ ...base, card: scored }).health.word, "Level 2");
+check("scored tier shows as one level word", buildDashboardView({ ...base, card: scored }).health.word, "Radiant");
 const pillarsHtml = strip(render(h(PillarList, { view })));
 checkTrue("pillar list renders names", ["Runway", "Savings", "Debt", "Protection"].every((n) => pillarsHtml.includes(n)));
 checkTrue("no points or gamified words", !/\bpoints?\b|\bXP\b|streak|badge/i.test(pillarsHtml));

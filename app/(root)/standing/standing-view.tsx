@@ -126,7 +126,7 @@ function Badges({ badges }: { badges: readonly Badge[] | null }) {
   </Panel>;
 }
 
-export function StandingScreen({ view, placement = [], badges, credit, access }: { view: StandingView; placement?: readonly PlacementRow[]; badges?: readonly Badge[] | null; credit?: CreditSlot; access?: ReactNode }) {
+export function StandingScreen({ view, placement = [], badges, credit, access, rank }: { view: StandingView; placement?: readonly PlacementRow[]; badges?: readonly Badge[] | null; credit?: CreditSlot; access?: ReactNode; rank?: ReactNode }) {
   const c = view.composite;
   return <Page>
     <Masthead title="Standing" />
@@ -153,6 +153,7 @@ export function StandingScreen({ view, placement = [], badges, credit, access }:
         <p className={styles.line}>{c.next}</p>
         {c.held && <p className={styles.line}>{c.held}</p>}
         {view.change && <p className={styles.line}>{view.change}</p>}
+        {rank}
         <HowCalculated view={view} />
         <Measures view={view} credit={credit} />
         {badges !== undefined && <Badges badges={badges} />}

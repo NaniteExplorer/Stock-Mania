@@ -8,6 +8,7 @@
  */
 
 import {
+  Smartphone,
   LayoutDashboard,
   Scale,
   Activity,
@@ -112,6 +113,7 @@ export const NAV_GROUPS = [
     items: [
       { href: "/insurance", label: "Insurance", icon: ShieldCheck },
       { href: "/commitments", label: "Commitments", icon: Repeat },
+      { href: "/gadgets", label: "Gadgets", icon: Smartphone },
       { href: "/projection", label: "Projection", icon: TrendingUp },
       { href: "/standing", label: "Standing", icon: Gauge },
       { href: "/signals", label: "Signals", icon: Radar },

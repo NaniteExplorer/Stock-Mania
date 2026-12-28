@@ -379,6 +379,13 @@
       "when": 1798828800000,
       "tag": "0053_journal_for_whom",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1798915200000,
+      "tag": "0054_gadgets",
+      "breakpoints": true
     }
   ]
 }

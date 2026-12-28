@@ -45,6 +45,8 @@ const isJournalModule = (p: string) =>
   // Normal spend (Amendment 2026-12-27, D-NS1): the owner-approved read-only exception lives on the island too.
   || /^src\/domain\/normal-spend$/.test(p) || /^src\/infra\/money-journal-[a-z]+$/.test(p) || /^src\/app\/money-journal\.usecases$/.test(p)
   || p.startsWith("app/(root)/earnings/journal/")
+  // Lent money (lent-money-and-gadgets.md D-LG1): journal `lent` rows only, held to the same island rules.
+  || /^src\/domain\/lent-money$/.test(p) || /^src\/app\/lent-money\.usecases$/.test(p)
   // Earnings hub Overview (earnings-hub.md D-EH2) reads journal figures, so it is held to the same island rules.
   || /^src\/domain\/earnings-overview$/.test(p) || /^app\/\(root\)\/earnings\/[^/]+$/.test(p);
 /** D-MF2 (earnings-money-flow.md): the single allowlisted composition module and its use case. */

@@ -14,7 +14,7 @@ import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { newUuid, type UserId } from "@/core/kernel";
 import { CalendarDate } from "@/core/time";
 import { Ratio } from "@/core/units";
-import type { DailyTierHistoryWriter, TierHistoryReader, TierHistoryWriter, TierRecord } from "@/domain/scoring/tier-history";
+import type { DailyTierHistoryWriter, TierHistoryLister, TierHistoryReader, TierHistoryWriter, TierRecord } from "@/domain/scoring/tier-history";
 import type { Database } from "./db/client";
 import { tierHistory } from "./db/schema";
 import { UnitOfWork, type RequestContext } from "./unit-of-work";
@@ -39,8 +39,22 @@ async function serializeDailyWrite<T>(db: Database, write: () => Promise<T>): Pr
   }
 }
 
-export class DrizzleTierHistoryReader implements TierHistoryReader {
+export class DrizzleTierHistoryReader implements TierHistoryReader, TierHistoryLister {
   constructor(private readonly db: Database) {}
+
+  async all(userId: UserId): Promise<readonly TierRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(tierHistory)
+      .where(and(eq(tierHistory.userId, userId.value), isNull(tierHistory.deletedAt)))
+      .orderBy(tierHistory.recordedOn);
+    return rows.map((row) => Object.freeze({
+      on: CalendarDate.parse(row.recordedOn),
+      tier: row.tier,
+      earned: row.earnedTier,
+      score: Ratio(row.scoreScaled / SCORE_SCALE),
+    }));
+  }
 
   async latestBefore(userId: UserId, before: CalendarDate): Promise<TierRecord | null> {
     const [row] = await this.db

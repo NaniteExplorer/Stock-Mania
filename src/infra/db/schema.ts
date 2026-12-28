@@ -3435,3 +3435,6 @@ export { cardLifecycleEvents } from "../card-lifecycle-table";
 
 /* ═══ Family register (class B, family-held-assets-feasibility.md; migration 0052) ═══ */
 export { familyHeldItems } from "../family-held-table";
+
+/* ═══ Gadget register (class B, lent-money-and-gadgets.md; migration 0054) ═══ */
+export { gadgets, gadgetCosts } from "../gadgets-table";

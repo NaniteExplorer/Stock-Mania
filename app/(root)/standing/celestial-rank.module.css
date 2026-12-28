@@ -1,0 +1,27 @@
+/* Celestial ranks (celestial-tiers.md, MEMORY P12). Square corners; only the card carries a plunk edge, in the rank's colour. */
+.card{display:flex;flex-direction:column;gap:20px;padding:24px;background:var(--bg-surface);border:1px solid var(--border);border-radius:0}
+.head{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.badge{width:72px;height:72px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--bg);border:1px solid var(--border);border-radius:0}
+.who{flex:1;min-width:0}
+.name{margin:0;font-family:var(--font-pop-display),Georgia,serif;font-size:34px;line-height:1.1;color:var(--fg)}
+.eyebrow{margin:6px 0 0;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--fg-secondary)}
+.score{text-align:right}
+.rating{margin:0;font-family:var(--font-pop-display),Georgia,serif;font-size:40px;line-height:1.1;color:var(--fg);font-variant-numeric:tabular-nums}
+.bars{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-sec);color:var(--fg-secondary)}
+.row b{color:var(--fg);font-weight:600}
+.track{height:4px;background:var(--border)}
+.fill{height:4px}
+.line{margin:0;font-size:var(--fs-sec);color:var(--fg-secondary)}
+.note{margin:0;font-size:11px;line-height:15px;color:var(--fg-muted)}
+.ladder{list-style:none;margin:0;padding:14px 0 0;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:2px}
+.step{display:flex;align-items:center;gap:12px;padding:7px 8px;font-size:14px;color:var(--fg)}
+.step.locked{opacity:.45}
+.step.now{background:var(--bg-raised,rgba(255,255,255,.06))}
+.mini{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid var(--border)}
+.stepName{flex:1}
+.stepMeta{width:64px;text-align:right;font-size:13px;color:var(--fg-secondary);font-variant-numeric:tabular-nums}
+.shine{animation:shine 3s ease-in-out infinite}
+@keyframes shine{0%,100%{opacity:.75}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.shine{animation:none}}
+@media (max-width:560px){.score{text-align:left}.stepMeta{width:auto}}

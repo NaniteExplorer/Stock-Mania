@@ -24,10 +24,11 @@ function Scope() {
 }
 
 /** Journal ↔ salary cycles; plain links so it works without JavaScript. */
-export function JournalTabs({ current }: { current: "journal" | "cycles" }) {
+export function JournalTabs({ current }: { current: "journal" | "cycles" | "lent" }) {
   return <FilterLinks label="View" options={[
     { href: "/earnings/journal", label: "Journal", current: current === "journal" },
     { href: "/earnings/journal/cycles", label: "Salary cycles", current: current === "cycles" },
+    { href: "/earnings/journal/lent", label: "Lent money", current: current === "lent" },
   ]} />;
 }
 

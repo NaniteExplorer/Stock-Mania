@@ -7,13 +7,13 @@ const r = (n: number) => Ratio(n);
 
 section("three tiers at 0.40 and 0.80");
 checkDeep("0.39 / 0.40 / 0.80", [tierFor(r(0.39), fine, null).tier, tierFor(r(0.4), fine, null).tier, tierFor(r(0.8), fine, null).tier], ["LOWER", "MIDDLE", "UPPER"]);
-check("labels are neutral placeholders until the owner names the tiers", tierFor(r(0.9), fine, null).label, "Tier 3");
+check("labels are the band names", tierFor(r(0.9), fine, null).label, "Celestial");
 check("distance to the next tier is stated", tierFor(r(0.7), fine, null).toNext?.toFixed(2), "0.10");
 check("none at the top", tierFor(r(0.95), fine, null).toNext, null);
 
 section("ceilings apply before the label, and are named");
 const noCover = tierFor(r(0.95), { healthCover: "declared-absent", foir: r(0.3) }, null);
-checkDeep("0.95 with no health cover is Steady, earned Strong, and says why", [noCover.tier, noCover.label, noCover.earned, noCover.ceilings.length], ["MIDDLE", "Tier 2", "UPPER", 1]);
+checkDeep("0.95 with no health cover is Steady, earned Strong, and says why", [noCover.tier, noCover.label, noCover.earned, noCover.ceilings.length], ["MIDDLE", "Radiant", "UPPER", 1]);
 check("a blocked next tier has no distance — it is not a matter of points", noCover.toNext, null);
 const highFoir = tierFor(r(0.92), { healthCover: "covered", foir: r(0.55) }, null);
 check("FOIR 55% bars the top tier", highFoir.tier, "MIDDLE");

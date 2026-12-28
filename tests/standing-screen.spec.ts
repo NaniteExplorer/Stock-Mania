@@ -59,7 +59,7 @@ section("scored: guess first, coverage and range always shown");
   check("scored", view.composite.state, "scored");
   check("coverage", view.coverage, "100%");
   checkTrue("range is a figure", typeof view.range === "string" && view.range.includes("–"));
-  check("guess options are placeholders", view.guessOptions.map((o) => o.label).join(","), "Level 1,Level 2,Level 3");
+  check("guess options are placeholders", view.guessOptions.map((o) => o.label).join(","), "Ignite,Radiant,Celestial");
   const html = strip(render(h(StandingScreen, { view })));
   checkTrue("guess prompt shown before score", html.includes("which level do you think") && !/\btier\b/i.test(html));
   checkTrue("score hidden before guess", view.composite.state === "scored" && !html.includes(`Standing score ${view.composite.hero}`) && !html.includes("How the score is calculated"));
@@ -77,7 +77,7 @@ section("demotion: plain sentence, never celebratory");
   const m = full(); m.set("runway-months", { state: "measured", value: Months(0.5) }); m.set("savings-rate", { state: "measured", value: Ratio(0.02) });
   const card = scoreCard(m, facts, "UPPER");
   const view = buildStandingView({ card, measurements: m, previous: "UPPER", oldestInput: null, today });
-  checkTrue("change reported", view.change !== null && view.change.startsWith("Level moved from Level 3"));
+  checkTrue("change reported", view.change !== null && view.change.startsWith("Level moved from Celestial"));
   checkTrue("no celebratory wording on demotion", !CELEBRATORY.test(view.change ?? "") && view.composite.state === "scored" && !CELEBRATORY.test(view.composite.next));
   for (const [g, a] of [["UPPER", "LOWER"], ["LOWER", "LOWER"], ["LOWER", "UPPER"]] as const) checkTrue(`reveal ${g}/${a} neutral`, !CELEBRATORY.test(revealSentence(g, a)));
 }
