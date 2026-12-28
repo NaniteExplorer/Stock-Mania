@@ -52,6 +52,7 @@ import {
   TaxSettings,
   TaxableEvent,
 } from "@/domain/tax";
+import { EarnedIncomePolicy, type EarnedIncomeSummary } from "@/domain/earned-income";
 import { classifyDisposal, disposalsInReportingCurrency, type ReportingCurrencyConverter } from "@/app/investing.usecases";
 
 /* ═══ Shared ══════════════════════════════════════════════════════════ */
@@ -94,6 +95,12 @@ export interface StatementsOutput {
   /** B02, checked on the same data the statements were built from. */
   readonly identityHolds: boolean;
   readonly identityDifference: Money;
+  /**
+   * Additive (earned-income-and-wallet-reclassification.md): the period's flows
+   * split into earned income, core expenses (net of refunds) and the unclassified
+   * remainders. `incomeStatement` still sums every INCOME account.
+   */
+  readonly earnings: EarnedIncomeSummary;
 }
 
 /**
@@ -106,7 +113,10 @@ export interface StatementsOutput {
  * checked across them.
  */
 export class BuildStatements implements UseCase<StatementsInput, StatementsOutput> {
-  constructor(private readonly balances: BalanceQuery) {}
+  constructor(
+    private readonly balances: BalanceQuery,
+    private readonly earningsPolicy: EarnedIncomePolicy = new EarnedIncomePolicy(),
+  ) {}
 
   async execute(input: StatementsInput): Promise<Result<StatementsOutput, AppError>> {
     const [cumulative, opening, flows, periodFlows] = await Promise.all([
@@ -211,6 +221,10 @@ export class BuildStatements implements UseCase<StatementsInput, StatementsOutpu
       allocation: allocationByClass(sheetRows),
       identityHolds: identity.holds,
       identityDifference: identity.difference,
+      earnings: this.earningsPolicy.summarise(
+        periodFlows.map((flow) => ({ code: flow.code, name: flow.name, type: flow.type, amount: flow.amount })),
+        closingCash.currency,
+      ),
     });
   }
 

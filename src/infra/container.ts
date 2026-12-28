@@ -56,10 +56,12 @@ import { OpenAccount, RecordTransaction, ReverseTransaction, SeedChartOfAccounts
 import { CreateCommitment, CreateIncomeStream, CreateInsurancePolicy, DeleteInsurancePolicy, LinkInsurancePremiums, UpdateInsurancePolicy } from "@/app/manual-finance.usecases";
 import { DrizzleCommitmentRepository, DrizzleIncomeRepository, DrizzleInsuranceRepository } from "@/infra/manual-finance";
 import { DrizzleWalletTrackedRecords } from "@/infra/wallet/tracked-records";
+import { DrizzleTransitLedgerQuery } from "@/infra/wallet/transit-ledger-query";
+import { ResolveTransitTransfers } from "@/app/transit-resolution.usecases";
 import { DrizzleCommitmentWriter, DrizzleIncomeWriter, DrizzleInsurancePremiumLinkWriter, DrizzleInsuranceWriter } from "@/infra/manual-finance-writes";
 import { newRequestContext } from "@/infra/unit-of-work";
-import { DrizzleHorizonReader, DrizzleHorizonWriter, DrizzleScheduleReader, DrizzleScheduleWriter } from "@/infra/investment-plans";
-import { ActOnSchedule, AutoPostDueInstalments, ConfirmInstalment, CreateSchedule, SetHorizon, ViewSchedules, ViewWorth, WorthHistory } from "@/app/investment-plans.usecases";
+import { DrizzleHorizonReader, DrizzleHorizonStateReader, DrizzleHorizonWriter, DrizzleScheduleReader, DrizzleScheduleWriter } from "@/infra/investment-plans";
+import { ActOnSchedule, AutoPostDueInstalments, ConfirmInstalment, CreateSchedule, PreviewHorizonReallocation, SetHorizon, ViewSchedules, ViewWorth, WorthHistory } from "@/app/investment-plans.usecases";
 import { LoadProjectionAssumptions, SaveProjectionAssumptions, SetDateOfBirth } from "@/app/projection.usecases";
 import { DrizzleOwnerProfileStore, DrizzleProjectionAssumptionStore } from "@/infra/projection-store";
 import { GetNpsProjections, SetNpsPlan, npsPositionsFrom } from "@/app/nps-projection.usecases";
@@ -509,10 +511,20 @@ export const services = cache(() => {
     new DeleteSchemeContribution(accounts, lending, lending, journal, record, clock),
     clock,
   );
+  const resolveTransitTransfers = new ResolveTransitTransfers(new DrizzleTransitLedgerQuery(db), accounts, journal, clock);
   const walletDeps: WalletSyncDeps = {
     afterPost: async (userId) => {
       const linked = await depositWalletBridge.execute({ userId });
-      return linked.ok ? { linked: linked.value.linked, problems: linked.value.problems } : { linked: 0, problems: [linked.error.message] };
+      const bridged = linked.ok ? { linked: linked.value.linked, problems: linked.value.problems } : { linked: 0, problems: [linked.error.message] };
+      // Transit legs pair themselves after every sync (amendment 2026-12-29); Kosh ledger only, never a Wallet write.
+      let transitProblems: readonly string[] = [];
+      try {
+        const resolved = await resolveTransitTransfers.execute({ userId, mode: "apply" });
+        transitProblems = resolved.ok ? resolved.value.problems : [resolved.error.message];
+      } catch {
+        transitProblems = ["Transfers in transit could not be paired; they will be tried again on the next sync."];
+      }
+      return { linked: bridged.linked, problems: [...bridged.problems, ...transitProblems] };
     },
     store: walletStore,
     // Only personal tokens exist today; an OAuth provider slots in here by kind.
@@ -560,6 +572,13 @@ export const services = cache(() => {
       },
       balanceMinor: async (userId, accountId) =>
         (await balances.balanceOf(userId, AccountId.from(accountId), CalendarDate.parse(clock.today()))).minor,
+      // Wallet category targets (earned-income-and-wallet-reclassification.md).
+      accountIdsByCode: async (userId) =>
+        new Map(
+          (await accounts.list(userId, { includeClosed: false }))
+            .filter((account) => account.acceptsPostings)
+            .map((account) => [account.code.toString(), account.id.value] as const),
+        ),
     },
     clock,
   };
@@ -584,6 +603,7 @@ export const services = cache(() => {
     /** Worth by horizon and contribution schedules (investments redesign, step 7). */
     plans: {
       worth: viewWorth,
+      previewReallocation: new PreviewHorizonReallocation(viewWorth, new DrizzleHorizonStateReader(db)),
       worthHistory: new WorthHistory(viewWorth),
       schedules: new ViewSchedules(new DrizzleScheduleReader(db)),
       /** Daily job (`/api/cron/schedule-instalments`): posts due auto-confirm instalments. */
@@ -601,7 +621,7 @@ export const services = cache(() => {
         const schedules = new DrizzleScheduleWriter(db, context);
         return {
           userId,
-          setHorizon: new SetHorizon(new DrizzleHorizonWriter(db, context)),
+          setHorizon: new SetHorizon(new DrizzleHorizonWriter(db, context), new PreviewHorizonReallocation(viewWorth, new DrizzleHorizonStateReader(db))),
           createSchedule: new CreateSchedule(schedules),
           actOnSchedule: new ActOnSchedule(schedules),
           confirmInstalment: new ConfirmInstalment(new DrizzleScheduleReader(db), schedules, record, recordBuy, scheduleHoldings),
@@ -792,6 +812,7 @@ export const services = cache(() => {
       syncDue: new SyncDueWalletUsers(walletDeps, walletSync),
       view: new ViewWalletSettings(walletDeps),
       status: new ReadWalletSyncStatus(walletDeps),
+      resolveTransit: resolveTransitTransfers,
     },
     banking: {
       openCashAccount: new OpenCashAccount(accounts, openAccount),

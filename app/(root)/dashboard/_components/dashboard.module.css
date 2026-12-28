@@ -15,7 +15,7 @@
 .textLink{font-size:13px;color:var(--fg-secondary)}
 .textLink:hover{color:var(--fg)}
 .textLink:focus-visible,.move:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.moves{display:flex;flex-direction:column;gap:12px;padding:var(--pad-panel);background:var(--card);box-shadow:3px 3px 0 0 var(--border)}
+.moves{display:flex;flex-direction:column;gap:12px}
 .moveList{list-style:none;margin:0;padding:0}
 .moveList li+li{border-top:1px solid var(--border-subtle)}
 .move{display:block;padding:16px 0;font-size:16px;font-weight:700;color:var(--fg);text-decoration:none}
@@ -67,3 +67,67 @@
 .waitingBar{display:block;width:160px;height:3px;background:var(--border-subtle)}
 .waitingBar>svg{display:block;width:100%;height:100%}
 .waitingBar rect{fill:var(--fg-muted)}
+/* Progressive disclosure (dashboard-worth-disclosure-redesign.md step 8). Plunk: hero card only (and the primary CTA, from Button). */
+.hero{padding:var(--pad-panel);background:var(--card);box-shadow:3px 3px 0 0 var(--border)}
+.gain{color:var(--gain)}
+.loss{color:var(--loss)}
+.cardGrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.cardGrid>li{display:flex}
+.card{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:8px;padding:20px;border:1px solid var(--border-subtle);background:var(--card);color:var(--fg);text-align:left;cursor:pointer;font:inherit}
+.card:hover{border-color:var(--border)}
+.card:focus-visible,.textButton:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cardValue{font-family:var(--font-pop-display),Georgia,serif;font-size:28px;line-height:1.1;color:var(--fg);font-variant-numeric:lining-nums tabular-nums}
+.textButton{align-self:flex-start;padding:0;border:0;background:transparent;font:inherit;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--fg-secondary);cursor:pointer}
+.textButton:hover{color:var(--fg)}
+.sheetBody{display:flex;flex-direction:column;gap:20px}
+/* Panel polish: roomier header, serif figure, card-like pillar rows with a square meter. */
+.sheetBody .pillars{display:flex;flex-direction:column;gap:10px}
+.sheetBody .pillar{grid-template-columns:1fr auto;row-gap:6px;padding:16px 18px;border:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);background:rgb(255 255 255 / .02)}
+.sheetBody .pillar .num{font-family:var(--font-pop-display),Georgia,serif;font-size:28px;line-height:1;text-align:right}
+.sheetBody .pillar > .muted{grid-column:1/-1;font-size:12px}
+.sheetBody .pillarName{font-size:15px}
+.pillarMeter{display:none}
+.sheetBody .pillarMeter{display:block;grid-column:1/-1;height:3px;background:var(--border-subtle);margin-top:4px}
+.sheetBody .pillarMeter > span{display:block;height:100%;width:0;background:var(--fg-secondary)}
+.sheetBody .pillarMeter[data-step="0"] > span{width:0%}
+.sheetBody .pillarMeter[data-step="1"] > span{width:5%}
+.sheetBody .pillarMeter[data-step="2"] > span{width:10%}
+.sheetBody .pillarMeter[data-step="3"] > span{width:15%}
+.sheetBody .pillarMeter[data-step="4"] > span{width:20%}
+.sheetBody .pillarMeter[data-step="5"] > span{width:25%}
+.sheetBody .pillarMeter[data-step="6"] > span{width:30%}
+.sheetBody .pillarMeter[data-step="7"] > span{width:35%}
+.sheetBody .pillarMeter[data-step="8"] > span{width:40%}
+.sheetBody .pillarMeter[data-step="9"] > span{width:45%}
+.sheetBody .pillarMeter[data-step="10"] > span{width:50%}
+.sheetBody .pillarMeter[data-step="11"] > span{width:55%}
+.sheetBody .pillarMeter[data-step="12"] > span{width:60%}
+.sheetBody .pillarMeter[data-step="13"] > span{width:65%}
+.sheetBody .pillarMeter[data-step="14"] > span{width:70%}
+.sheetBody .pillarMeter[data-step="15"] > span{width:75%}
+.sheetBody .pillarMeter[data-step="16"] > span{width:80%}
+.sheetBody .pillarMeter[data-step="17"] > span{width:85%}
+.sheetBody .pillarMeter[data-step="18"] > span{width:90%}
+.sheetBody .pillarMeter[data-step="19"] > span{width:95%}
+.sheetBody .pillarMeter[data-step="20"] > span{width:100%}
+.sheetBody .pillarMeter[data-band="weak"] > span{background:var(--loss)}
+.sheetBody .pillarMeter[data-band="fair"] > span{background:var(--warning,#E5B83A)}
+.sheetBody .pillarMeter[data-band="strong"] > span{background:var(--gain)}
+.sheetBody .sheetRow{padding:14px 0}
+.sheetBody .sheetFigure{font-size:48px}
+.sheetRows .sheetRow:last-child{border-bottom:0;font-weight:600}
+.sheetRows .sheetRow:last-child dd{color:var(--fg)}
+.sheetFigure{margin:8px 0 0;font-family:var(--font-pop-display),Georgia,serif;font-size:40px;line-height:1.1;color:var(--fg);font-variant-numeric:lining-nums tabular-nums}
+.sheetRows{margin:0;display:flex;flex-direction:column}
+.sheetRow{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--border-subtle);font-size:14px}
+.sheetRow dt{color:var(--fg-secondary)}
+.sheetRow dd{margin:0;color:var(--fg)}
+.sheetNote{margin:0;font-size:13px;color:var(--fg-muted);font-variant-numeric:tabular-nums}
+.sheetActions{display:flex;flex-wrap:wrap;gap:12px}
+@media (max-width:640px){
+  .cardGrid{grid-template-columns:1fr}
+  .hero{flex-direction:column;align-items:flex-start}
+  .healthHead{text-align:left}
+  .pillar{grid-template-columns:1fr auto}
+  .pillar>.muted{grid-column:1/-1}
+}

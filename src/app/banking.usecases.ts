@@ -776,6 +776,8 @@ export class StageStatementImport
       // A source that already knows this is own money moving says so; the
       // known other account is proposed, an unknown one parks in transit later.
       const counterpart = row.counterpart ?? null;
+      // A category the source itself named (Wallet's tag, through WalletCategoryMapper).
+      const sourceClass = counterpart ? null : (row.classification ?? null);
 
       return {
         id: newUuid(),
@@ -790,11 +792,13 @@ export class StageStatementImport
         balanceAfter: row.balanceAfter,
         occurrence: row.occurrence,
         raw: row.raw,
-        proposedAccountId: counterpart ? (counterpart.accountId ?? sourceTransitId) : categorisation.accountId,
-        intent: counterpart ? "TRANSFER" : categorisation.intent,
+        proposedAccountId: counterpart
+          ? (counterpart.accountId ?? sourceTransitId)
+          : (sourceClass?.accountId ?? categorisation.accountId),
+        intent: counterpart ? "TRANSFER" : sourceClass ? (row.direction === "DEBIT" ? "SPEND" : "RECEIPT") : categorisation.intent,
         because: fingerprintSeen
           ? "This exact row was already imported."
-          : `${counterpart ? "Own-account transfer named by the source." : categorisation.because}${outcome.matchedTransactionId ? ` ${outcome.because}` : ""}`,
+          : `${counterpart ? "Own-account transfer named by the source." : sourceClass ? sourceClass.because : categorisation.because}${outcome.matchedTransactionId ? ` ${outcome.because}` : ""}`,
         externalId: input.mutableSource ? row.externalId : null,
         matchedTransactionId: outcome.matchedTransactionId,
         // Zero means "the fingerprint already exists", which is a stronger claim

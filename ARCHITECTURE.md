@@ -160,6 +160,15 @@ Server actions resolve from the container; nothing else constructs a repository.
 Swapping libSQL for Postgres, or a repository for an in-memory fake in tests, is
 one line there.
 
+### Route folders and naming (amended 2026-12-28, owner; plan `dashboard-worth-disclosure-redesign.md` step 11)
+
+Applied to `app/(root)/dashboard` and `app/(root)/worth`; new route work follows it.
+
+- **One level of nesting, no deeper.** Route-level files stay flat in the route folder: `page.tsx`, `loading.tsx`/`error.tsx`, `actions.ts` and other `"use server"` files, and server-only helpers they call. `_model/` holds plain TypeScript classes (no React imports); `_components/` holds React components with their `*.module.css`; a self-contained feature is one flat `_<feature>/` (e.g. `dashboard/_net-worth-age/`). Code used by more than one route lives in `app/(root)/_shared/<feature>/` (e.g. `_shared/worth-chart/`). `_` folders are Next private folders and never route.
+- **Names.** `<Domain><Concept><Role>` (e.g. `HorizonReallocationCalculator`, `LiquidityBucketBuilder`, `KpiAssessmentPolicy`); a file is kebab-case after its main class. UI words (Sheet, Card, Dialog) only in `_components/`. Informal words ("vault", "move", "disclosure", "stuff") are not used for concepts. URL state uses `?panel=` and `?reallocate=`.
+- **Server actions export plain data only.** Logic returning `Money` or other class instances lives in a non-action server class (e.g. `worth/horizon-reallocation-command.ts`) that the actions call.
+- **Not renamed by this rule:** DB tables/columns, persisted audit JSON and outcome strings, `components/ui` primitives.
+
 ## 4. The accounting core
 
 Everything financial in the app is a projection of one immutable table of

@@ -18,6 +18,7 @@ import { Count, Days, DaySpan, Months, Ordinal, SortKey } from "@/core/units";
 import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
 import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, NET_WORTH_EXCLUDED_CODES, PostingDirection } from "@/domain/accounts";
 import { BillingCycleRule, CardTerms, CardTermsRepository } from "@/domain/assets";
+import { EarnedIncomePolicy } from "@/domain/earned-income";
 import { DepositContributionInput, DepositProduct, DepositStore, DepositTermsInput, type DepositTermsPatch, EmployeeProvidentFund, FixedDeposit, NationalPensionSystem, PublicProvidentFund, RecurringDeposit } from "@/domain/deposits";
 import type { DepositEvent, DepositEventStore, NewDepositEvent } from "@/domain/deposit-events";
 import { LEGACY_ROW_PREFIX, actualInterestByFinancialYear, deriveSipConfigRows, effectiveRows, npsUnitsFromRows, yearTotals, sipFromJson, sipToJson, type NewSchemeRow, type SchemeAccountRows, type SchemeContributionStore, type SchemeKind, type SchemeRow, type SipConfig } from "@/domain/scheme-contribution";
@@ -52,7 +53,7 @@ import {
 } from "@/domain/instrument-catalog";
 import { AccountBalance, AccountFlow, BalanceQuery, MonthlyFlow, Posting, PostingId, PostingStatus, StoredTransaction, Transaction, TransactionId, TransactionKind, TransactionPage, TransactionQuery, TransactionRepository, TransactionSource, TypeTotals, RestoreRefusedError, TombstoneRefusedError, TransactionAlreadyReversedError, UNDO_MESSAGES, UndoRefusedError, restoreRefusal, tombstoneRefusal, undoPlan, type AuditOptions, type SaveBatchOptions, type BatchAction, type BatchEntry, type InvertedBatch, type RestoreFacts } from "@/domain/transactions";
 import type { AccountMovementSource, LedgerMovement } from "@/domain/balance-health";
-import { BudgetRepository, CategoryRuleRepository, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, RowStatusPatch, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget } from "@/domain/banking";
+import { BudgetRepository, CategoryRuleRepository, ImportBatchSourceClassifier, ImportBatchPage, ImportBatchPageQuery, ImportBatchRecord, ImportBatchStats, ImportBatchStatus, ImportCoverageCell, ImportDiagnostics, ImportRepository, ImportRowStatus, RowStatusPatch, ImportTrust, KeywordRule, MovementIntent, RowDirection, SelfPayeeQuery, StagedRow, StoredBudget, type PendingImportBatch } from "@/domain/banking";
 import { RateTimeline, officialTimelines, type OfficialRateRow, type OfficialRateScheme, type OfficialRateStore } from "@/domain/scheme-rate-history";
 import { auditEvents, goldLeases, institutions, users as usersTable, ledgerEvents, netWorthSnapshots, projectionCache, taxSettings, priceBars, budgets, categoryRules, corporateActions, counterparties, creditCardTerms, depositContributions, depositEvents, depositTerms, schemeContributions, fxRates, importBatches, importRows, instrumentCatalog, instrumentCatalogFetches, instrumentCatalogLinks, instrumentCatalogListings, instrumentProviderMappings, instruments, ledgerAccounts, loanPrepayments, loanTerms, lotMatches, lots, npsHoldings, officialSchemeRates, postings, priceDivergences, priceQuotes, schemeRates, trades, transactions } from "@/infra/db/schema";
 import { Database } from "@/infra/db/client";
@@ -726,6 +727,13 @@ export class DrizzleTransactionRepository implements TransactionRepository {
         await q.insert(ledgerAccounts).values(AccountMapper.toRow(account));
         await q.insert(depositTerms).values(depositTermsRow(userId, terms, sip));
       }
+      // Replace-in-place corrections (wallet reclassification): the originals are
+      // tombstoned first, in the same SQL transaction and under the same request id,
+      // so a replacement may reuse their externalId/fingerprint (live-unique) and the
+      // pair commits, rolls back and undoes as one unit. Strict: an unknown,
+      // already-removed or reconciled original refuses the whole batch.
+      const replaced = [...new Set(options?.tombstoneTransactionIds ?? [])];
+      if (replaced.length > 0) await this.tombstoneAll(uow, q, userId, replaced, at, true);
       for (const txn of txns) {
         if (txn.userId.value !== userId.value) throw new Error("saveBatch: transaction belongs to another user");
         // Checked inside the transaction (slice 2b repair): two concurrent reversals
@@ -1515,6 +1523,7 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       .select({
         month: sql<string>`substr(${transactions.txnDate}, 1, 7)`,
         type: ledgerAccounts.type,
+        code: ledgerAccounts.code,
         currency: postings.currency,
         total: sql<number>`COALESCE(SUM(${SIGNED_AMOUNT}), 0)`,
       })
@@ -1530,18 +1539,19 @@ export class DrizzleBalanceQuery implements BalanceQuery {
           sql`${ledgerAccounts.type} IN ('INCOME', 'EXPENSE')`,
         ),
       )
-      .groupBy(sql`substr(${transactions.txnDate}, 1, 7)`, ledgerAccounts.type, postings.currency);
+      .groupBy(sql`substr(${transactions.txnDate}, 1, 7)`, ledgerAccounts.type, ledgerAccounts.code, postings.currency);
 
     const zero = Money.zero(this.currency);
+    const policy = new EarnedIncomePolicy();
     const byMonth = new Map<string, MonthlyFlow>();
     // Seed every month in the range so a gap renders as zero rather than
     // disappearing from the chart and compressing the x-axis.
     for (const month of range.months()) {
       const key = month.start.toMonthKey();
-      byMonth.set(key, { month: key, income: zero, expense: zero });
+      byMonth.set(key, { month: key, income: zero, expense: zero, earnedIncome: zero, coreExpense: zero });
     }
     for (const row of rows) {
-      const flow = byMonth.get(row.month) ?? { month: row.month, income: zero, expense: zero };
+      const flow = byMonth.get(row.month) ?? { month: row.month, income: zero, expense: zero, earnedIncome: zero, coreExpense: zero };
       const native = Money.fromMinor(row.total, Currency.of(row.currency));
       const reporting = await this.reportingMoney(
         native,
@@ -1550,6 +1560,11 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       );
       if (row.type === "INCOME") flow.income = flow.income.plus(reporting);
       else flow.expense = flow.expense.plus(reporting);
+      // Additive: the same rows through the earned-income allow-list (refunds net expenses).
+      const treatment = policy.treatmentOf(row.code, row.type);
+      if (treatment === "EARNED_INCOME") flow.earnedIncome = (flow.earnedIncome ?? zero).plus(reporting);
+      else if (treatment === "CORE_EXPENSE") flow.coreExpense = (flow.coreExpense ?? zero).plus(reporting);
+      else if (treatment === "CONTRA_EXPENSE") flow.coreExpense = (flow.coreExpense ?? zero).minus(reporting);
       byMonth.set(row.month, flow);
     }
 
@@ -2508,7 +2523,10 @@ const ImportCursor = {
 };
 
 export class DrizzleImportRepository implements ImportRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly classifier: ImportBatchSourceClassifier = new ImportBatchSourceClassifier(),
+  ) {}
 
   async findBatchByFileHash(userId: UserId, fileHash: string): Promise<ImportBatchRecord | null> {
     const [row] = await this.db
@@ -2579,12 +2597,15 @@ export class DrizzleImportRepository implements ImportRepository {
    */
   async pendingRowCounts(
     userId: UserId,
-  ): Promise<readonly { accountId: string; rows: Count; batches: Count }[]> {
+  ): Promise<readonly { accountId: string; rows: Count; batches: Count; pending: readonly PendingImportBatch[] }[]> {
+    // One read, grouped per batch; per-account totals are summed here so the
+    // account warning and the dashboard's batch link come from the same rows.
     const rows = await this.db
       .select({
         accountId: importBatches.accountId,
+        batchId: importBatches.id,
+        fileHash: importBatches.fileHash,
         rows: count(importRows.id),
-        batches: sql<number>`COUNT(DISTINCT ${importRows.batchId})`,
       })
       .from(importRows)
       .innerJoin(importBatches, eq(importRows.batchId, importBatches.id))
@@ -2600,15 +2621,21 @@ export class DrizzleImportRepository implements ImportRepository {
           ),
         ),
       )
-      .groupBy(importBatches.accountId);
+      .groupBy(importBatches.accountId, importBatches.id, importBatches.fileHash);
 
-    return rows
-      .filter((row): row is typeof row & { accountId: string } => row.accountId !== null)
-      .map((row) => ({
-        accountId: row.accountId,
-        rows: Count(Number(row.rows)),
-        batches: Count(Number(row.batches)),
-      }));
+    const byAccount = new Map<string, PendingImportBatch[]>();
+    for (const row of rows) {
+      if (row.accountId === null) continue;
+      const list = byAccount.get(row.accountId) ?? [];
+      list.push({ batchId: row.batchId, source: this.classifier.source(row.fileHash), rows: Number(row.rows) });
+      byAccount.set(row.accountId, list);
+    }
+    return [...byAccount].map(([accountId, pending]) => ({
+      accountId,
+      rows: Count(pending.reduce((total, batch) => total + batch.rows, 0)),
+      batches: Count(pending.length),
+      pending,
+    }));
   }
 
   async findBatch(userId: UserId, batchId: string): Promise<ImportBatchRecord | null> {

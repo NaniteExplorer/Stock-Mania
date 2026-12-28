@@ -11,8 +11,8 @@ import {
   BREAK_NOT_JOINED, BREAK_SPLICED_PREFIX, buildNetWorthAgeView, DOB_PROMPT, HISTORY_MONTHS, historyMonths, EMPTY_REASON, historyFromSeries, LATEST_UNKNOWN,
   NO_CPI, SEGMENT_LABELS, viewCopy, type CpiMonth, type CpiSeries, type ExpenseMonth, type NetWorthAgeInputs, type NetWorthAgeView,
   type NetWorthMonth,
-} from "../app/(root)/dashboard/net-worth-age-model";
-import { NetWorthAgeError, NetWorthAgeLoading, NetWorthAgePanel } from "../app/(root)/dashboard/net-worth-age-view";
+} from "../app/(root)/dashboard/_net-worth-age/net-worth-age-model";
+import { NetWorthAgeError, NetWorthAgeLoading, NetWorthAgePanel } from "../app/(root)/dashboard/_net-worth-age/net-worth-age-view";
 import { check, checkTrue, done, section } from "./harness";
 
 const inr = (v: string) => Money.fromRupees(v);

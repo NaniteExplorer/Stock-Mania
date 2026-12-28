@@ -17,9 +17,9 @@ import { todayInIST } from "@/core/time/today";
 import type { ScheduleAction, ScheduleTarget, ScheduleTerms } from "@/domain/contribution-schedule";
 import { isHorizon, type Horizon } from "@/domain/horizon";
 import type { Database } from "./db/client";
-import { contributionScheduleActions, contributionSchedules, holdingHorizons, ledgerAccounts, transactions } from "./db/schema";
-import { UnitOfWork, type RequestContext } from "./unit-of-work";
-import type { NewSchedule, StoredSchedule } from "@/app/investment-plans.usecases";
+import { auditEvents, contributionScheduleActions, contributionSchedules, holdingHorizons, instruments, ledgerAccounts, transactions } from "./db/schema";
+import { UnitOfWork, type RequestContext, type TransactionExecutor } from "./unit-of-work";
+import type { HorizonState, HorizonStateReader, HorizonWriteOptions, HorizonWriteOutcome, NewSchedule, StoredSchedule } from "@/app/investment-plans.usecases";
 export type { NewSchedule, StoredSchedule };
 
 /* ═══ Horizons ════════════════════════════════════════════════════════ */
@@ -46,8 +46,83 @@ export class DrizzleHorizonReader {
   }
 }
 
+type Executor = Database | TransactionExecutor;
+type StateRead = HorizonState | "NOT_FOUND" | "NOT_OWNED";
+
+/**
+ * Reads one line's stored horizon and its compare-and-set version, on whatever
+ * executor it is given — the plain db for a preview, the open transaction for a write.
+ */
+export class HorizonStateStore {
+  async account(db: Executor, userId: UserId, accountId: string): Promise<StateRead> {
+    const [row] = await db
+      .select({ userId: ledgerAccounts.userId, horizon: ledgerAccounts.horizon, updatedAt: ledgerAccounts.updatedAt })
+      .from(ledgerAccounts)
+      .where(and(eq(ledgerAccounts.id, accountId), isNull(ledgerAccounts.deletedAt)));
+    if (!row) return "NOT_FOUND";
+    if (row.userId !== userId.value) return "NOT_OWNED";
+    return { horizon: isHorizon(row.horizon) ? row.horizon : null, version: String(row.updatedAt.getTime()) };
+  }
+
+  /** Ownership: the instrument row must belong to this owner. */
+  async holding(db: Executor, userId: UserId, instrumentId: string): Promise<StateRead> {
+    const [instrument] = await db.select({ userId: instruments.userId }).from(instruments).where(eq(instruments.id, instrumentId));
+    if (!instrument) return "NOT_FOUND";
+    if (instrument.userId !== userId.value) return "NOT_OWNED";
+    const [live] = await db
+      .select({ id: holdingHorizons.id, horizon: holdingHorizons.horizon })
+      .from(holdingHorizons)
+      .where(and(eq(holdingHorizons.userId, userId.value), eq(holdingHorizons.instrumentId, instrumentId), isNull(holdingHorizons.deletedAt)));
+    return live ? { horizon: live.horizon, version: live.id } : { horizon: null, version: "none" };
+  }
+}
+
+/** `HorizonStateReader` port for the preview query. */
+export class DrizzleHorizonStateReader implements HorizonStateReader {
+  constructor(private readonly db: Database, private readonly store: HorizonStateStore = new HorizonStateStore()) {}
+  state(userId: UserId, kind: "ACCOUNT" | "HOLDING", id: string): Promise<StateRead> {
+    return kind === "ACCOUNT" ? this.store.account(this.db, userId, id) : this.store.holding(this.db, userId, id);
+  }
+}
+
+const HorizonRetry = { attempts: 8, delayMs: 25 } as const;
+
+/**
+ * Serialises horizon writes on one database within this process. libSQL's file
+ * client has no busy timeout, and a second connection's failed BEGIN can leave the
+ * winner unable to COMMIT; queuing in-process avoids that. Across processes the
+ * BEGIN IMMEDIATE lock plus compare-and-set still decide the winner.
+ */
+class HorizonWriteSerializer {
+  private static readonly tails = new WeakMap<object, Promise<unknown>>();
+
+  static run<T>(db: object, work: () => Promise<T>): Promise<T> {
+    const prior = HorizonWriteSerializer.tails.get(db) ?? Promise.resolve();
+    const next = prior.then(work, work);
+    HorizonWriteSerializer.tails.set(db, next.catch(() => undefined));
+    return next;
+  }
+}
+
+/** Thrown inside `apply` to roll back with no write and no audit row, then returned as the outcome. */
+class HorizonAbort {
+  constructor(readonly outcome: HorizonWriteOutcome) {}
+}
+
+/**
+ * Owner horizon writes. Each call is one `mutateAtomic` transaction (libSQL opens
+ * write transactions with BEGIN IMMEDIATE, so the read below cannot go stale before
+ * the write). Inside it, in order: idempotency replay → before-read + ownership →
+ * compare-and-set on `expected` → no-op guard → guarded write with the real before
+ * value in the audit row. Every non-write outcome rolls back and leaves no audit row.
+ * Idempotency keys live in the audit row's `after_json` (no extra table/migration).
+ */
 export class DrizzleHorizonWriter {
-  constructor(private readonly db: Database, private readonly context: RequestContext) {}
+  constructor(
+    private readonly db: Database,
+    private readonly context: RequestContext,
+    private readonly states: HorizonStateStore = new HorizonStateStore(),
+  ) {}
 
   private owner(userId: UserId): void {
     if (this.context.userId !== userId.value || this.context.actorId !== userId.value) {
@@ -56,44 +131,132 @@ export class DrizzleHorizonWriter {
   }
 
   /** Null clears the choice, so the default applies again. */
-  async setAccountHorizon(userId: UserId, accountId: string, horizon: Horizon | null): Promise<void> {
-    this.owner(userId);
-    const now = this.context.clock.now();
-    await new UnitOfWork(this.db, this.context).mutateAtomic({
-      action: "UPDATE", entityType: "ledger_account_horizon", entityId: accountId, before: null, touchedAccountIds: [],
-      event: { type: "ledger_account.horizon_set", aggregateType: "ledger_account", aggregateId: accountId, payload: { horizon }, effectiveOn: null },
-      apply: async (tx) => {
+  async setAccountHorizon(userId: UserId, accountId: string, horizon: Horizon | null, options: HorizonWriteOptions = {}): Promise<HorizonWriteOutcome> {
+    return this.run(userId, "ledger_account_horizon", accountId, "ledger_account.horizon_set", "ledger_account", horizon, options,
+      (tx) => this.states.account(tx, userId, accountId),
+      async (tx, before) => {
+        const was = new Date(Number(before.version));
+        // Strictly later than the version read, so a same-millisecond write still moves the version.
+        const now = new Date(Math.max(this.context.clock.now().getTime(), was.getTime() + 1));
         const done = await tx
           .update(ledgerAccounts)
           .set({ horizon, updatedAt: now })
-          .where(and(eq(ledgerAccounts.id, accountId), eq(ledgerAccounts.userId, userId.value), isNull(ledgerAccounts.deletedAt)))
+          .where(and(
+            eq(ledgerAccounts.id, accountId), eq(ledgerAccounts.userId, userId.value), isNull(ledgerAccounts.deletedAt),
+            eq(ledgerAccounts.updatedAt, was),
+          ))
           .returning({ id: ledgerAccounts.id });
-        if (done.length !== 1) throw new RangeError("No such account for this owner.");
-        return { result: undefined, after: { horizon } };
-      },
-    });
+        if (done.length !== 1) throw new HorizonAbort({ kind: "STALE", current: before });
+      });
   }
 
   /** Replaces the live choice for one holding (tombstone + insert); null only clears it. */
-  async setHoldingHorizon(userId: UserId, instrumentId: string, horizon: Horizon | null): Promise<void> {
-    this.owner(userId);
-    const now = this.context.clock.now();
-    await new UnitOfWork(this.db, this.context).mutateAtomic({
-      action: "UPDATE", entityType: "holding_horizon", entityId: instrumentId, before: null, touchedAccountIds: [],
-      event: { type: "holding_horizon.set", aggregateType: "holding_horizon", aggregateId: instrumentId, payload: { horizon }, effectiveOn: null },
-      apply: async (tx) => {
-        await tx
-          .update(holdingHorizons)
-          .set({ deletedAt: now, updatedAt: now })
-          .where(and(eq(holdingHorizons.userId, userId.value), eq(holdingHorizons.instrumentId, instrumentId), isNull(holdingHorizons.deletedAt)));
+  async setHoldingHorizon(userId: UserId, instrumentId: string, horizon: Horizon | null, options: HorizonWriteOptions = {}): Promise<HorizonWriteOutcome> {
+    return this.run(userId, "holding_horizon", instrumentId, "holding_horizon.set", "holding_horizon", horizon, options,
+      (tx) => this.states.holding(tx, userId, instrumentId),
+      async (tx, before) => {
+        const now = this.context.clock.now();
+        if (before.version !== "none") {
+          const done = await tx
+            .update(holdingHorizons)
+            .set({ deletedAt: now, updatedAt: now })
+            .where(and(eq(holdingHorizons.id, before.version), eq(holdingHorizons.userId, userId.value), isNull(holdingHorizons.deletedAt)))
+            .returning({ id: holdingHorizons.id });
+          if (done.length !== 1) throw new HorizonAbort({ kind: "STALE", current: before });
+        }
         if (horizon !== null) {
           await tx.insert(holdingHorizons).values({
             id: newUuid(), userId: userId.value, instrumentId, horizon, createdAt: now, updatedAt: now,
           });
         }
-        return { result: undefined, after: { horizon } };
-      },
-    });
+      });
+  }
+
+  private async run(
+    userId: UserId, entityType: string, entityId: string, eventType: string, aggregateType: string,
+    horizon: Horizon | null, options: HorizonWriteOptions,
+    read: (tx: TransactionExecutor) => Promise<StateRead>,
+    write: (tx: TransactionExecutor, before: HorizonState) => Promise<void>,
+  ): Promise<HorizonWriteOutcome> {
+    this.owner(userId);
+    // A concurrent writer holds the write lock (BEGIN IMMEDIATE → SQLITE_BUSY, no busy
+    // timeout on the client): wait briefly and retry, so the loser re-reads committed
+    // state and becomes STALE / REPLAYED / UNCHANGED instead of an error page.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await HorizonWriteSerializer.run(this.db, () =>
+          this.attempt(userId, entityType, entityId, eventType, aggregateType, horizon, options, read, write));
+      } catch (error) {
+        if (attempt >= HorizonRetry.attempts || !this.isBusy(error)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, HorizonRetry.delayMs * attempt));
+      }
+    }
+  }
+
+  private async attempt(
+    userId: UserId, entityType: string, entityId: string, eventType: string, aggregateType: string,
+    horizon: Horizon | null, options: HorizonWriteOptions,
+    read: (tx: TransactionExecutor) => Promise<StateRead>,
+    write: (tx: TransactionExecutor, before: HorizonState) => Promise<void>,
+  ): Promise<HorizonWriteOutcome> {
+    const key = options.idempotencyKey;
+    const stamp = key ? { idempotencyKey: key } : {};
+    try {
+      return await new UnitOfWork(this.db, this.context).mutateAtomic<HorizonWriteOutcome>({
+        action: "UPDATE", entityType, entityId, before: null, touchedAccountIds: [],
+        event: { type: eventType, aggregateType, aggregateId: entityId, payload: { horizon, ...stamp }, effectiveOn: null },
+        apply: async (tx) => {
+          if (await this.replayed(tx, userId, entityType, entityId, key)) throw new HorizonAbort({ kind: "REPLAYED" });
+          const current = await read(tx);
+          if (current === "NOT_FOUND" || current === "NOT_OWNED") throw new HorizonAbort({ kind: current });
+          if (options.expected && !this.same(options.expected, current)) throw new HorizonAbort({ kind: "STALE", current });
+          if (current.horizon === horizon) throw new HorizonAbort({ kind: "UNCHANGED" });
+          try {
+            await write(tx, current);
+          } catch (error) {
+            if (this.isUniqueViolation(error)) throw new HorizonAbort({ kind: "STALE", current });
+            throw error;
+          }
+          return {
+            result: { kind: "WRITTEN", before: current.horizon, after: horizon },
+            before: { horizon: current.horizon },
+            after: { horizon, ...stamp },
+          };
+        },
+      });
+    } catch (error) {
+      if (error instanceof HorizonAbort) return error.outcome;
+      throw error;
+    }
+  }
+
+  private async replayed(tx: TransactionExecutor, userId: UserId, entityType: string, entityId: string, key: string | undefined): Promise<boolean> {
+    if (!key) return false;
+    const [hit] = await tx
+      .select({ id: auditEvents.id })
+      .from(auditEvents)
+      .where(and(
+        eq(auditEvents.userId, userId.value), eq(auditEvents.entityType, entityType), eq(auditEvents.entityId, entityId),
+        sql`json_extract(${auditEvents.afterJson}, '$.idempotencyKey') = ${key}`,
+      ))
+      .limit(1);
+    return hit !== undefined;
+  }
+
+  private same(a: HorizonState, b: HorizonState): boolean {
+    return a.horizon === b.horizon && a.version === b.version;
+  }
+
+  private isBusy(error: unknown): boolean {
+    for (let e = error; e instanceof Error; e = e.cause) {
+      if ((e as { code?: unknown }).code === "SQLITE_BUSY" || /database is locked/i.test(e.message)) return true;
+    }
+    return false;
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    for (let e = error; e instanceof Error; e = e.cause) if (/UNIQUE constraint failed/i.test(e.message)) return true;
+    return false;
   }
 }
 

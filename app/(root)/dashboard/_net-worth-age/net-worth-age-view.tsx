@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { ChartPanel } from "../../../components/ui/page-shell";
-import { UnknownFigure } from "../../../components/ui/data-cell";
+import { ChartPanel } from "../../../../components/ui/page-shell";
+import { UnknownFigure } from "../../../../components/ui/data-cell";
 import { unknown } from "@/core/format";
 import { EMPTY_REASON, NET_WORTH_AGE_TITLE, type Basis, type NetWorthAgeView, type TableChange, type TableYear } from "./net-worth-age-model";
 import styles from "./net-worth-age.module.css";

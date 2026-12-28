@@ -107,6 +107,8 @@
 }
 
 :root {
+  /* Hide-amounts paint (components/AmountPrivacy.tsx ::highlight). Global so every page can reach it. */
+  --amount-mask: #3d3d3d;
   --radius: 1rem;
 
   --background: #07080d;

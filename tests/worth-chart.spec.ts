@@ -2,7 +2,7 @@
 import { Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { WorthHistory, type WorthPoint } from "@/app/investment-plans.usecases";
-import { chartBars, chartHref, parseLine, parseRange, trimEmptyStart } from "../app/(root)/dashboard/worth-chart-model";
+import { chartBars, chartHref, parseLine, parseRange, trimEmptyStart } from "../app/(root)/_shared/worth-chart/worth-chart-model";
 import { check, done, section } from "./harness";
 
 section("params");

@@ -47,21 +47,40 @@ function DialogOverlay({
   );
 }
 
+type DialogVariant = "dialog" | "sheet";
+
+/** Resolves the surface classes for each DialogContent variant. */
+class DialogVariantStyle {
+  static readonly VARIANTS: readonly DialogVariant[] = ["dialog", "sheet"];
+
+  static content(variant: DialogVariant): string {
+    return variant === "sheet" ? cn(styles.sheet) : styles.dialog;
+  }
+
+  static close(variant: DialogVariant): string {
+    return variant === "sheet" ? cn(styles.close, styles.sheetClose) : styles.close;
+  }
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  variant = "dialog",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
+  /** "sheet" = right side panel on desktop, bottom sheet on phones. */
+  variant?: DialogVariant;
 }) {
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        data-variant={variant}
         className={cn(
-          styles.dialog,
+          DialogVariantStyle.content(variant),
           className,
         )}
         {...props}
@@ -70,7 +89,8 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className={styles.close}
+            className={DialogVariantStyle.close(variant)}
+            aria-label={variant === "sheet" ? "Close" : undefined}
           >
             <Icon name="x" />
             <span className="sr-only">Close</span>
@@ -89,6 +109,11 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
       {...props}
     />
   );
+}
+
+/** The padded content area between DialogHeader and DialogFooter. Use it instead of a local wrapper so every dialog shares one inset. */
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return <div data-slot="dialog-body" className={cn(styles.dialogBody, className)} {...props} />;
 }
 
 function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
@@ -133,6 +158,7 @@ function DialogDescription({
 export {
   Dialog,
   DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -141,4 +167,6 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  DialogVariantStyle,
 };
+export type { DialogVariant };

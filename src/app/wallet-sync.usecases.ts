@@ -104,6 +104,8 @@ export interface WalletSourcePort {
     openingAccountId: string | null;
     applyHeldRemovals?: boolean;
     liabilityAccountIds?: ReadonlySet<string>;
+    /** Ledger code → account id for Wallet-category targets (WalletCategoryMapper). */
+    categoryAccounts?: ReadonlyMap<string, string>;
   }): {
     run: PullSourceRun;
     created: number;
@@ -131,6 +133,12 @@ export interface WalletLedgerPort {
   mappableAccounts(userId: UserId): Promise<{ id: string; name: string; kind: string; currency: string; liability: boolean; hasTerms?: boolean }[]>;
   /** Signed in the account's own normal balance, minor units. */
   balanceMinor(userId: UserId, accountId: string): Promise<bigint>;
+  /**
+   * Optional: open accounts by ledger code (any type), for the Wallet category
+   * targets — transit, receivables, salary, refunds. Without it Wallet categories
+   * are left to the keyword categoriser.
+   */
+  accountIdsByCode?(userId: UserId): Promise<ReadonlyMap<string, string>>;
 }
 
 /**
@@ -480,6 +488,7 @@ export class SyncWallet {
         liabilityAccountIds: new Set(
           (await this.deps.ledger.mappableAccounts(input.userId)).filter((account) => account.liability).map((account) => account.id),
         ),
+        ...(this.deps.ledger.accountIdsByCode ? { categoryAccounts: await this.deps.ledger.accountIdsByCode(input.userId) } : {}),
       });
       const posted = await this.deps.pipeline.execute(input.userId, read.run);
       let depositProblems: readonly string[] = [];

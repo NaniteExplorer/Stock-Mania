@@ -734,7 +734,6 @@
 :global(html[data-amounts="masked"]) text[data-amount] { visibility: hidden; }
 :global(html[data-amounts]) svg [data-amount],
 :global(html[data-amounts="covered"]) svg * { pointer-events: none; }
-::highlight(kosh-amounts) { color: transparent; background-color: #3d3d3d; text-shadow: none; }
 
 /* ---------- Header: quick search ---------- */
 .searchKey { display: none; font-family: inherit; font-size: 10px; letter-spacing: 0.08em; color: var(--pop-t5); }

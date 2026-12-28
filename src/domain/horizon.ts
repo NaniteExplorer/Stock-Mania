@@ -181,3 +181,53 @@ export function reconcile(breakdown: WorthBreakdown, input: ReconcileInput): Wor
     residual,
   });
 }
+
+/* ═══ Reallocation impact ════════════════════════════════════════════════════ */
+
+/** What the owner picks in the reallocation dialog: a horizon, or back to the proposed default. */
+export type HorizonChoice = Horizon | "DEFAULT";
+
+export interface NetWorthLine {
+  readonly value: Money;
+  readonly side: "ASSET" | "LIABILITY";
+  /** Null = unclassified asset (excluded) or unset liability (counts against Net). */
+  readonly from: Horizon | null;
+  readonly to: Horizon | null;
+}
+
+export interface ReallocationImpact {
+  readonly net: { readonly before: Money; readonly after: Money };
+  readonly total: { readonly before: Money; readonly after: Money };
+}
+
+/**
+ * Net and Total before and after reallocating one line. Pure Money arithmetic: the
+ * line's old share is taken out and its new share put in, so Short ↔ Mid leaves
+ * both figures unchanged and a loan moved to LONG changes Net, not Total.
+ * Stateless; inject one instance where a preview is needed.
+ */
+export class HorizonReallocationCalculator {
+  preview(breakdown: WorthBreakdown, line: NetWorthLine): ReallocationImpact {
+    if (line.value.isNegative) throw new RangeError("NetWorthLine.value must not be negative; use side: LIABILITY for debt.");
+    const out = this.share(line.side, line.from, line.value);
+    const into = this.share(line.side, line.to, line.value);
+    return Object.freeze({
+      net: { before: breakdown.net, after: breakdown.net.minus(out.net).plus(into.net) },
+      total: { before: breakdown.total, after: breakdown.total.minus(out.total).plus(into.total) },
+    });
+  }
+
+  /** One item's signed share of Net and Total — the same rule `worth()` applies. */
+  private share(side: NetWorthLine["side"], horizon: Horizon | null, value: Money): { net: Money; total: Money } {
+    const zero = Money.zero(value.currency);
+    if (side === "LIABILITY") {
+      const owed = value.negated();
+      return horizon === "LONG" ? { net: zero, total: owed } : { net: owed, total: owed };
+    }
+    switch (horizon) {
+      case "SHORT": case "MID": return { net: value, total: value };
+      case "LONG": return { net: zero, total: value };
+      case null: return { net: zero, total: zero };
+    }
+  }
+}

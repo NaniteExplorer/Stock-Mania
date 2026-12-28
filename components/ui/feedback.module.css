@@ -66,12 +66,39 @@
   border: 1px solid var(--border); border-radius: var(--r-5); box-shadow: var(--shadow-modal);
 }
 .dialogHeader { display: flex; flex-direction: column; gap: 3px; padding: 14px 48px 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+.dialogBody { display: flex; flex-direction: column; gap: 16px; padding: 20px 20px 24px; }
+.sheet .dialogBody { padding: 4px 0 0; }
 .dialogTitle { font-size: 15px; line-height: 20px; font-weight: 600; }
 .description { font-size: 12px; line-height: 17px; color: var(--fg-muted); }
 .dialogFooter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); background: var(--bg-subtle); flex-wrap: wrap; }
 .close { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: var(--h-md); height: var(--h-md); border-radius: var(--r-2); border: 1px solid transparent; background: transparent; color: var(--fg-muted); cursor: pointer; }
 .close:hover { background: var(--bg-hover); color: var(--fg); }
 .close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Side sheet: flat surface, hairline edge, no plunk. Right panel on desktop, bottom sheet on phones. */
+.sheet {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 50;
+  width: min(100%, 480px); height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg-surface); color: var(--fg);
+  border: 0; border-left: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  animation: sheetInRight 180ms var(--ease) both;
+}
+.sheetClose { top: 4px; right: 4px; width: 44px; height: 44px; }
+/* Sheet content inset, once for every panel: body content sits 24px in; the header spans edge to edge with its own inset. */
+.sheet { padding: 0 24px 32px; box-sizing: border-box; }
+.sheet .dialogHeader { margin: 0 -24px 8px; padding: 24px 56px 20px 24px; gap: 6px; }
+.sheet .dialogTitle { font-size: 17px; line-height: 24px; }
+@keyframes sheetInRight { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes sheetInUp { from { transform: translateY(100%); } to { transform: none; } }
+@media (max-width: 640px) {
+  .sheet {
+    top: auto; left: 0; width: 100%; height: auto; max-height: 90vh;
+    border-left: 0; border-top: 1px solid var(--border);
+    padding: 0 16px 24px;
+    animation-name: sheetInUp;
+  }
+  .sheet .dialogHeader { margin: 0 -16px 8px; padding: 20px 56px 16px 16px;
+  }
+}
 .popover { z-index: 50; width: min(320px, 86vw); padding: 12px; background: var(--bg-raised); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-4); box-shadow: var(--shadow-pop); }
 .menu { z-index: 50; min-width: 224px; max-width: 300px; max-height: var(--radix-dropdown-menu-content-available-height); overflow: auto; padding: 4px; background: var(--bg-raised); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-4); box-shadow: var(--shadow-pop); }
 .menuItem { position: relative; display: flex; align-items: center; gap: 9px; height: var(--h-md); padding: 0 9px; border-radius: var(--r-2); cursor: pointer; font-size: 13px; color: var(--fg); outline: none; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
@@ -90,4 +117,5 @@
   .spinner { animation: none; border-top-color: var(--fg-muted); border-style: dotted; }
   .skeleton { background: var(--skel-a); }
   .tooltip, .banner, .menuItem { transition-duration: 1ms; }
+  .sheet { animation: none; }
 }

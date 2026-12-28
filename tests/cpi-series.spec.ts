@@ -15,7 +15,7 @@ import { MUTATION_CLASSES, allows } from "@/domain/mutation-classes";
 import * as schema from "@/infra/db/schema";
 import { DrizzleCpiSeriesReader, DrizzleCpiSeriesWriter } from "@/infra/cpi-series-store";
 import { newRequestContext } from "@/infra/unit-of-work";
-import { buildNetWorthAgeView } from "../app/(root)/dashboard/net-worth-age-model";
+import { buildNetWorthAgeView } from "../app/(root)/dashboard/_net-worth-age/net-worth-age-model";
 import { check, checkDeep, checkTrue, done, section, throws, throwsAsync } from "./harness";
 
 const file = `tmp/cpi-series-${newUuid()}.db`;

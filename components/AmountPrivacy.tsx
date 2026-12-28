@@ -9,6 +9,22 @@ const HIGHLIGHT = "kosh-amounts";
 const SKIP = "script, style, noscript, textarea";
 
 /**
+ * Installs the ::highlight() paint rule once, at runtime. It is not in a stylesheet because
+ * the build's CSS parser (Lightning CSS) does not know ::highlight() yet and warns on every build;
+ * the browser that runs this code does, since it is only reached where CSS.highlights exists.
+ */
+class AmountHighlightStyle {
+  private static readonly ID = "kosh-amounts-highlight";
+  static install(): void {
+    if (document.getElementById(AmountHighlightStyle.ID)) return;
+    const style = document.createElement("style");
+    style.id = AmountHighlightStyle.ID;
+    style.textContent = `::highlight(${HIGHLIGHT}) { color: transparent; background-color: var(--amount-mask); text-shadow: none; }`;
+    document.head.appendChild(style);
+  }
+}
+
+/**
  * Paints over every amount in the document and keeps doing so as it changes.
  * Highlights leave the DOM alone, so React never sees a difference. An observer
  * callback runs before the next paint, so new content is covered when it first shows.
@@ -21,6 +37,7 @@ function maskDocument(): () => void {
     root.dataset.amounts = "covered";
     return () => { delete root.dataset.amounts; };
   }
+  AmountHighlightStyle.install();
   const apply = () => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (node) =>
       node.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);

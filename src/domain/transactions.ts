@@ -2805,6 +2805,13 @@ export interface AuditOptions {
 export interface SaveBatchOptions extends AuditOptions {
   readonly importRowLinks?: readonly { readonly rowId: string; readonly transactionId: string }[];
   /**
+   * Transactions tombstoned (audited SOFT_DELETE) in the same database transaction,
+   * before the new ones are inserted — a replace-in-place correction whose
+   * replacement keeps the original's externalId/fingerprint. Strict: an unknown,
+   * removed or reconciled id refuses the whole batch.
+   */
+  readonly tombstoneTransactionIds?: readonly string[];
+  /**
    * Deposit lifecycle (slice 2, D1): the `deposit_events` row describing this
    * batch, written in the same database transaction as its postings so the money
    * and its lifecycle fact commit (or roll back) together and share the undo unit.
@@ -3021,6 +3028,13 @@ export interface MonthlyFlow {
   month: string;
   income: Money;
   expense: Money;
+  /**
+   * Additive (earned-income-and-wallet-reclassification.md): allow-listed earned
+   * income and expenses net of refunds, uncategorised excluded. Optional so test
+   * fakes need not supply them; the Drizzle read model always fills both.
+   */
+  earnedIncome?: Money;
+  coreExpense?: Money;
 }
 
 /** Total posted to one account over a period, for category comparisons. */

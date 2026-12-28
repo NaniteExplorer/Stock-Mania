@@ -1,21 +1,21 @@
 import type * as React from "react";
 import Link from "next/link";
 import { compact, rupee } from "@/core/format";
-import { Button } from "../../../components/ui/button";
-import { FigureText } from "../../../components/ui/data-cell";
-import { Panel } from "../../../components/ui/page-shell";
-import { NO_MOVES, TOGGLE_LABEL, type DashboardMode, type DashboardView, type FlowBar, type HorizonRow, type Insight } from "./dashboard-model";
+import { Button } from "../../../../components/ui/button";
+import { FigureText } from "../../../../components/ui/data-cell";
+import { Panel } from "../../../../components/ui/page-shell";
+import { TOGGLE_LABEL, type DashboardMode, type FlowBar, type HorizonRow, type Insight, type NetWorthSummary } from "../_model/net-worth-summary-builder";
 import styles from "./dashboard.module.css";
-import { axisLabel, monthLabel, niceTicks, type ChartBar } from "./worth-chart-model";
+import { axisLabel, monthLabel, niceTicks, type ChartBar } from "../../_shared/worth-chart/worth-chart-model";
 
 /** One serif figure — Net worth (owner, 2026-12-24, reversing Q1) — Total worth secondary, the health word beside (mockup: Dashboard.dc.html hero). */
-export function DashboardHero({ view }: { view: DashboardView }) {
+export function DashboardHero({ view }: { view: NetWorthSummary }) {
   return <section className={styles.hero} aria-label="Net worth">
     <div>
       <p className={styles.eyebrow}>Net worth</p>
       <p className={styles.heroFigure}>{view.net}</p>
       <p className={styles.heroSub}>
-        {view.change !== null && <><FigureText value={view.change} tone="change" /> since {view.changeSince} · </>}
+        {view.change !== null && <><span aria-hidden="true" className={view.change.minor < 0n ? styles.loss : styles.gain}>{view.change.minor < 0n ? "▼" : "▲"} </span><FigureText value={view.change} tone="change" /> since {view.changeSince} · </>}
         Total worth {view.total} · <Link href="/worth" className={styles.heroLink}>Short, Mid and Long →</Link>
       </p>
     </div>
@@ -32,33 +32,6 @@ export function DashboardHero({ view }: { view: DashboardView }) {
         <li><a href="#pillars-heading" className={styles.textLink}>All pillars ↓</a></li>
       </ul>}
     </div>
-  </section>;
-}
-
-/** The six pillars as a quiet list: name, score or em-dash, one line of why. */
-export function PillarList({ view }: { view: DashboardView }) {
-  return <section aria-labelledby="pillars-heading" className={styles.block}>
-    <h2 id="pillars-heading" className={styles.eyebrow}>Health, pillar by pillar</h2>
-    <ul className={styles.pillars}>
-      {view.health.pillars.map((p) => <li key={p.name} className={styles.pillar} data-known={p.known}>
-        <span className={styles.pillarName}>{p.name}</span>
-        <span className={styles.num}>{p.value}</span>
-        <span className={styles.muted}>{p.note}</span>
-      </li>)}
-    </ul>
-    <Link href="/standing" className={styles.textLink}>How the score is made →</Link>
-  </section>;
-}
-
-/** The one raised card on the screen. */
-export function NextMoves({ view }: { view: DashboardView }) {
-  return <section aria-labelledby="moves-heading" className={styles.moves}>
-    <h2 id="moves-heading" className={styles.eyebrow}>Your next {view.moves.length === 1 ? "move" : "moves"}</h2>
-    {view.moves.length === 0
-      ? <p className={styles.movesEmpty}>{NO_MOVES}</p>
-      : <ol className={styles.moveList}>
-        {view.moves.map((m) => <li key={m.text}><Link href={m.href} className={styles.move}>{m.text} →</Link></li>)}
-      </ol>}
   </section>;
 }
 
@@ -113,20 +86,20 @@ export function CashFlowBars({ flows }: { flows: readonly FlowBar[] }) {
   </figure>;
 }
 
-/** The disclosure toggle is a link (`?view=full`), so it survives reload and needs no client JS. */
-export function DisclosureToggle({ mode, href }: { mode: DashboardMode; href: string }) {
+/** The full-analytics toggle is a link (`?view=full`), so it survives reload and needs no client JS. */
+export function AnalyticsToggle({ mode, href }: { mode: DashboardMode; href: string }) {
   return <Button asChild variant="outline">
     <Link href={href} scroll={false} aria-expanded={mode === "full"} aria-controls="full-analytics">{TOGGLE_LABEL[mode]}</Link>
   </Button>;
 }
 
-export function FullAnalytics({ view, children }: { view: DashboardView; children?: React.ReactNode }) {
+export function FullAnalytics({ view, children }: { view: NetWorthSummary; children?: React.ReactNode }) {
   return <div id="full-analytics" className={styles.full}>
     <InsightRow insights={view.moreInsights} label="More insights" />
     <Panel title="Where it sits" description="Assets by class and horizon. Short and Mid make Net worth; Long joins them in Total worth.">
       <HorizonTable rows={view.horizons} />
     </Panel>
-    <Panel title="Money in and out" description="Each month, from your posted entries.">
+    <Panel title="Money in and out" description="Each month: earned income against spending after refunds. Money not yet categorised is left out.">
       <CashFlowBars flows={view.flows} />
     </Panel>
     {children}

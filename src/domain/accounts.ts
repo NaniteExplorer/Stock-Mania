@@ -671,7 +671,13 @@ export type SystemAccountKey = keyof typeof SystemAccountCodes;
  * figure leaves it out and shows it separately as "Unmatched transfers". The
  * accounting identity (B02) and every reconciliation keep using the full ledger.
  */
-export const NET_WORTH_EXCLUDED_CODES: readonly string[] = [SystemAccountCodes.transfersInTransit];
+export const NET_WORTH_EXCLUDED_CODES: readonly string[] = [
+  SystemAccountCodes.transfersInTransit,
+  // Amended 2026-12-29 (owner decision): money owed to the user (friends' splits,
+  // family pass-through, TDS refunds due) is a claim, not a balance the user
+  // holds. Net worth and Total worth are built from held account balances only.
+  "Assets:Receivables",
+];
 
 /**
  * The one rule for whether an account's balance counts toward net worth.

@@ -93,12 +93,14 @@ async function main() {
   const conflict = await service.record(owner, draft({ costMinor: 1n }), "k1");
   checkTrue("different payload refused", !conflict.ok && conflict.error instanceof FamilyHeldRefusal && conflict.error.reasons.includes("IDEMPOTENCY_CONFLICT"));
 
-  section("AC3 loan is worth-neutral");
+  section("AC3 loan leaves held balances");
+  // Owner decision 2026-12-29: Receivables (money owed to me) are excluded from net worth (src/domain/accounts.ts
+  // NET_WORTH_EXCLUDED_CODES). A loan moves cash out of a held account, so it lowers net worth like a gift does.
   const nw1 = await nw();
   const loan = await service.record(owner, draft({ treatment: "LOAN", beneficiaryName: "Bhai", relation: "SIBLING" }), "k2");
   if (!loan.ok) throw loan.error;
   check("loan debits Money Owed to Me", String((await client.execute({ sql: "SELECT a.code c FROM postings p JOIN ledger_accounts a ON a.id=p.account_id WHERE p.transaction_id=? AND p.direction='DEBIT'", args: [loan.value.fundingTxnId] })).rows[0].c), "Assets:Receivables");
-  check("net worth moves by 0", (await nw()) - nw1, 0n);
+  check("net worth drops by the loan", (await nw()) - nw1, -6_050_000n);
 
   section("liability taken for family stays a real liability");
   const before = await worth();
@@ -134,11 +136,11 @@ async function main() {
   checkTrue("funding txn moved", switched.value.fundingTxnId !== gift.value.fundingTxnId);
   check("seq incremented", switched.value.fundingSeq, 2);
   check("old txn reversed", await count(`SELECT count(*) AS n FROM transactions WHERE reverses_transaction_id='${gift.value.fundingTxnId}'`), 1);
-  check("gift→loan gives the gift back to net worth", (await nw()) - nw2, 6_050_000n);
+  check("gift→loan leaves net worth unchanged", (await nw()) - nw2, 0n);
   const nw3 = await nw();
   const voided = await service.void(owner, gift.value.id);
   checkTrue("void ok", voided.ok);
-  check("loan void is worth-neutral", (await nw()) - nw3, 0n);
+  check("loan void returns the money to net worth", (await nw()) - nw3, 6_050_000n);
   checkTrue("row tombstoned", (await repo.get(owner, gift.value.id))!.deleted);
   const restored = await service.restore(owner, gift.value.id);
   checkTrue("restore ok", restored.ok);

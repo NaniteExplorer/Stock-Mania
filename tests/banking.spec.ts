@@ -37,6 +37,7 @@ import {
   type KeywordRule,
   type MatchTarget,
   type MatchableRow,
+  ImportBatchSourceClassifier,
 } from "@/domain/banking";
 import { DEFAULT_CHART } from "@/domain/accounts";
 import {
@@ -891,5 +892,13 @@ check(
   null,
 );
 
+
+section("ImportBatchSourceClassifier");
+{
+  const classifier = new ImportBatchSourceClassifier();
+  check("pull: hash is Wallet", classifier.source("pull:abc:123"), "WALLET");
+  check("file hash is FILE", classifier.source("9f86d081884c7d65"), "FILE");
+  check("pull inside hash is FILE", classifier.source("xpull:1"), "FILE");
+}
 
 done();

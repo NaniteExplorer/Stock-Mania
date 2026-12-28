@@ -20,7 +20,7 @@ import {
   contributed, instalments, nextInstalment, scheduleState,
   type Instalment, type ScheduleState,
 } from "@/domain/contribution-schedule";
-import { defaultHorizon, reconcile, worth, type Horizon, type WorthBreakdown, type WorthReconciliation } from "@/domain/horizon";
+import { defaultHorizon, reconcile, HorizonReallocationCalculator, worth, type Horizon, type HorizonChoice, type ReallocationImpact, type WorthBreakdown, type WorthReconciliation } from "@/domain/horizon";
 import type { AccountBalance } from "@/domain/transactions";
 import type { BalanceQuery } from "@/domain/transactions";
 import type { RecordBuyInput, RecordBuyOutput, ValuePortfolio } from "@/app/investing.usecases";
@@ -59,9 +59,35 @@ export interface HorizonReader {
   accountHorizons(userId: UserId): Promise<Map<string, Horizon>>;
   holdingHorizons(userId: UserId): Promise<Map<string, Horizon>>;
 }
+/**
+ * The owner's stored choice for one line and an opaque version for compare-and-set.
+ * `horizon` is null when no choice is stored (the default applies). `version` is the
+ * account row's `updatedAt` (epoch ms) or the live holding override id (`"none"`).
+ */
+export interface HorizonState {
+  readonly horizon: Horizon | null;
+  readonly version: string;
+}
+export interface HorizonWriteOptions {
+  /** The state the owner previewed; a mismatch is STALE and nothing is written. */
+  readonly expected?: HorizonState;
+  /** One key per modal open: a repeat returns REPLAYED with no second write or audit row. */
+  readonly idempotencyKey?: string;
+}
+export type HorizonWriteOutcome =
+  | { readonly kind: "WRITTEN"; readonly before: Horizon | null; readonly after: Horizon | null }
+  | { readonly kind: "UNCHANGED" }
+  | { readonly kind: "REPLAYED" }
+  | { readonly kind: "STALE"; readonly current: HorizonState }
+  | { readonly kind: "NOT_FOUND" }
+  | { readonly kind: "NOT_OWNED" };
 export interface HorizonWriter {
-  setAccountHorizon(userId: UserId, accountId: string, horizon: Horizon | null): Promise<void>;
-  setHoldingHorizon(userId: UserId, instrumentId: string, horizon: Horizon | null): Promise<void>;
+  setAccountHorizon(userId: UserId, accountId: string, horizon: Horizon | null, options?: HorizonWriteOptions): Promise<HorizonWriteOutcome>;
+  setHoldingHorizon(userId: UserId, instrumentId: string, horizon: Horizon | null, options?: HorizonWriteOptions): Promise<HorizonWriteOutcome>;
+}
+/** Current stored state of one line, or NOT_FOUND / NOT_OWNED. */
+export interface HorizonStateReader {
+  state(userId: UserId, kind: "ACCOUNT" | "HOLDING", id: string): Promise<HorizonState | "NOT_FOUND" | "NOT_OWNED">;
 }
 export interface ScheduleReader {
   list(userId: UserId): Promise<StoredSchedule[]>;
@@ -236,19 +262,124 @@ export function accountWorthLines(
   return { lines, book, holdingsAtBook };
 }
 
+/** The line changed since the owner opened the reallocation dialog; carries a fresh preview when one could be built. */
+export class StaleHorizonError extends AppError {
+  readonly code = "STALE";
+  constructor(readonly current: HorizonState, readonly preview: HorizonReallocationImpact | null) {
+    super("This line changed since you opened it.", { userMessage: "This changed since you opened it. Review the new figures and confirm again." });
+  }
+}
+/** The line exists but belongs to another owner. */
+export class NotOwnedError extends AppError {
+  readonly code = "NOT_OWNED";
+  constructor(entity: string) {
+    super(`${entity} is not owned by this user`, { userMessage: "That item is not yours to change." });
+  }
+}
+
+export interface PreviewHorizonReallocationInput {
+  readonly userId: UserId;
+  readonly kind: "ACCOUNT" | "HOLDING";
+  readonly id: string;
+  readonly to: HorizonChoice;
+  readonly asOf: CalendarDate;
+}
+export interface HorizonReallocationImpact extends ReallocationImpact {
+  readonly line: { readonly name: string; readonly side: "ASSET" | "LIABILITY"; readonly value: Money };
+  /** Effective horizon now and after the reallocation (DEFAULT resolved to the proposal). */
+  readonly from: Horizon | null;
+  readonly to: Horizon | null;
+  readonly source: HorizonSource;
+  /** The default this line would fall back to on "Reset to default". */
+  readonly defaultHorizon: Horizon | null;
+  /** Echo into SetHorizon so a change made elsewhere meanwhile is refused, not overwritten. */
+  readonly expected: HorizonState;
+}
+
+/**
+ * Read-only: what moving one worth line would do to Net and Total, plus the
+ * version the confirm must match. A line not on the worth view (zero balance,
+ * unknown id) is NOT_FOUND.
+ */
+export class PreviewHorizonReallocation implements UseCase<PreviewHorizonReallocationInput, HorizonReallocationImpact> {
+  constructor(
+    private readonly worthView: UseCase<WorthInput, WorthOutput>,
+    private readonly states: HorizonStateReader,
+    private readonly calculator: HorizonReallocationCalculator = new HorizonReallocationCalculator(),
+  ) {}
+
+  async execute(input: PreviewHorizonReallocationInput): Promise<Result<HorizonReallocationImpact, AppError>> {
+    const [view, state] = await Promise.all([
+      this.worthView.execute({ userId: input.userId, asOf: input.asOf }),
+      this.states.state(input.userId, input.kind, input.id),
+    ]);
+    if (state === "NOT_OWNED") return Err(new NotOwnedError(input.kind === "ACCOUNT" ? "Account" : "Holding"));
+    if (state === "NOT_FOUND") return Err(new NotFoundError(input.kind === "ACCOUNT" ? "Account" : "Holding", input.id));
+    if (!view.ok) return view;
+    const line = view.value.lines.find((l) => l.kind === input.kind && l.id === input.id);
+    if (!line) return Err(new NotFoundError("Worth line", input.id));
+    const fallback = this.lineDefault(line);
+    const to = input.to === "DEFAULT" ? fallback : input.to;
+    const moved = this.calculator.preview(view.value.breakdown, { side: line.side, value: line.value, from: line.horizon, to });
+    return Ok({
+      ...moved,
+      line: { name: line.name, side: line.side, value: line.value },
+      from: line.horizon, to, source: line.source, defaultHorizon: fallback, expected: state,
+    });
+  }
+
+  /** The default an existing worth line falls back to (group carries the account subtype). */
+  private lineDefault(line: WorthLine): Horizon | null {
+    if (line.kind === "HOLDING") return defaultHorizon({ kind: "MARKET" });
+    return accountDefault(line.group === "BROKER CASH" ? "BROKERAGE" : line.group, line.side);
+  }
+}
+
 export interface SetHorizonInput {
   readonly userId: UserId;
   readonly kind: "ACCOUNT" | "HOLDING";
   readonly id: string;
+  /** Null resets to the default. */
   readonly horizon: Horizon | null;
+  /** From PreviewHorizonReallocation. Omitted = last write wins (legacy callers). */
+  readonly expected?: HorizonState;
+  readonly idempotencyKey?: string;
+  /** Needed only to attach a fresh preview to a STALE error. */
+  readonly asOf?: CalendarDate;
+}
+export interface SetHorizonOutput {
+  /** WRITTEN = changed; UNCHANGED = already so, nothing written; REPLAYED = key seen, nothing written. */
+  readonly outcome: "WRITTEN" | "UNCHANGED" | "REPLAYED";
 }
 
-export class SetHorizon implements UseCase<SetHorizonInput, void> {
-  constructor(private readonly writer: HorizonWriter) {}
-  async execute(input: SetHorizonInput): Promise<Result<void, AppError>> {
-    if (input.kind === "ACCOUNT") await this.writer.setAccountHorizon(input.userId, input.id, input.horizon);
-    else await this.writer.setHoldingHorizon(input.userId, input.id, input.horizon);
-    return Ok(undefined);
+export class SetHorizon implements UseCase<SetHorizonInput, SetHorizonOutput> {
+  constructor(private readonly writer: HorizonWriter, private readonly preview?: PreviewHorizonReallocation) {}
+
+  async execute(input: SetHorizonInput): Promise<Result<SetHorizonOutput, AppError>> {
+    const options: HorizonWriteOptions = {
+      ...(input.expected ? { expected: input.expected } : {}),
+      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+    };
+    const out = input.kind === "ACCOUNT"
+      ? await this.writer.setAccountHorizon(input.userId, input.id, input.horizon, options)
+      : await this.writer.setHoldingHorizon(input.userId, input.id, input.horizon, options);
+    const entity = input.kind === "ACCOUNT" ? "Account" : "Holding";
+    switch (out.kind) {
+      case "WRITTEN": case "UNCHANGED": case "REPLAYED":
+        return Ok({ outcome: out.kind });
+      case "NOT_FOUND": return Err(new NotFoundError(entity, input.id));
+      case "NOT_OWNED": return Err(new NotOwnedError(entity));
+      case "STALE": {
+        let fresh: HorizonReallocationImpact | null = null;
+        if (this.preview && input.asOf) {
+          const p = await this.preview.execute({
+            userId: input.userId, kind: input.kind, id: input.id, asOf: input.asOf, to: input.horizon ?? "DEFAULT",
+          });
+          if (p.ok) fresh = p.value;
+        }
+        return Err(new StaleHorizonError(out.current, fresh));
+      }
+    }
   }
 }
 

@@ -60,6 +60,6 @@ checkTrue("remove goes through RemoveCpiPoint", actions.includes("remove.execute
 checkTrue("base derived server-side from the month", actions.includes("base: expectedBase(month)"));
 checkTrue("owner from the session, not the form", !actions.includes('formData.get("userId")'));
 checkTrue("nav lists /settings/cpi", NAV_ITEMS.some((i) => i.href === "/settings/cpi"));
-checkTrue("chart refusal links to the entry screen", readFileSync("app/(root)/dashboard/net-worth-age-view.tsx", "utf8").includes('href="/settings/cpi"'));
+checkTrue("chart refusal links to the entry screen", readFileSync("app/(root)/dashboard/_net-worth-age/net-worth-age-view.tsx", "utf8").includes('href="/settings/cpi"'));
 
 done();

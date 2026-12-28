@@ -2,7 +2,7 @@
 import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { reconcile, worth } from "@/domain/horizon";
-import { worthChange } from "../app/(root)/dashboard/dashboard-model";
+import { worthChange } from "../app/(root)/dashboard/_model/net-worth-summary-builder";
 import { reconciliationNotes, reconciliationRows } from "../app/(root)/history/reconciliation-model";
 import { check, checkTrue, done, section } from "./harness";
 

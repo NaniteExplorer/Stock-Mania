@@ -618,6 +618,12 @@ export interface StatementMovement {
    * when it is not linked — the pipeline then parks it in Transfers in Transit.
    */
   readonly counterpart?: { readonly accountId: AccountId | null } | null;
+  /**
+   * Set by a source that knows the row's income/expense category (Wallet's own
+   * category through `WalletCategoryMapper`). Proposed at staging ahead of the
+   * keyword categoriser; ignored when `counterpart` is set.
+   */
+  readonly classification?: { readonly accountId: AccountId; readonly because: string } | null;
 }
 
 export interface StatementInput {
@@ -1471,7 +1477,7 @@ export interface ImportRepository {
    */
   pendingRowCounts(
     userId: UserId,
-  ): Promise<readonly { accountId: string; rows: Count; batches: Count }[]>;
+  ): Promise<readonly { accountId: string; rows: Count; batches: Count; pending: readonly PendingImportBatch[] }[]>;
 
   setRowStatus(userId: UserId, rowId: string, patch: RowStatusPatch): Promise<void>;
 
@@ -1763,4 +1769,26 @@ export function impliedOpeningBalance(
   return first.direction === "CREDIT"
     ? first.balanceAfter.minus(first.amount)
     : first.balanceAfter.plus(first.amount);
+}
+
+/** Where an import batch came from. */
+export type ImportBatchSource = "WALLET" | "FILE";
+
+/**
+ * Tells a Wallet-sync batch from an uploaded file. No column records the source:
+ * a Wallet pull is the only writer of a `pull:`-prefixed file hash.
+ */
+export class ImportBatchSourceClassifier {
+  private static readonly WALLET_PREFIX = "pull:";
+
+  source(fileHash: string): ImportBatchSource {
+    return fileHash.startsWith(ImportBatchSourceClassifier.WALLET_PREFIX) ? "WALLET" : "FILE";
+  }
+}
+
+/** One batch that still has staged rows nobody posted. */
+export interface PendingImportBatch {
+  readonly batchId: string;
+  readonly source: ImportBatchSource;
+  readonly rows: number;
 }

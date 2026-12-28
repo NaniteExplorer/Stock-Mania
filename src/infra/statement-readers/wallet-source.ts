@@ -30,6 +30,7 @@ import {
   type WalletAccount,
   type WalletRecord,
 } from "@/domain/wallet-sync";
+import { WalletCategoryMapper } from "@/domain/wallet-category-mapper";
 import type { PullSource } from "./types";
 
 export interface WalletSourceInput {
@@ -45,6 +46,12 @@ export interface WalletSourceInput {
   readonly applyHeldRemovals?: boolean;
   /** Kosh accounts that are liabilities (amendment 2026-12-25: liability opening sign). */
   readonly liabilityAccountIds?: ReadonlySet<string>;
+  /**
+   * Ledger account code → id for the targets {@link WalletCategoryMapper} may name
+   * (earned-income-and-wallet-reclassification.md). Absent: every category row is
+   * left to the keyword categoriser, as before.
+   */
+  readonly categoryAccounts?: ReadonlyMap<string, string>;
 }
 
 export interface WalletSourceOutput {
@@ -93,6 +100,31 @@ function postedOccurrence(entry: UnsignedEntry, liabilities: ReadonlySet<string>
     : entry.occurrence;
 }
 
+/**
+ * Wallet's own category → ledger treatment. A balance-sheet target (transit,
+ * receivable) becomes the row's counterpart; an income/expense target its
+ * classification. Unmapped categories, or targets the user's chart lacks, change
+ * nothing. Neither is part of the fingerprint, so already-posted rows do not churn.
+ */
+function categoryRouting(
+  entry: PlannedEntry,
+  mapper: WalletCategoryMapper,
+  accounts: ReadonlyMap<string, string> | undefined,
+): Pick<StatementMovement, "counterpart" | "classification"> {
+  if (!accounts || entry.counter.via !== "category") return {};
+  const category = entry.counter.categoryName;
+  const note = category && entry.narration.endsWith(` · ${category}`)
+    ? entry.narration.slice(0, -(category.length + 3))
+    : category && entry.narration === category ? "" : entry.narration;
+  const decision = mapper.map({ category, note });
+  const code = decision.targetCodes.find((candidate) => accounts.has(candidate));
+  const accountId = code ? accounts.get(code) : undefined;
+  if (!accountId) return {};
+  return decision.balanceSheet
+    ? { counterpart: { accountId: AccountId.from(accountId) } }
+    : { classification: { accountId: AccountId.from(accountId), because: decision.because } };
+}
+
 function counterpartOf(entry: PlannedEntry, openingAccountId: string | null): StatementMovement["counterpart"] {
   const counter = entry.counter;
   if (counter.via === "account") return { accountId: AccountId.from(counter.koshAccountId) };
@@ -104,6 +136,8 @@ function counterpartOf(entry: PlannedEntry, openingAccountId: string | null): St
 export class WalletSource implements PullSource<WalletSourceInput, WalletSourceOutput> {
   readonly id = "wallet";
   readonly capabilities = CAPABILITIES;
+
+  constructor(private readonly categories: WalletCategoryMapper = new WalletCategoryMapper()) {}
 
   read(input: WalletSourceInput): WalletSourceOutput {
     const local: LocalWalletEntry[] = input.local.map((entry) => ({
@@ -154,6 +188,7 @@ export class WalletSource implements PullSource<WalletSourceInput, WalletSourceO
         occurrence: postedOccurrence(entry, liabilities),
         raw: JSON.stringify({ source: "wallet", externalId: entry.externalId, walletAccountId: entry.walletAccountId, walletAccountName: entry.walletAccountId ? names.get(entry.walletAccountId) : null }),
         counterpart: counterpartOf(entry, input.openingAccountId),
+        ...categoryRouting(entry, this.categories, input.categoryAccounts),
       }));
       const walletName = (walletNamesByKosh.get(koshAccountId) ?? ["account"]).join(" + ");
       return {

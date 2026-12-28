@@ -1,6 +1,6 @@
 import type * as React from "react";
 import Link from "next/link";
-import { axisLabel, monthLabel, niceTicks, type ChartBar } from "../dashboard/worth-chart-model";
+import { axisLabel, monthLabel, niceTicks, type ChartBar } from "../../_shared/worth-chart/worth-chart-model";
 import styles from "./worth-chart.module.css";
 
 /**
