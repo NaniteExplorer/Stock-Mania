@@ -7,6 +7,10 @@ import { ACTIVITY_REASONS, ListActivity, type ActivityEvent, type ActivityLog } 
 import { InMemoryRedoCursorStore, RedoUnavailableError } from "@/app/ledger.usecases";
 import { buildActivityView, dayHeading, describe } from "../app/(root)/activity/activity-model";
 import { ActivityEmpty, ActivityScreen, EMPTY_TEXT } from "../app/(root)/activity/activity-view";
+import { ActivityFeedFilter, ActivityFeedQueryParser } from "../app/(root)/activity/_model/activity-feed-filter";
+import { ACTIVITY_COPY } from "../app/(root)/activity/_model/activity-copy";
+import { ActivityLockedSource, ActivitySettingsLink } from "../app/(root)/activity/_components/activity-row-badges";
+import { readFileSync } from "node:fs";
 import { NAV_ITEMS } from "@/ui/nav";
 import { check, checkTrue, done, section } from "./harness";
 
@@ -32,7 +36,7 @@ const events: ActivityEvent[] = [
 ];
 const log: ActivityLog = { eventsSince: async (_u, since) => events.filter((e) => e.at >= since) };
 const touched = new Set(["r-old-touched", "undo-1"]);
-const journal = { touchedSince: async (_u: UserId, requestId: string) => touched.has(requestId) } as unknown as TransactionRepository;
+const journal = { touchedSince: async (_u: UserId, requestId: string) => touched.has(requestId), externalIdsOf: async () => new Map() } as unknown as TransactionRepository;
 
 async function main() {
   section("ListActivity — grouping, window, attribution");
@@ -75,6 +79,59 @@ async function main() {
   const html = render(h(ActivityScreen, { view, actions: (id: string) => h("span", { "data-verb": id }, "verbs") }));
   checkTrue("renders Ledger and Reference chips", html.includes("Ledger") && html.includes("Reference"));
   checkTrue("every row gets its verbs", ids.every((id) => html.includes(`data-verb="${id}"`)));
+  checkTrue("headline and lead render", html.includes(ACTIVITY_COPY.headline) && html.includes("Search changes"));
+  checkTrue("footer explains locked rows without sending the owner to Wallet", html.includes(ACTIVITY_COPY.lockedNote) && !/edit in Wallet|change (it|them) in Wallet/i.test(html));
+
+  section("Feed: search params, range clamp, sources");
+  const parser = new ActivityFeedQueryParser();
+  const filter = new ActivityFeedFilter();
+  const q30 = parser.parse({}, now);
+  check("default range is 30d over the window", [q30.range, q30.from, q30.to, q30.source], ["30d", "2026-10-01", "2026-10-30", "all"]);
+  check("today range", (({ from, to }) => [from, to])(parser.parse({ range: "today" }, now)), ["2026-10-30", "2026-10-30"]);
+  check("7d range", parser.parse({ range: "7d" }, now).from, "2026-10-24");
+  check("unknown range and source fall back", (({ range, source }) => [range, source])(parser.parse({ range: "1y", source: "bank" }, now)), ["30d", "all"]);
+  const clamped = parser.parse({ from: "2026-01-01", to: "2027-01-01", source: "wallet" }, now);
+  check("custom dates clamp to the 30-day window", [clamped.range, clamped.from, clamped.to, clamped.clamped, clamped.source], ["custom", "2026-10-01", "2026-10-30", true, "wallet"]);
+  check("custom swapped dates are ordered, not clamped", (({ from, to, clamped: c }) => [from, to, c])(parser.parse({ from: "2026-10-28", to: "2026-10-20" }, now)), ["2026-10-20", "2026-10-28", false]);
+  check("invalid date is ignored", parser.parse({ from: "2026-02-31" }, now).range, "30d");
+  check("href keeps custom dates on a source change", parser.href(clamped, { source: "you" }), "/activity?from=2026-10-01&to=2026-10-30&source=you");
+  check("href drops custom dates on a preset", parser.href(clamped, { range: "7d" }), "/activity?range=7d&source=wallet");
+  check("href of the default is bare", parser.href(q30, { source: "all" }), "/activity");
+
+  const walletRow = { ...edit, requestId: "r-wallet", sourceOwned: true, undo: { available: false as const, reason: UNDO_MESSAGES.SOURCE_OWNED }, redo: { available: false as const, reason: UNDO_MESSAGES.SOURCE_OWNED } };
+  const rows = [walletRow, ...result.rows];
+  check("classify: wallet, settings, you, other", ["r-wallet", "r-policy", "r-edit", "r-other"].map((id) => filter.sourceOf(rows.find((r) => r.requestId === id)!)), ["wallet", "settings", "you", "other"]);
+  check("today range keeps only today's rows", filter.within(rows, parser.parse({ range: "today" }, now)).map((r) => r.requestId).join(), "r-wallet,r-edit,r-policy,r-import,r-other");
+  check("counts per source", filter.counts(rows), { all: 7, you: 4, wallet: 1, settings: 1 });
+  check("wallet tab", filter.bySource(rows, "wallet").map((r) => r.requestId), ["r-wallet"]);
+  const summary = filter.summary(rows, now);
+  check("summary strip", [summary.changes, summary.undoable, summary.locked, summary.lastChange], [7, 3, 1, "Today 14:30"]);
+  check("empty summary", filter.summary([], now).lastChange, null);
+
+  const feedView = buildActivityView({ ...result, rows }, now);
+  check("wallet row view is source-owned", feedView.days[0]!.rows.find((r) => r.requestId === "r-wallet")?.sourceOwned, true);
+  check("search narrows rows by text", filter.search(feedView.days, "policy").flatMap((d) => d.rows.map((r) => r.requestId)), ["r-policy"]);
+  check("search by source label", filter.search(feedView.days, "wallet").flatMap((d) => d.rows.map((r) => r.requestId)), ["r-wallet"]);
+  check("empty search keeps all", filter.search(feedView.days, " ").length, feedView.days.length);
+  const feedHtml = render(h(ActivityScreen, {
+    view: feedView, actions: () => null,
+    feed: { query: clamped, counts: filter.counts(rows), summary },
+  }));
+  checkTrue("range segments are links with aria-current on the selection", /aria-current="page"[^>]*>Wallet|href="\/activity\?from=2026-10-01&amp;to=2026-10-30&amp;source=wallet"/.test(feedHtml) && feedHtml.includes(">30D<"));
+  checkTrue("source tabs carry counts", feedHtml.includes("By you") && feedHtml.includes("Settings"));
+  checkTrue("clamp is mentioned", feedHtml.includes(ACTIVITY_COPY.clampedNote));
+  checkTrue("summary labels", ["Changes in range", "Undoable", "Wallet-locked", "Last change"].every((t) => feedHtml.includes(t)));
+
+  section("Row actions: Wallet lock and Settings link");
+  const lockedHtml = render(h(ActivityLockedSource));
+  checkTrue("locked row shows the lock copy", lockedHtml.includes("Locked · synced from Wallet"));
+  checkTrue("locked row offers no Undo or Redo button", !/<button/.test(lockedHtml));
+  const settingsHtml = render(h(ActivitySettingsLink, { reasonId: "x", reason: ACTIVITY_REASONS.CLASS_B }));
+  checkTrue("settings row links to /settings", settingsHtml.includes('href="/settings"'));
+  const rowSrc = readFileSync("app/(root)/activity/row-actions.tsx", "utf8");
+  checkTrue("row actions render the lock before any verb for source-owned rows", rowSrc.indexOf("if (sourceOwned) return <ActivityLockedSource />") < rowSrc.indexOf("{undo.available"));
+  const pageSrc = readFileSync("app/(root)/activity/page.tsx", "utf8");
+  checkTrue("page passes sourceOwned to row actions", pageSrc.includes("sourceOwned={row.sourceOwned}"));
   checkTrue("empty state text", render(h(ActivityEmpty)).includes(EMPTY_TEXT.replace(/'/g, "&#x27;")));
   checkTrue("nav links /activity", NAV_ITEMS.some((i) => i.href === "/activity"));
   done();

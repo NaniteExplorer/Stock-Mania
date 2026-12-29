@@ -1,0 +1,138 @@
+/* Settings — CRED pop surface; tokens scoped to .root (see src/ui/accounts/accounts.module.css). */
+.root {
+  --pop-base: #0d0d0d;
+  --pop-surface-1: #121212;
+  --pop-surface-2: #161616;
+  --pop-line: #3d3d3d;
+  --pop-hair: rgba(255, 255, 255, 0.08);
+  --pop-t9: rgba(255, 255, 255, 0.9);
+  --pop-t7: rgba(255, 255, 255, 0.7);
+  --pop-t5: rgba(255, 255, 255, 0.5);
+  --pop-accent: #e5fe40;
+  --pop-accent-edge: #7d8c12;
+  --pop-on-accent: #0d0d0d;
+  --pop-gain: #06c270;
+  --pop-warn: #f5a524;
+  --pop-loss: #ee4d37;
+  --pop-ease: 0.12s ease-in-out;
+  --pop-serif: var(--font-pop-display), Georgia, serif;
+
+  background: var(--pop-base);
+  color: var(--pop-t5);
+  letter-spacing: 0.4px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+  overflow-x: clip;
+}
+.root *:focus-visible { outline: 2px solid var(--pop-accent); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums lining-nums; }
+.eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5); margin: 0; }
+.headline { font-family: var(--pop-serif); font-weight: 500; font-size: 40px; line-height: 1.1; color: var(--pop-t9); margin: 8px 0 0; }
+.lead { margin: 8px 0 0; max-width: 640px; font-size: 14px; }
+
+.layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; align-items: start; }
+.main { display: flex; flex-direction: column; gap: 48px; min-width: 0; }
+
+/* Sticks below the 64px sticky app header (src/ui/shell .header) while the content scrolls. */
+.nav { position: sticky; top: 88px; max-height: calc(100vh - 112px); overflow-y: auto; }
+.navList { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.navLink {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 4px;
+  font-size: 12px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--pop-t5); text-decoration: none; border-bottom: 1px solid var(--pop-hair);
+  transition: color var(--pop-ease);
+}
+.navLink:hover { color: var(--pop-t9); }
+.navMark { width: 8px; height: 8px; background: transparent; flex: none; }
+.navLink[aria-current] { color: var(--pop-t9); }
+.navLink[aria-current] .navMark { background: var(--pop-accent); }
+
+.section { scroll-margin-top: 88px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sectionHead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.sectionTitle { font-family: var(--pop-serif); font-weight: 500; font-size: 24px; color: var(--pop-t9); margin: 4px 0 0; }
+.hint { margin: 0; font-size: 13px; max-width: 560px; }
+
+.profile { display: flex; gap: 16px; align-items: center; padding: 20px; background: var(--pop-surface-1); border: 1px solid var(--pop-hair); flex-wrap: wrap; }
+.tile { width: 48px; height: 48px; display: grid; place-items: center; background: var(--pop-surface-2); border: 1px solid var(--pop-line); color: var(--pop-accent); font-family: var(--pop-serif); font-size: 22px; flex: none; }
+.profileText { flex: 1 1 200px; min-width: 0; }
+.profileName { margin: 0; font-size: 18px; font-weight: 600; color: var(--pop-t9); overflow-wrap: anywhere; }
+.profileMeta { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+
+.rows { margin: 0; display: flex; flex-direction: column; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 48px; border-bottom: 1px solid var(--pop-hair); }
+.row:first-child { border-top: 1px solid var(--pop-hair); }
+.row dt { font-size: 13px; color: var(--pop-t5); }
+.row dd { margin: 0; font-size: 14px; color: var(--pop-t9); text-align: right; overflow-wrap: anywhere; }
+.warn { color: var(--pop-warn) !important; }
+
+.rowLink { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 56px; border-bottom: 1px solid var(--pop-hair); color: var(--pop-t9); text-decoration: none; font-size: 14px; }
+.rowLink:first-child { border-top: 1px solid var(--pop-hair); }
+.rowLink span:last-child { color: var(--pop-t5); font-size: 12px; transition: color var(--pop-ease); }
+.rowLink:hover span:last-child { color: var(--pop-accent); }
+
+.raised { background: var(--pop-surface-1); border: 1px solid var(--pop-line); box-shadow: 3px 3px 0 0 var(--pop-line); padding: 24px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.raisedHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.cardTitle { font-family: var(--pop-serif); font-weight: 500; font-size: 28px; color: var(--pop-t9); margin: 4px 0 0; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--pop-t7); }
+.dot { width: 8px; height: 8px; background: var(--pop-t5); }
+.status[data-tone="gain"] .dot { background: var(--pop-gain); }
+.status[data-tone="warning"] .dot { background: var(--pop-warn); }
+.status[data-tone="loss"] .dot { background: var(--pop-loss); }
+.note { margin: 0; font-size: 13px; line-height: 1.6; color: var(--pop-t7); border-left: 2px solid var(--pop-accent); padding-left: 12px; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.skeleton { height: 120px; background: var(--pop-surface-2); }
+
+.ctaSlot > button {
+  min-height: 44px; padding: 0 24px; border: 0; border-radius: 0; cursor: pointer;
+  background: var(--pop-accent); color: var(--pop-on-accent);
+  font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+  box-shadow: 3px 3px 0 0 var(--pop-accent-edge);
+  transition: transform var(--pop-ease), box-shadow var(--pop-ease);
+}
+.ctaSlot > button:active { transform: translate(3px, 3px); box-shadow: 0 0 0 0 var(--pop-accent-edge); }
+.ctaSlot > button:disabled { opacity: 0.6; box-shadow: none; cursor: default; }
+.ghost {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px;
+  border: 1px solid var(--pop-line); color: var(--pop-t9); background: transparent; text-decoration: none;
+  font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+  transition: border-color var(--pop-ease);
+}
+.ghost:hover { border-color: var(--pop-t7); }
+
+/* Wraps the shared FormModal trigger so it reads as a ghost button here. */
+.modalSlot :where(button) { min-height: 44px; border-radius: 0; text-transform: uppercase; letter-spacing: 1.5px; font-size: 12px; font-weight: 800; }
+
+.banner { padding: 16px 20px; border: 1px solid var(--pop-hair); background: var(--pop-surface-2); font-size: 13px; }
+.banner strong { color: var(--pop-t9); }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  /* Tablet and phone: a tab strip that sticks just under the 64px app header. */
+  .nav {
+    position: sticky; top: 64px; z-index: 30; max-height: none; overflow: visible;
+    background: var(--pop-base);
+  }
+  .navList {
+    flex-direction: row; overflow-x: auto; border-bottom: 1px solid var(--pop-hair);
+    scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  }
+  .navList::-webkit-scrollbar { display: none; }
+  .navList li { scroll-snap-align: start; }
+  .section { scroll-margin-top: 128px; }
+  .navLink { border-bottom: 2px solid transparent; padding: 0 16px; white-space: nowrap; }
+  .navLink[aria-current] { border-bottom-color: var(--pop-accent); }
+  .navMark { display: none; }
+}
+@media (max-width: 600px) {
+  .root { padding: 20px 16px; gap: 24px; }
+  .headline { font-size: 30px; }
+  /* Full-bleed strip on phone; the page padding is 16px. */
+  .nav { margin: 0 -16px; padding: 0 16px; }
+  .navLink { padding: 0 12px; letter-spacing: 1.2px; }
+  .row { flex-wrap: wrap; padding: 8px 0; }
+  .row dd { text-align: left; }
+  .raised { padding: 18px; }
+}

@@ -540,6 +540,24 @@ async function main() {
   checkTrue("terms of a closed deposit refused", !(await edit.execute({ userId, accountId: fdId, rate: Rate.annual("9") })).ok);
   checkTrue("but it can still be renamed", (await edit.execute({ userId, accountId: fdId, name: "Closed FD" })).ok);
 
+  section("Wallet lock: an instalment paid by a Wallet transfer cannot be removed");
+  const rdW = await openDeposit.execute({ userId, name: "RD wallet", kind: "RECURRING_DEPOSIT", openedOn: on("2027-12-01"), instalment: rupees("1000"), months: 12, rate: Rate.annual("7"), autoDebit: false });
+  if (!rdW.ok) throw new Error("rdW");
+  checkTrue("pay instalment 1", (await pay.execute({ userId, accountId: rdW.value.accountId, instalmentNo: 1, fromAccountId: bankId })).ok);
+  const walletEvent = await events.findByIdempotencyKey(userId, depositEventKey.instalment(rdW.value.accountId, 1));
+  if (!walletEvent?.transactionId) throw new Error("walletEvent");
+  // Stand-in for the Wallet sync having written this transfer.
+  await client.execute({ sql: "UPDATE transactions SET external_id = ? WHERE id = ?", args: ["wallet:rd-instalment-1", walletEvent.transactionId] });
+  const postingsBeforeWallet = await postingCount();
+  const removedWallet = await removeRec.execute({ userId, accountId: rdW.value.accountId, instalmentNo: 1 });
+  checkTrue("refused as source-owned", !removedWallet.ok && removedWallet.error.code === "LEDGER_SOURCE_OWNED");
+  checkTrue("the message names the instalment and Wallet", !removedWallet.ok && removedWallet.error.message.startsWith("Instalment 1 was paid by a transfer synced from Wallet."));
+  checkTrue("the instalment record stays", (await events.findByIdempotencyKey(userId, depositEventKey.instalment(rdW.value.accountId, 1))) !== null);
+  check("the RD still holds the transfer", await bal(rdW.value.accountId, "2028-04-01"), "1000.00");
+  check("nothing was reversed or posted", await postingCount(), postingsBeforeWallet);
+  const walletRow = await client.execute({ sql: "SELECT external_id, deleted_at FROM transactions WHERE id = ?", args: [walletEvent.transactionId] });
+  checkTrue("the Wallet row is untouched", walletRow.rows[0].external_id === "wallet:rd-instalment-1" && walletRow.rows[0].deleted_at === null);
+
   section("the ledger balances");
   const trial = await client.execute("SELECT SUM(CASE WHEN direction='DEBIT' THEN amount_minor ELSE -amount_minor END) AS s FROM postings WHERE deleted_at IS NULL");
   check("debits = credits across every posting", Number(trial.rows[0].s), 0);

@@ -50,7 +50,7 @@ import {
   comparePayoffStrategies,
   loanFor,
 } from "@/domain/loans";
-import { Transaction, TransactionId, TransactionRepository } from "@/domain/transactions";
+import { SourceOwnedTransactionError, Transaction, TransactionId, TransactionRepository } from "@/domain/transactions";
 import { percentString, type OfficialRateScheme, type OfficialRateStore } from "@/domain/scheme-rate-history";
 import {
   LEGACY_ROW_PREFIX,
@@ -1476,8 +1476,19 @@ export class RemoveRdInstalmentRecord extends DepositLifecycle implements UseCas
         // One transaction (slice 2b repair): reversal and record removal commit together.
         tombstoneDepositEventId: existing.id,
       });
-      if (!reversed.ok) return reversed;
-      return Ok({ removed: existing.kind });
+      if (reversed.ok) return Ok({ removed: existing.kind });
+      /*
+       * Paid by a transfer synced from Wallet: the transfer is locked (RULES §11.5),
+       * and dropping only the record would leave the RD ledger and its instalment
+       * schedule disagreeing (a re-payment would then count the money twice). Refuse.
+       */
+      if (reversed.error instanceof SourceOwnedTransactionError) {
+        return Err(new SourceOwnedTransactionError(
+          reversed.error.transactionIds,
+          `Instalment ${input.instalmentNo} was paid by a transfer synced from Wallet. Synced records are locked in Kosh, so this payment record stays. Nothing was changed.`,
+        ));
+      }
+      return reversed;
     }
     await this.events.tombstone(input.userId, existing.id);
     return Ok({ removed: existing.kind });

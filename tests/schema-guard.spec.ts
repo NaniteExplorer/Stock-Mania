@@ -158,6 +158,14 @@ const methods = repoSource
     body: chunk,
   }));
 
+/*
+ * Reads that must see tombstoned rows on purpose, by name. `externalIdsOf` decides
+ * whether a row is owned by a Wallet sync: a row the sync itself removed is still
+ * Wallet's, and undoing that removal must stay refused (RULES §11.5). It returns
+ * only ids and external ids, never amounts or postings.
+ */
+const TOMBSTONE_AWARE_READS = new Set(["externalIdsOf"]);
+
 for (const table of ["ledgerAccounts", "transactions"] as const) {
   const scoped = "eq(" + table + ".userId, userId.value)";
   const guard = "isNull(" + table + ".deletedAt)";
@@ -166,7 +174,9 @@ for (const table of ["ledgerAccounts", "transactions"] as const) {
   const reads = touching.filter(
     (method) => !method.body.includes(".update(") && !method.body.includes(".insert("),
   );
-  const leaking = reads.filter((method) => !method.body.includes(guard));
+  const leaking = reads.filter(
+    (method) => !method.body.includes(guard) && !TOMBSTONE_AWARE_READS.has(method.name),
+  );
 
   /*
    * The name of the offending method, not just a count — this found a real miss

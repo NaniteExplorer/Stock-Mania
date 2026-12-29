@@ -56,7 +56,7 @@ import {
   reconcile,
   resolveBudgets,
 } from "@/domain/banking";
-import { BalanceAdjustment, BalanceQuery, TombstoneRefusedError, Transaction, TransactionId, TransactionRepository, UndoRefusedError, accountRef } from "@/domain/transactions";
+import { BalanceAdjustment, BalanceQuery, SourceOwnedTransactionError, TombstoneRefusedError, Transaction, TransactionId, TransactionRepository, TransactionSourceOwnershipPolicy, UndoRefusedError, accountRef } from "@/domain/transactions";
 import {
   adjustmentFor,
   adjustmentsOf,
@@ -2935,6 +2935,7 @@ export class RemoveExtraCopy
     private readonly journal: TransactionRepository,
     private readonly recompute: RecomputeBalanceAdjustments,
     private readonly clock: Clock,
+    private readonly ownership = new TransactionSourceOwnershipPolicy(),
   ) {
     this.loader = new AccountEvidenceLoader(accounts, imports, movements);
   }
@@ -2944,6 +2945,11 @@ export class RemoveExtraCopy
     accountId: AccountId;
     transactionId: string;
   }): Promise<Result<MismatchFixOutput, AppError>> {
+    // A synced Wallet row is never removed here (RULES §11.5): remove the other copy.
+    const externalIds = await this.journal.externalIdsOf(input.userId, [TransactionId.from(input.transactionId)]);
+    if (this.ownership.isSourceOwned(externalIds.get(input.transactionId))) {
+      return Err(new SourceOwnedTransactionError([input.transactionId]));
+    }
     const evidence = await this.loader.load(input.userId, input.accountId);
     if (!evidence) return Err(new NotFoundError("Account", input.accountId.value));
     const health = AccountEvidenceLoader.shown(evidence);
@@ -3150,6 +3156,9 @@ export class RemoveBalanceAdjustment
  * Undoes one fix by its request id (tombstone/restore, never a reversal), then
  * re-sizes adjustments. A request id from another user finds nothing.
  */
+const MISMATCH_FIX_TOUCHED_WALLET =
+  "This fix touched a record synced from Wallet. Synced records are locked in Kosh, so the fix can't be undone here. Nothing was changed.";
+
 export class UndoMismatchFix
   implements UseCase<{ userId: UserId; accountId: AccountId; requestId: string }, { restored: number; removed: number }>
 {
@@ -3157,6 +3166,7 @@ export class UndoMismatchFix
     private readonly journal: TransactionRepository,
     private readonly recompute: RecomputeBalanceAdjustments,
     private readonly clock: Clock,
+    private readonly ownership = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: {
@@ -3164,6 +3174,12 @@ export class UndoMismatchFix
     accountId: AccountId;
     requestId: string;
   }): Promise<Result<{ restored: number; removed: number }, AppError>> {
+    // A fix that touched any Wallet row (live or removed) is never undone here (RULES §11.5).
+    const entries = await this.journal.batch(input.userId, input.requestId);
+    const externalIds = await this.journal.externalIdsOf(input.userId, entries.map((entry) => entry.transactionId));
+    if ([...externalIds.values()].some((externalId) => this.ownership.isSourceOwned(externalId))) {
+      return Err(new UndoRefusedError("SOURCE_OWNED", MISMATCH_FIX_TOUCHED_WALLET));
+    }
     try {
       const inverted = await this.journal.invertBatch(input.userId, input.requestId, this.clock.now());
       await this.recompute.execute({ userId: input.userId, accountId: input.accountId, requestId: inverted.requestId });

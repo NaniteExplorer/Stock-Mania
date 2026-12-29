@@ -19,6 +19,7 @@ import { CalendarDate, DateRange, FinancialYear } from "@/core/time";
 import { Account, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, NET_WORTH_EXCLUDED_CODES, PostingDirection } from "@/domain/accounts";
 import { BillingCycleRule, CardTerms, CardTermsRepository } from "@/domain/assets";
 import { EarnedIncomePolicy } from "@/domain/earned-income";
+import { CashBoundaryPolicy, MonthlyCashFlowAccumulator } from "@/domain/cash-boundary";
 import { DepositContributionInput, DepositProduct, DepositStore, DepositTermsInput, type DepositTermsPatch, EmployeeProvidentFund, FixedDeposit, NationalPensionSystem, PublicProvidentFund, RecurringDeposit } from "@/domain/deposits";
 import type { DepositEvent, DepositEventStore, NewDepositEvent } from "@/domain/deposit-events";
 import { LEGACY_ROW_PREFIX, actualInterestByFinancialYear, deriveSipConfigRows, effectiveRows, npsUnitsFromRows, yearTotals, sipFromJson, sipToJson, type NewSchemeRow, type SchemeAccountRows, type SchemeContributionStore, type SchemeKind, type SchemeRow, type SipConfig } from "@/domain/scheme-contribution";
@@ -852,6 +853,17 @@ export class DrizzleTransactionRepository implements TransactionRepository {
     return this.touchedSinceIn(this.db, userId, requestId, ids);
   }
 
+  /** Live and removed rows alike: a sync's removals stay protected too (wallet-lock plan). */
+  async externalIdsOf(userId: UserId, ids: readonly TransactionId[]): Promise<ReadonlyMap<string, string | null>> {
+    const wanted = [...new Set(ids.map((id) => id.value))];
+    if (wanted.length === 0) return new Map();
+    const rows = await this.db
+      .select({ id: transactions.id, externalId: transactions.externalId })
+      .from(transactions)
+      .where(and(eq(transactions.userId, userId.value), inArray(transactions.id, wanted)));
+    return new Map(rows.map((row) => [row.id, row.externalId ?? null]));
+  }
+
   /**
    * One SQL transaction whose audited steps each go through `mutateAtomic` (a
    * savepoint inside it) under one request id — the undo unit (ARCHITECTURE §10.2).
@@ -1568,6 +1580,72 @@ export class DrizzleBalanceQuery implements BalanceQuery {
       byMonth.set(row.month, flow);
     }
 
+    return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
+  }
+
+  async monthlyCashFlows(userId: UserId, range: DateRange): Promise<MonthlyFlow[]> {
+    // One row per (transaction, account, currency): the debit-positive sum of its
+    // postings on balance-sheet accounts. The boundary rule itself lives in
+    // CashBoundaryPolicy; SQL only narrows to the account types it can accept.
+    const rows = await this.db
+      .select({
+        transactionId: transactions.id,
+        month: sql<string>`substr(${transactions.txnDate}, 1, 7)`,
+        type: ledgerAccounts.type,
+        code: ledgerAccounts.code,
+        currency: postings.currency,
+        debits: sql<number>`COALESCE(SUM(CASE WHEN ${postings.direction} = 'DEBIT' THEN ${postings.amountMinor} ELSE 0 END), 0)`,
+        credits: sql<number>`COALESCE(SUM(CASE WHEN ${postings.direction} = 'CREDIT' THEN ${postings.amountMinor} ELSE 0 END), 0)`,
+      })
+      .from(postings)
+      .innerJoin(ledgerAccounts, eq(postings.accountId, ledgerAccounts.id))
+      .innerJoin(transactions, eq(postings.transactionId, transactions.id))
+      .where(
+        and(
+          eq(transactions.userId, userId.value), isNull(transactions.deletedAt),
+          isNull(postings.deletedAt),
+          eq(transactions.isForecast, false),
+          sql`${transactions.txnDate} >= ${range.start.toISO()}`,
+          sql`${transactions.txnDate} <= ${range.end.toISO()}`,
+          sql`${ledgerAccounts.type} IN ('ASSET', 'LIABILITY')`,
+        ),
+      )
+      .groupBy(transactions.id, sql`substr(${transactions.txnDate}, 1, 7)`, ledgerAccounts.type, ledgerAccounts.code, postings.currency);
+
+    const zero = Money.zero(this.currency);
+    const policy = new CashBoundaryPolicy();
+    const byMonth = new Map<string, MonthlyFlow>();
+    for (const month of range.months()) {
+      const key = month.start.toMonthKey();
+      byMonth.set(key, { month: key, income: zero, expense: zero });
+    }
+    const nets = new Map<string, { month: string; net: Money; transit: boolean }>();
+    for (const row of rows) {
+      const currency = Currency.of(row.currency);
+      const type = row.type as AccountTypeName;
+      if (policy.isTransitLeg(row.code)) {
+        const entry = nets.get(row.transactionId) ?? { month: row.month, net: zero, transit: false };
+        entry.transit = true;
+        nets.set(row.transactionId, entry);
+      }
+      const effect = policy
+        .effectOf(row.code, type, "DEBIT", Money.fromMinor(row.debits, currency))
+        .plus(policy.effectOf(row.code, type, "CREDIT", Money.fromMinor(row.credits, currency)));
+      if (effect.isZero) continue;
+      const reporting = await this.reportingMoney(effect, CalendarDate.parse(`${row.month}-01`).endOfMonth(), userId);
+      const entry = nets.get(row.transactionId) ?? { month: row.month, net: zero, transit: false };
+      entry.net = entry.net.plus(reporting);
+      nets.set(row.transactionId, entry);
+    }
+    // Transit halves are pooled per month before classification (Amendment H11).
+    const accumulator = new MonthlyCashFlowAccumulator(this.currency, policy);
+    for (const { month, net, transit } of nets.values()) accumulator.add(month, net, transit);
+    for (const [month, totals] of accumulator.result()) {
+      const flow = byMonth.get(month) ?? { month, income: zero, expense: zero };
+      flow.income = flow.income.plus(totals.income);
+      flow.expense = flow.expense.plus(totals.expense);
+      byMonth.set(month, flow);
+    }
     return [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
   }
 

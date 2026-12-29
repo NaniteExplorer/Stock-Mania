@@ -8,7 +8,7 @@
  */
 
 import { Clock, UserId } from "@/core/kernel";
-import { TransactionId, TransactionRepository, UNDO_MESSAGES, UNDO_WINDOW } from "@/domain/transactions";
+import { TransactionId, TransactionRepository, TransactionSourceOwnershipPolicy, UNDO_MESSAGES, UNDO_WINDOW } from "@/domain/transactions";
 import { InMemoryRedoCursorStore, RedoCursorStore, RedoUnavailableError } from "@/app/ledger.usecases";
 
 export type ActivityAction = "CREATE" | "UPDATE" | "SOFT_DELETE" | "REVERSE" | "RESTORE";
@@ -56,6 +56,8 @@ export interface ActivityRow {
   readonly counts: Readonly<Partial<Record<ActivityAction, number>>>;
   readonly entityTypes: readonly string[];
   readonly records: number;
+  /** The batch touches a row a pulled source (Wallet) owns: locked, never undone or redone. */
+  readonly sourceOwned: boolean;
   readonly undo: VerbState;
   readonly redo: VerbState;
 }
@@ -86,6 +88,7 @@ export class ListActivity {
     private readonly journal: TransactionRepository,
     private readonly cursors: RedoCursorStore,
     private readonly clock: Clock,
+    private readonly ownership: TransactionSourceOwnershipPolicy = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: { userId: UserId; sessionId: string }): Promise<ActivityResult> {
@@ -129,13 +132,20 @@ export class ListActivity {
     const mutationClass = entityTypes.some((t) => LEDGER_ENTITIES.has(t)) ? "A" : "B";
     const txnIds = [...new Set(list.filter((e) => e.entityType === UNDOABLE_ENTITY).map((e) => e.entityId))];
     const actorId = list[0]!.actorId;
+    const externalIds = await this.journal.externalIdsOf(userId, txnIds.map((id) => TransactionId.from(id)));
+    const sourceOwned = [...externalIds.values()].some((externalId) => this.ownership.isSourceOwned(externalId));
 
     return {
       requestId, at, actorId, mutationClass, counts, entityTypes,
       actor: actorId === userId.value ? "YOU" : "OTHER",
       records: new Set(list.map((e) => `${e.entityType}:${e.entityId}`)).size,
-      undo: await this.undoState(userId, requestId, mutationClass, txnIds, at, now),
-      redo: requestId === redoTarget ? { available: true } : { available: false, reason: ACTIVITY_REASONS.REDO_CURSOR },
+      sourceOwned,
+      undo: sourceOwned
+        ? { available: false, reason: UNDO_MESSAGES.SOURCE_OWNED }
+        : await this.undoState(userId, requestId, mutationClass, txnIds, at, now),
+      redo: sourceOwned
+        ? { available: false, reason: UNDO_MESSAGES.SOURCE_OWNED }
+        : requestId === redoTarget ? { available: true } : { available: false, reason: ACTIVITY_REASONS.REDO_CURSOR },
     };
   }
 

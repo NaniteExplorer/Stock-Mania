@@ -15,7 +15,7 @@ import { AppError, Clock, DomainError, Err, NotFoundError, Ok, Result, UseCase, 
 import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { Account, AccountClosedError, AccountCode, AccountId, AccountRepository, AccountSubtype, AccountType, AccountTypeName, SystemAccountCodes, resolveDefaultChart } from "@/domain/accounts";
-import { Charge, Expense, Income, OpeningBalance, Refund, Transaction, TransactionAlreadyReversedError, TransactionId, TransactionKind, TransactionRepository, TransactionSource, Transfer, TombstoneRefusedError, UndoRefusedError, accountRef, type OpenDepositWrite } from "@/domain/transactions";
+import { Charge, Expense, Income, OpeningBalance, Refund, Transaction, TransactionAlreadyReversedError, TransactionId, TransactionKind, TransactionRepository, TransactionSource, Transfer, TombstoneRefusedError, UndoRefusedError, UNDO_MESSAGES, SourceOwnedTransactionError, TransactionSourceOwnershipPolicy, accountRef, type OpenDepositWrite } from "@/domain/transactions";
 import type { NewDepositEvent } from "@/domain/deposit-events";
 import type { NewSchemeRow } from "@/domain/scheme-contribution";
 /* ═══ SeedChartOfAccounts ═════════════════════════════════════════════ */
@@ -649,11 +649,16 @@ export class ReverseTransaction
   constructor(
     private readonly journal: TransactionRepository,
     private readonly clock: Clock,
+    private readonly ownership: TransactionSourceOwnershipPolicy = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: ReverseTransactionInput): Promise<Result<ReverseTransactionOutput, AppError>> {
     const original = await this.journal.findById(input.userId, input.transactionId);
     if (!original) return Err(new NotFoundError("Transaction", input.transactionId.value));
+    // A pulled source owns this row; reversing it would desync the next sync (RULES §11.5).
+    if (this.ownership.isSourceOwned(original.context.externalId)) {
+      return Err(new SourceOwnedTransactionError([original.id.value]));
+    }
 
     // Reversing a reversal would leave the user unable to tell what the current
     // state is; they should reverse the original instead.
@@ -716,12 +721,17 @@ export class RemoveTransactions implements UseCase<RemoveTransactionsInput, { re
   constructor(
     private readonly journal: TransactionRepository,
     private readonly clock: Clock,
+    private readonly ownership: TransactionSourceOwnershipPolicy = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: RemoveTransactionsInput): Promise<Result<{ requestId: string; removed: number }, AppError>> {
     if (input.transactionIds.length === 0) {
       return Err(new ValidationError("Choose at least one transaction to remove."));
     }
+    // All or nothing: one source-owned row refuses the whole batch (RULES §11.5).
+    const externalIds = await this.journal.externalIdsOf(input.userId, input.transactionIds);
+    const owned = [...externalIds].filter(([, externalId]) => this.ownership.isSourceOwned(externalId)).map(([id]) => id);
+    if (owned.length > 0) return Err(new SourceOwnedTransactionError(owned));
     try {
       const done = await this.journal.softDeleteMany(input.userId, input.transactionIds, this.clock.now(), {
         requestId: input.requestId,
@@ -765,11 +775,15 @@ export class EditTransaction implements UseCase<EditTransactionInput, EditTransa
     private readonly accounts: AccountRepository,
     private readonly journal: TransactionRepository,
     private readonly clock: Clock,
+    private readonly ownership: TransactionSourceOwnershipPolicy = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: EditTransactionInput): Promise<Result<EditTransactionOutput, AppError>> {
     const original = await this.journal.findById(input.userId, input.transactionId);
     if (!original) return Err(new NotFoundError("Transaction", input.transactionId.value));
+    if (this.ownership.isSourceOwned(original.context.externalId)) {
+      return Err(new SourceOwnedTransactionError([original.id.value]));
+    }
     if (original.isReversal || (await this.journal.hasReversal(input.userId, original.id))) {
       return Err(new TransactionAlreadyReversedError());
     }
@@ -905,9 +919,17 @@ export class UndoBatch implements UseCase<UndoBatchInput, UndoBatchOutput> {
     private readonly journal: TransactionRepository,
     private readonly cursors: RedoCursorStore,
     private readonly clock: Clock,
+    private readonly ownership: TransactionSourceOwnershipPolicy = new TransactionSourceOwnershipPolicy(),
   ) {}
 
   async execute(input: UndoBatchInput): Promise<Result<UndoBatchOutput, AppError>> {
+    // A batch touching any row a pulled source owns (live or removed) is never undone,
+    // so it can never be redone either (RULES §11.5).
+    const entries = await this.journal.batch(input.userId, input.requestId);
+    const externalIds = await this.journal.externalIdsOf(input.userId, entries.map((entry) => entry.transactionId));
+    if ([...externalIds.values()].some((externalId) => this.ownership.isSourceOwned(externalId))) {
+      return Err(new UndoRefusedError("SOURCE_OWNED", UNDO_MESSAGES.SOURCE_OWNED));
+    }
     try {
       const inverted = await this.journal.invertBatch(input.userId, input.requestId, this.clock.now());
       this.cursors.set(input.userId, input.sessionId, {

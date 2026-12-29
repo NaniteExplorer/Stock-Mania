@@ -1,4 +1,5 @@
 import type { ActivityAction, ActivityResult, ActivityRow, VerbState } from "@/app/activity.usecases";
+import { ActivityFeedFilter, type ActivityRowSource } from "./_model/activity-feed-filter";
 
 /** The Activity screen as plain strings (DESIGN §9e). Pure, so it is testable. */
 export interface ActivityRowView {
@@ -10,6 +11,11 @@ export interface ActivityRowView {
   readonly records: string;
   readonly undo: VerbState;
   readonly redo: VerbState;
+  /** Source tab this row belongs to; absent in older fixtures, read as the owner's. */
+  readonly source?: ActivityRowSource;
+  readonly sourceLabel?: string;
+  /** Written by a Wallet sync: read-only, never undone or redone (RULES §11.5). */
+  readonly sourceOwned?: boolean;
 }
 
 export interface ActivityDayView {
@@ -66,6 +72,8 @@ export function dayHeading(at: Date, now: Date, offsetMinutes = 330): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+const FEED = new ActivityFeedFilter();
+
 export function buildActivityView(result: ActivityResult, now: Date, offsetMinutes = 330): ActivityView {
   const days: { heading: string; rows: ActivityRowView[] }[] = [];
   for (const row of result.rows) {
@@ -85,12 +93,15 @@ export function buildActivityView(result: ActivityResult, now: Date, offsetMinut
       records: `${row.records} ${row.records === 1 ? "record" : "records"}`,
       undo: row.undo,
       redo: row.redo,
+      source: FEED.sourceOf(row),
+      sourceLabel: FEED.sourceLabel(FEED.sourceOf(row)),
+      sourceOwned: row.sourceOwned,
     });
   }
   return {
     days,
     total: result.rows.length,
-    windowNote: "Changes from the last 30 days. Older changes are kept, not undone.",
+    windowNote: "Undo reaches back 30 days. Older changes are kept on record, not undone.",
     redoNotice: result.redoNotice,
   };
 }

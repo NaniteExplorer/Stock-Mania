@@ -2736,7 +2736,7 @@ export function tombstoneRefusal(
   return new TombstoneRefusedError(reason, transactionIds, message);
 }
 
-export type UndoRefusalReason = "NO_BATCH" | "EXPIRED" | "SUPERSEDED" | "BLOCKED";
+export type UndoRefusalReason = "NO_BATCH" | "EXPIRED" | "SUPERSEDED" | "SOURCE_OWNED" | "BLOCKED";
 
 /**
  * An undo or redo the ledger refuses. `BLOCKED` wraps the restore or tombstone
@@ -2758,7 +2758,37 @@ export const UNDO_MESSAGES: { readonly [R in Exclude<UndoRefusalReason, "BLOCKED
   EXPIRED: `That change is more than ${UNDO_WINDOW} days old, so it can no longer be undone. It is kept, not erased.`,
   SUPERSEDED:
     "A newer change touches the same transactions, so undoing this one would leave the ledger unreadable. Undo the newer change first.",
+  SOURCE_OWNED:
+    "This change came from a Wallet sync. Synced records are locked in Kosh so every sync stays consistent. To correct one, record a correcting entry.",
 });
+
+/**
+ * Which transactions a pulled source owns (RULES §11.5, wallet-lock plan). A row a
+ * sync wrote carries the source's own id (`wallet:<recordId>`); Kosh never edits,
+ * reverses, removes, undoes or redoes such a row, because the next sync would meet
+ * a record that changed underneath it. `external_id` is set once at insert and
+ * never updated, so the answer for a row cannot change between check and write.
+ */
+export class TransactionSourceOwnershipPolicy {
+  private static readonly PULLED_SOURCE_PREFIXES: readonly string[] = ["wallet:"];
+
+  isSourceOwned(externalId: string | null | undefined): boolean {
+    if (!externalId) return false;
+    return TransactionSourceOwnershipPolicy.PULLED_SOURCE_PREFIXES.some((prefix) => externalId.startsWith(prefix));
+  }
+}
+
+/** An edit, reversal or removal of a transaction a pulled source owns. Nothing was changed. */
+export class SourceOwnedTransactionError extends DomainError {
+  constructor(readonly transactionIds: readonly string[], message?: string) {
+    super(
+      "LEDGER_SOURCE_OWNED",
+      message ?? (transactionIds.length === 1
+        ? "This transaction came from a Wallet sync and is locked in Kosh. To correct it, record a correcting entry. Nothing was changed."
+        : `${transactionIds.length} of these transactions came from a Wallet sync and are locked in Kosh. Nothing was changed.`),
+    );
+  }
+}
 
 /**
  * The inverse of a batch, as tombstone/restore steps (never reverse-a-reversal).
@@ -2963,6 +2993,12 @@ export interface TransactionRepository {
    */
   touchedSince(userId: UserId, requestId: string, ids: readonly TransactionId[]): Promise<boolean>;
 
+  /**
+   * The stored `external_id` of each of these transactions, live **or removed**,
+   * scoped to the owner. Unknown ids are absent from the map. Read only.
+   */
+  externalIdsOf(userId: UserId, ids: readonly TransactionId[]): Promise<ReadonlyMap<string, string | null>>;
+
   /** Tombstones every transaction touching an account, used when removing a mistaken account. */
   softDeleteByAccount(userId: UserId, accountId: AccountId, at: Date): Promise<Count>;
 
@@ -3091,6 +3127,14 @@ export interface BalanceQuery {
 
   /** Income and expense totals for each month in `range`. */
   monthlyFlows(userId: UserId, range: DateRange): Promise<MonthlyFlow[]>;
+
+  /**
+   * Cash-basis money in and out per month (History, Amendment H10): each
+   * transaction's net effect on the owner's own money accounts, as judged by
+   * `CashBoundaryPolicy`. Moves between own accounts net to zero. Forecasts and
+   * deleted rows excluded. `earnedIncome`/`coreExpense` are not filled.
+   */
+  monthlyCashFlows(userId: UserId, range: DateRange): Promise<MonthlyFlow[]>;
 
   /**
    * Totals per income/expense account over a period — the category breakdown.
