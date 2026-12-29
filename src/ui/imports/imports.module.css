@@ -87,6 +87,8 @@
 .cellOn { color: var(--accent); }
 .cellOff { color: var(--fg-muted); }
 .cellPending { color: var(--warn); }
+/* Months filled only by Wallet sync: same family as imported, lower weight — a statement is still missing. */
+.cellSynced { color: var(--accent); opacity: .55; }
 .cellFuture { color: var(--fg-disabled); }
 .cellSelected { outline: 1px solid var(--fg); }
 

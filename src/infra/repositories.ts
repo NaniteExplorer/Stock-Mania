@@ -3198,11 +3198,24 @@ export class DrizzleImportRepository implements ImportRepository {
      */
     const live = sql`${transactions.id} IS NOT NULL`;
     const linked = sql`(${importRows.status} = 'CONFIRMED' OR (${importRows.status} = 'MATCHED' AND ${importRows.matchPass} = 0)) AND ${live}`;
+    /*
+     * A Wallet sync goes through the statement pipeline, so its batches are
+     * BANK_STATEMENT too. Each of its rows carries `source: "wallet"` in the
+     * verbatim raw line (wallet-source.ts); that, not the batch name, tells a
+     * synced month from one backed by an uploaded statement.
+     *
+     * Count distinct transactions, not rows: every re-sync (and an overlapping
+     * statement) records a MATCHED pass-0 row for a transaction an earlier
+     * batch already posted, so a row count inflates the month.
+     */
+    const fromWallet = sql`(CASE WHEN json_valid(${importRows.rawJson}) THEN json_extract(${importRows.rawJson}, '$.source') = 'wallet' ELSE 0 END)`;
     const rows = await this.db
       .select({
         accountId: importBatches.accountId,
         month: monthExpr,
-        rows: sql<number>`SUM(CASE WHEN ${linked} THEN 1 ELSE 0 END)`,
+        rows: sql<number>`COUNT(DISTINCT CASE WHEN ${linked} AND NOT ${fromWallet} THEN ${transactions.id} END)`,
+        synced: sql<number>`COUNT(DISTINCT CASE WHEN ${linked} AND ${fromWallet} THEN ${transactions.id} END)`,
+        linkedRows: sql<number>`SUM(CASE WHEN ${linked} THEN 1 ELSE 0 END)`,
         skipped: sql<number>`SUM(CASE WHEN ${importRows.status} = 'REJECTED' THEN 1 ELSE 0 END)`,
         total: count(importRows.id),
       })
@@ -3231,13 +3244,14 @@ export class DrizzleImportRepository implements ImportRepository {
     return rows
       .filter((row): row is typeof row & { accountId: string } => row.accountId !== null)
       .map((row) => {
-        const covered = Number(row.rows ?? 0);
+        const linkedRows = Number(row.linkedRows ?? 0);
         const skipped = Number(row.skipped ?? 0);
         return {
           accountId: row.accountId,
           month: Ordinal(Number(row.month.slice(5, 7))),
-          rows: Count(covered),
-          staged: Count(Number(row.total) - covered - skipped),
+          rows: Count(Number(row.rows ?? 0)),
+          synced: Count(Number(row.synced ?? 0)),
+          staged: Count(Number(row.total) - linkedRows - skipped),
           skipped: Count(skipped),
         };
       });

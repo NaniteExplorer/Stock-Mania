@@ -242,7 +242,9 @@ async function main() {
     const april = cells.find((c) => c.accountId === bankId.value && c.month === 4);
     // April: A undone (excluded). B: Alpha/Gamma waiting (their transactions were A's), Beta live (re-added by B).
     // C: Delta live. D: Delta recognised (live).
-    check("April covered rows", april?.rows, 3);
+    // Delta is posted by C and recognised by D: one transaction, counted once.
+    check("April covered transactions (distinct)", april?.rows, 2);
+    check("April nothing from Wallet sync", april?.synced, 0);
     check("April staged rows", april?.staged, 2);
     const march = cells.find((c) => c.accountId === bankId.value && c.month === 3);
     check("March (staged only) covered", march?.rows, 0);
@@ -252,6 +254,24 @@ async function main() {
     const march2 = (await realImports.coverage(userId, Ordinal(2026))).find((c) => c.accountId === bankId.value && c.month === 3);
     check("REJECTED counts as skipped", march2?.skipped, 1);
     check("and not as staged", march2?.staged, 345);
+  }
+
+  section("coverage: Wallet sync months are told apart and re-syncs are not double-counted");
+  {
+    const synced = (index: number, day: string, minor: bigint, description: string): StatementMovement => ({
+      ...movement(index, day, minor, description),
+      externalId: `wallet-${index}`,
+      raw: JSON.stringify({ source: "wallet", externalId: `wallet-${index}` }),
+    });
+    const walletRows = [synced(0, "2026-05-02", 41_000n, "Sync one"), synced(1, "2026-05-03", 42_000n, "Sync two")];
+    const first = await stageFile("wallet-1", walletRows);
+    const okFirst = await postAll.execute({ userId, batchId: first, decision: "CONFIRM" });
+    if (!okFirst.ok) throw new Error("first sync did not post");
+    // A re-sync stages the same two entries again: they are recognised, not re-added.
+    await stageFile("wallet-2", walletRows);
+    const may = (await realImports.coverage(userId, Ordinal(2026))).find((c) => c.accountId === bankId.value && c.month === 5);
+    check("May has no statement-backed transactions", may?.rows, 0);
+    check("May has 2 synced transactions, not 4", may?.synced, 2);
   }
 
   section("pure: planBatchReconciliation leaves skipped rows alone");

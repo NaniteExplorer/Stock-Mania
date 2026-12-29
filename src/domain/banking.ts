@@ -1420,7 +1420,10 @@ export interface ImportCoverageCell {
   readonly accountId: string;
   /** 1–12. */
   readonly month: Ordinal;
+  /** Distinct live transactions backed by an uploaded statement. */
   readonly rows: Count;
+  /** Distinct live transactions recorded by Wallet sync batches (may overlap `rows`). */
+  readonly synced: Count;
   readonly staged: Count;
   readonly skipped: Count;
 }
