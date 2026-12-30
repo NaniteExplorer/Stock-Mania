@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { CashAsset } from "@/domain/assets";
-import type { ImportBatchStats, ImportBatchStatus } from "@/domain/banking";
+import type { CoverageMonthState, ImportBatchStats, ImportBatchStatus } from "@/domain/banking";
 import { Count, Ordinal } from "@/core/units";
 import { Masthead, Page as PageShell, Panel } from "../../../components/ui/page-shell";
 import { FormModal } from "@/components/ui/form-modal";
@@ -22,6 +22,20 @@ import css from "@/ui/imports/imports.module.css";
 export const metadata: Metadata = { title: "Import" };
 
 const PAGE_SIZE = Count(25);
+const CELL_CLASS: Record<CoverageMonthState, string> = {
+  imported: css.cellOn,
+  synced: css.cellSynced,
+  syncedQuiet: css.cellQuiet,
+  staged: css.cellPending,
+  missing: css.cellOff,
+};
+const CELL_GLYPH: Record<CoverageMonthState, string> = {
+  imported: "■",
+  synced: "✓",
+  syncedQuiet: "–",
+  staged: "◩",
+  missing: "□",
+};
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const STATUSES: readonly ImportBatchStatus[] = ["COMPLETED", "PARTIAL", "FAILED", "UNDONE"];
 const STATUS_LABELS: Record<ImportBatchStatus, string> = {
@@ -81,6 +95,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
     }),
     repositories.imports.coverage(userId, Ordinal(year)),
   ]);
+  const { freshnessPolicy, coverageMonths } = services().accountLifecycle;
+  const importSummaries = await services().accountReset.summaries(userId);
+  const cellByKey = new Map(cells.map((c) => [`${c.accountId}:${c.month}`, c]));
   const stats = new Map<string, ImportBatchStats>(
     (await repositories.imports.batchStats(userId, history.batches.map((b) => b.id))).map((s) => [s.batchId, s]),
   );
@@ -176,7 +193,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
                         const rows = covered.get(`${account.id.value}:${month}`) ?? 0;
                         const staged = waiting.get(`${account.id.value}:${month}`) ?? 0;
                         const viaSync = synced.get(`${account.id.value}:${month}`) ?? 0;
-                        const state = rows > 0 ? "on" : viaSync > 0 ? "synced" : staged > 0 ? "pending" : "off";
+                        const state = coverageMonths.classify(
+                          cellByKey.get(`${account.id.value}:${month}`),
+                          Ordinal(year),
+                          Ordinal(month),
+                          freshnessPolicy.syncSpan(importSummaries.get(account.id.value)),
+                        );
                         const key = `${year}-${String(month).padStart(2, "0")}`;
                         if (isFuture(month)) {
                           return <td key={label}><span className={css.cellFuture} aria-label={`${label} ${year}: not yet`}>·</span></td>;
@@ -186,19 +208,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
                           <td key={label}>
                             <Link
                               href={`${href({ account: account.id.value, month: key, page: undefined, status: undefined, q: undefined })}#log`}
-                              className={`${css.cell} ${state === "on" ? css.cellOn : state === "synced" ? css.cellSynced : state === "pending" ? css.cellPending : css.cellOff} ${selected ? css.cellSelected : ""}`}
+                              className={`${css.cell} ${CELL_CLASS[state]} ${selected ? css.cellSelected : ""}`}
                               aria-label={`${account.displayName}, ${label} ${year}: ${
-                                state === "on"
+                                state === "imported"
                                   ? `imported, ${count(rows, rows === 1 ? "transaction" : "transactions")}${staged > 0 ? `, ${count(staged)} more waiting in review` : ""}`
                                   : state === "synced"
-                                    ? `no statement; ${count(viaSync, viaSync === 1 ? "transaction" : "transactions")} from Wallet sync${staged > 0 ? `, ${count(staged)} more waiting in review` : ""}`
-                                  : state === "pending"
-                                    ? `staged, not added: ${count(staged, staged === 1 ? "row" : "rows")} waiting in review`
+                                    ? `synced from Wallet, ${count(viaSync, viaSync === 1 ? "transaction" : "transactions")}${staged > 0 ? `, ${count(staged)} more waiting in review` : ""}`
+                                  : state === "syncedQuiet"
+                                    ? "synced from Wallet, no entries this month"
+                                  : state === "staged"
+                                    ? `waiting for review: ${count(staged, staged === 1 ? "row" : "rows")} read from a statement, not added to your transactions yet`
                                     : "missing"
                               }`}
                               aria-current={selected ? "true" : undefined}
                             >
-                              <span aria-hidden>{state === "on" ? "■" : state === "synced" ? "▣" : state === "pending" ? "◩" : "□"}</span>
+                              <span aria-hidden>{CELL_GLYPH[state]}</span>
                             </Link>
                           </td>
                         );
@@ -210,8 +234,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
             </div>
             <p className={css.legend}>
               <span><span aria-hidden className={css.cellOn}>■</span> Imported</span>
-              <span><span aria-hidden className={css.cellSynced}>▣</span> Wallet sync only</span>
-              <span><span aria-hidden className={css.cellPending}>◩</span> Staged, not added</span>
+              <span><span aria-hidden className={css.cellSynced}>✓</span> Synced from Wallet</span>
+              <span><span aria-hidden className={css.cellQuiet}>–</span> Synced, no entries</span>
+              <span><span aria-hidden className={css.cellPending}>◩</span> Waiting for review</span>
               <span><span aria-hidden className={css.cellOff}>□</span> Missing</span>
               <span><span aria-hidden className={css.cellFuture}>·</span> Not yet</span>
             </p>

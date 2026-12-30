@@ -141,7 +141,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const accountsPage = read("app/(root)/accounts/page.tsx");
 checkTrue("accounts: pending-import rows carry the account's institution", accountsPage.includes("institution: position.asset.account.institution"));
 checkTrue("accounts: pending-import rows render its mark", accountsPage.includes("<InstitutionMark institution={pending.institution} />"));
-checkTrue("accounts table keeps its mark", read("app/(root)/accounts/accounts-table.tsx").includes("<InstitutionMark institution={row.institution} />"));
+checkTrue("account cards keep their mark", read("app/(root)/accounts/_components/account-cards.tsx").includes("<InstitutionMark institution={row.institution} />"));
 checkTrue("account detail keeps its mark", read("app/(root)/accounts/[accountId]/page.tsx").includes("<InstitutionMark institution={account.institution} />"));
 
 const historyPage = read("app/(root)/investments/history/page.tsx");

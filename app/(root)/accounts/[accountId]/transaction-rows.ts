@@ -132,7 +132,20 @@ export function groupByDay(
   currency: Currency,
   byId: ReadonlyMap<string, Account>,
   todayIso: string,
+  order: "newest" | "oldest" | "flat" = "newest",
+  flatLabel = "Sorted by amount",
 ): DayGroup[] {
+  if (order === "flat") {
+    let net = Money.zero(currency);
+    const rows = transactions.map((txn) => {
+      const mine = txn.postings().find((posting) => posting.accountId.equals(accountId));
+      if (mine) net = net.plus(mine.isDebit ? mine.amount.abs() : mine.amount.abs().negated());
+      return projectRow(txn, accountId, byId);
+    });
+    if (rows.length === 0) return [];
+    const total = signed(net);
+    return [{ date: "sorted", label: flatLabel, net: total.text, netIncoming: total.incoming, rows }];
+  }
   const groups = new Map<string, { rows: TransactionRow[]; net: Money }>();
   for (const txn of transactions) {
     const row = projectRow(txn, accountId, byId);
@@ -144,7 +157,7 @@ export function groupByDay(
     groups.set(row.date, group);
   }
   return [...groups.entries()]
-    .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    .sort(([a], [b]) => (order === "oldest" ? -1 : 1) * (a < b ? 1 : a > b ? -1 : 0))
     .map(([date, group]) => {
       const net = signed(group.net);
       return { date, label: dayLabel(date, todayIso), net: net.text, netIncoming: net.incoming, rows: group.rows };

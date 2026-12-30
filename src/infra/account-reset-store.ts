@@ -164,12 +164,40 @@ export class DrizzleAccountResetStore implements AccountResetStore {
   }
 
   async summaries(userId: UserId): Promise<ReadonlyMap<string, AccountImportSummary>> {
-    const rows = await this.db.all<{ account_id: string; imports: Num; entries: Num; last_at: Num; through: string | null }>(sql`
+    /*
+     * last_sync_at: the newest live batch for a still-linked Wallet account whose
+     * rows came from Wallet (raw line `source: "wallet"`). A sync that found
+     * nothing new still counts: Wallet vouched for the account up to then. A
+     * no-change sync writes no batch at all, so the active link's own
+     * last_sync_at (wallet-sync.usecases `store.finish`) is taken too.
+     */
+    const rows = await this.db.all<{ account_id: string; imports: Num; entries: Num; last_at: Num; through: string | null; last_sync_at: Num; first_synced_on: string | null }>(sql`
       SELECT b.account_id,
              count(DISTINCT b.id) AS imports,
              count(DISTINCT t.id) AS entries,
              max(b.created_at) AS last_at,
-             max(t.txn_date) AS through
+             max(t.txn_date) AS through,
+             max(
+               coalesce((SELECT max(l.last_sync_at) FROM wallet_links l
+                          WHERE l.user_id = b.user_id AND l.deleted_at IS NULL AND l.status = 'active'
+                            AND EXISTS (SELECT 1 FROM wallet_account_map m
+                                         WHERE m.user_id = b.user_id AND m.kosh_account_id = b.account_id AND m.deleted_at IS NULL)), 0),
+               coalesce((SELECT max(sb.created_at)
+                FROM import_batches sb
+               WHERE sb.user_id = b.user_id AND sb.account_id = b.account_id
+                 AND sb.deleted_at IS NULL AND sb.status <> 'UNDONE'
+                 AND EXISTS (SELECT 1 FROM wallet_account_map m
+                              WHERE m.user_id = sb.user_id AND m.kosh_account_id = sb.account_id AND m.deleted_at IS NULL)
+                 AND EXISTS (SELECT 1 FROM import_rows r
+                              WHERE r.batch_id = sb.id AND r.user_id = sb.user_id
+                                AND json_valid(r.raw_json) AND json_extract(r.raw_json, '$.source') = 'wallet')
+             ), 0)) AS last_sync_at,
+             (SELECT min(substr(json_extract(r.parsed_json, '$.date'), 1, 10))
+                FROM import_rows r JOIN import_batches sb ON sb.id = r.batch_id
+               WHERE sb.user_id = b.user_id AND sb.account_id = b.account_id
+                 AND sb.deleted_at IS NULL AND sb.status <> 'UNDONE' AND r.deleted_at IS NULL
+                 AND json_valid(r.raw_json) AND json_extract(r.raw_json, '$.source') = 'wallet'
+             ) AS first_synced_on
         FROM import_batches b
         LEFT JOIN transactions t ON t.import_batch_id = b.id AND t.deleted_at IS NULL AND t.user_id = ${userId.value}
        WHERE b.user_id = ${userId.value} AND b.deleted_at IS NULL AND b.status <> 'UNDONE' AND b.account_id IS NOT NULL
@@ -183,6 +211,8 @@ export class DrizzleAccountResetStore implements AccountResetStore {
           importedEntries: n(row.entries),
           lastImportedAt: row.last_at === null ? null : new Date(Number(row.last_at)),
           coveredThrough: row.through ? CalendarDate.parse(String(row.through).slice(0, 10)) : null,
+          lastSyncedAt: row.last_sync_at === null || Number(row.last_sync_at) === 0 ? null : new Date(Number(row.last_sync_at)),
+          firstSyncedOn: row.first_synced_on ? CalendarDate.parse(String(row.first_synced_on).slice(0, 10)) : null,
         },
       ]),
     );

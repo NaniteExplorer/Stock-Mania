@@ -8,6 +8,7 @@
  * the account itself are never touched by a clear.
  */
 
+import type { CalendarDate } from "@/core/time";
 import { AppError, Err, NotFoundError, Ok, Result, UserId, ValidationError } from "@/core/kernel";
 import { Count } from "@/core/units";
 import { AccountId, AccountRepository } from "@/domain/accounts";
@@ -25,6 +26,8 @@ import type { RecomputeBalanceAdjustments, UndoImport } from "./banking.usecases
 export interface AccountImportSummary extends ImportFreshness {
   readonly imports: Count;
   readonly importedEntries: Count;
+  /** Earliest entry date Wallet has sent for this account; null when never synced. */
+  readonly firstSyncedOn?: CalendarDate | null;
 }
 
 export interface AccountResetStore {

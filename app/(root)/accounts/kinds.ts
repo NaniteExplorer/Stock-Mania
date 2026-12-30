@@ -1,5 +1,4 @@
 import { Money } from "@/core/money";
-import { CalendarDate } from "@/core/time";
 
 /**
  * The one place the accounts surface names an account kind.
@@ -44,32 +43,4 @@ export function totalsByCurrency(balances: readonly Money[]): { primary: Money; 
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([, money]) => money);
   return { primary, others };
-}
-
-/**
- * Why an account may not be closed, or `null` when it may.
- *
- * A closed account leaves every picker, so money still sitting in it would
- * vanish from view while still counting. Move it out (or record the withdrawal)
- * first.
- */
-export function closeRefusal(name: string, balance: Money): string | null {
-  return balance.minor === 0n
-    ? null
-    : `${name} still holds a balance. Move or withdraw it so the balance is zero, then close the account.`;
-}
-
-/**
- * The "As on" date of an opening balance: optional, but when given it must be a
- * real date and not after today (India). `null` means acceptable.
- */
-export function openingDateError(value: string | undefined, today: CalendarDate): string | null {
-  if (!value) return null;
-  let date: CalendarDate;
-  try {
-    date = CalendarDate.parse(value);
-  } catch {
-    return "Enter a real date, like 2026-04-01.";
-  }
-  return date.isAfter(today) ? "The date cannot be in the future." : null;
 }

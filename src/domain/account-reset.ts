@@ -7,8 +7,8 @@
  */
 
 import { REPORTING_TIME_ZONE } from "@/core/kernel";
-import type { CalendarDate } from "@/core/time";
-import type { Count } from "@/core/units";
+import { CalendarDate } from "@/core/time";
+import { Days, type Count } from "@/core/units";
 import type { Money } from "@/core/money";
 
 /** What an account still carries, classified by what would block its deletion. */
@@ -82,6 +82,12 @@ export interface ImportFreshness {
   readonly lastImportedAt: Date | null;
   /** The latest date any live imported entry carries. */
   readonly coveredThrough: CalendarDate | null;
+  /**
+   * The last Wallet sync for a linked account, even one that brought nothing new.
+   * Wallet then vouched for the account up to that moment, so it counts as coverage
+   * (money-pages-v3-redesign §5: sync freshness). Absent or null: not synced.
+   */
+  readonly lastSyncedAt?: Date | null;
 }
 
 export interface FreshnessView {
@@ -120,6 +126,53 @@ export function formatImportedAt(at: Date): string {
 }
 
 export function describeFreshness(freshness: ImportFreshness | undefined, today: CalendarDate): FreshnessView {
+  return new AccountFreshnessPolicy().describe(freshness, today);
+}
+
+/** The freshness line plus how many days the account's coverage is behind today. */
+export interface AccountFreshnessView extends FreshnessView {
+  /** Days from the end of coverage to today; null when nothing has ever covered it. */
+  readonly daysBehind: Days | null;
+  readonly source: "sync" | "statement" | "none";
+}
+
+/**
+ * Decides how current an account is. A linked Wallet account is covered up to its
+ * last sync (an empty re-sync still confirms nothing new happened); otherwise
+ * coverage ends at the latest imported entry.
+ */
+export class AccountFreshnessPolicy {
+  describe(freshness: ImportFreshness | undefined, today: CalendarDate): AccountFreshnessView {
+    const synced = freshness?.lastSyncedAt ?? null;
+    if (synced) {
+      const syncedOn = istDate(synced);
+      const statementEnd = freshness?.coveredThrough ?? null;
+      const end = statementEnd && statementEnd.daysUntil(syncedOn) < 0 ? statementEnd : syncedOn;
+      const daysBehind = Days(Math.max(0, end.daysUntil(today)));
+      return {
+        label: `Synced ${formatImportedAt(synced)}`,
+        stale: daysBehind > STALE_AFTER_DAYS,
+        daysBehind,
+        source: "sync",
+      };
+    }
+    const legacy = this.statement(freshness, today);
+    const covered = freshness?.coveredThrough ?? null;
+    return {
+      ...legacy,
+      daysBehind: covered ? Days(Math.max(0, covered.daysUntil(today))) : null,
+      source: covered ? "statement" : "none",
+    };
+  }
+
+  /** The Wallet span of a linked account, for the coverage grid; null when never synced. */
+  syncSpan(freshness: (ImportFreshness & { readonly firstSyncedOn?: CalendarDate | null }) | undefined): { firstEntryOn: CalendarDate; lastSyncedOn: CalendarDate } | null {
+    const synced = freshness?.lastSyncedAt ?? null;
+    const first = freshness?.firstSyncedOn ?? null;
+    return synced && first ? { firstEntryOn: first, lastSyncedOn: istDate(synced) } : null;
+  }
+
+  private statement(freshness: ImportFreshness | undefined, today: CalendarDate): FreshnessView {
   if (!freshness?.lastImportedAt) return { label: "Never imported", stale: false };
   const imported = `Imported ${formatImportedAt(freshness.lastImportedAt)}`;
   if (!freshness.coveredThrough) return { label: imported, stale: false };
@@ -127,6 +180,14 @@ export function describeFreshness(freshness: ImportFreshness | undefined, today:
     label: `${imported} · statements up to ${formatCoverageDate(freshness.coveredThrough)}`,
     stale: freshness.coveredThrough.daysUntil(today) > STALE_AFTER_DAYS,
   };
+  }
+}
+
+/** The Indian calendar date of an instant. */
+function istDate(at: Date): CalendarDate {
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(istParts.formatToParts(at).find((p) => p.type === type)?.value ?? "0");
+  return CalendarDate.of(part("year"), part("month"), part("day"));
 }
 
 /** The typed confirmation: the account's name, ignoring surrounding spaces only. */

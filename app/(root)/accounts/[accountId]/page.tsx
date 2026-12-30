@@ -16,8 +16,8 @@ import { todayInIST } from "@/core/time/today";
 import { AccountId } from "@/domain/accounts";
 import type { Transaction } from "@/domain/transactions";
 import { Field } from "@/components/ui/field";
-import { rupee, type Figure } from "@/core/format";
-import { Kpi, KpiStrip, Masthead, Page as PageShell, Panel } from "@/components/ui/page-shell";
+import { rupee, signed } from "@/core/format";
+import { Page as PageShell, Panel } from "@/components/ui/page-shell";
 import { FormModal } from "@/components/ui/form-modal";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -42,14 +42,16 @@ import { statementPasswordInfo } from "@/infra/statement-passwords";
 import ReconcilePanel from "./reconcile-panel";
 import TransactionList from "./transaction-list";
 import TransactionFilters from "./transaction-filters";
-import { groupByDay } from "./transaction-rows";
+import { categoryName, groupByDay } from "./transaction-rows";
 import { Count } from "@/core/units";
 import { gapNotice, newAccountNotice } from "./gap-notice";
 import { GapNoticeView } from "./gap-notice-view";
 import { HealthStrip } from "./health-strip";
 import { accountMonthFlows } from "./month-flows";
-import { ACCOUNT_KINDS, closeRefusal, kindLabel } from "../kinds";
-import { describeFreshness } from "@/domain/account-reset";
+import { ACCOUNT_KINDS, kindLabel } from "../kinds";
+import styles from "@/ui/accounts/account-detail.module.css";
+import listStyles from "@/ui/accounts/accounts.module.css";
+import { FlowInsights } from "./_components/flow-insights";
 import { AccountResetMenu } from "../account-reset-menu";
 import { FreshnessLine } from "../freshness-line";
 
@@ -73,7 +75,7 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ accountId: string }>;
-  searchParams: Promise<{ asOf?: string; page?: string; q?: string; month?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   await connection();
 
@@ -100,17 +102,23 @@ export default async function Page({
   const account = accounts.find((candidate) => candidate.id.value === accountId);
   if (!account) notFound();
 
-  // `?month=YYYY-MM` narrows the list; a malformed value is ignored, not fatal.
-  let month: string | undefined;
-  let monthRange: DateRange | undefined;
+  // The list opens on the current month (owner request 2026-12-30). `?month=all`
+  // shows the whole history; a malformed value falls back to the current month.
+  const allMonths = query.month === "all";
+  let month: string = today.toMonthKey();
   if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
     try {
-      monthRange = DateRange.monthOf(CalendarDate.parse(`${query.month}-01`));
+      CalendarDate.parse(`${query.month}-01`);
       month = query.month;
     } catch {
-      monthRange = undefined;
+      month = today.toMonthKey();
     }
   }
+  const listRange = allMonths
+    ? DateRange.of(CalendarDate.of(1900, 1, 1), today)
+    : DateRange.monthOf(CalendarDate.parse(`${month}-01`));
+  const ledgerFilter = services().accountLifecycle.ledgerFilter;
+  const criteria = ledgerFilter.criteria(query);
 
   const page = Math.max(0, Number.parseInt(query.page ?? "0", 10) || 0);
   const window = DateRange.of(asOf.plusDays(-365), asOf);
@@ -120,13 +128,7 @@ export default async function Page({
     // The close action checks today's balance, so the close control does too.
     repositories.balances.balanceOf(userId, account.id, today),
     repositories.accounts.countPostings(userId, account.id),
-    repositories.journal.find(userId, {
-      accountIds: [account.id],
-      search: query.q || undefined,
-      range: monthRange,
-      limit: Count(PAGE_SIZE),
-      offset: Count(page * PAGE_SIZE),
-    }),
+    monthTransactions(userId, account.id, listRange, query.q || undefined),
     repositories.balances.balanceSeries(userId, account.id, window),
     // This account's own postings in the month of `asOf` — not the ledger-wide flows.
     monthTransactions(userId, account.id, DateRange.monthOf(asOf)),
@@ -140,7 +142,14 @@ export default async function Page({
   const importSummary = (await services().accountReset.summaries(userId)).get(account.id.value);
   const minBalanceMinor = await services().accountAnalytics.minBalance(userId, account.id.value);
   const thisMonth = accountMonthFlows(monthLedger, account.id, account.currency);
-  const closeBlocked = closeRefusal(account.displayName, balanceToday);
+  const filtered = ledgerFilter.apply(ledger, account.id, account.currency, byId, criteria, categoryName);
+  const pageRows = filtered.transactions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const totalCount = filtered.transactions.length;
+  const listOrder = criteria.sort === "largest" || criteria.sort === "smallest" ? "flat" : criteria.sort;
+  const insights = await services()
+    .accountDetailInsights.execute({ userId, accountId: account.id.value, asOf: asOf.toISO() })
+    .catch(() => null);
+  const closeBlocked = services().accountLifecycle.closurePolicy.closeRefusal(account.displayName, balanceToday);
 
   const points: SeriesPoint[] = series.map((point) => ({
     x: point.date.toISO(),
@@ -148,112 +157,54 @@ export default async function Page({
   }));
 
   const filters = (
-    <TransactionFilters accountId={accountId} asOf={query.asOf} month={month} q={query.q} />
+    <TransactionFilters
+      accountId={accountId}
+      asOf={query.asOf}
+      month={allMonths ? "all" : month}
+      q={query.q}
+      criteria={{ dir: criteria.direction, sort: criteria.sort, src: criteria.source, cat: criteria.category ?? "", min: query.min ?? "", max: query.max ?? "" }}
+      categories={filtered.categories}
+      summary={{ count: totalCount, moneyIn: rupee(filtered.moneyIn), moneyOut: rupee(filtered.moneyOut) }}
+      isDefault={!query.month && !query.q && !query.dir && !query.sort && !query.src && !query.cat && !query.min && !query.max}
+    />
   );
 
-  const pageCount = Math.max(1, Math.ceil(ledger.totalCount / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const canDelete = !account.isSystem && postingCount === 0;
   const canDeleteHistory = !account.isSystem && account.isClosed && postingCount > 0;
 
+  const money = (minor: string) => rupee(Money.fromMinor(BigInt(minor), account.currency));
+  const change90 = BigInt(insights?.change90 ?? "0");
+  const headroom = minBalanceMinor === null ? null : balance.minor - minBalanceMinor;
+  const freshness = services().accountLifecycle.freshnessPolicy.describe(importSummary, today);
+
   return (
     <PageShell>
-      <Masthead
-        title={account.displayName}
-        subtitle={`Balance as at ${dayLabel(asOf)}`}
-        hero={rupee(balance)}
-        side={
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline" size="sm">
-              <Link href={account.isClosed ? "/imports" : `/imports?account=${account.id.value}#upload`}>
-                <Upload className="h-3.5 w-3.5" aria-hidden />
-                Import a statement
-              </Link>
-            </Button>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/accounts">All accounts</Link>
-            </Button>
-            {!account.isSystem && (
-              <AccountResetMenu
-                target={{
-                  id: account.id.value,
-                  name: account.displayName,
-                  imports: Number(importSummary?.imports ?? 0),
-                  importedEntries: Number(importSummary?.importedEntries ?? 0),
-                }}
-              />
-            )}
+      <div className={listStyles.root}>
+      <header className={styles.head}>
+        <div className={styles.identity}>
+          <InstitutionMark institution={account.institution} />
+          <div>
+            <h1 className={styles.title}>{account.displayName}</h1>
+            <p className={styles.meta}>
+              {account.institution ?? "No institution recorded"}
+              {!account.isSystem && ` · ${kindLabel(account.subtype)}`}
+              {account.accountNumberSuffix ? ` · ending ${account.accountNumberSuffix}` : ""}
+              {` · ${account.isClosed ? "Closed" : "Open"}`}
+            </p>
+            <div className={styles.status}>
+              <FreshnessLine accountId={account.id.value} freshness={freshness} />
+            </div>
           </div>
-        }
-      />
-
-      <div className="flex flex-wrap items-center gap-3">
-        <InstitutionMark institution={account.institution} />
-        <p className="text-sm text-(--fg-secondary)">
-          {account.institution ?? "No institution recorded"}
-          {!account.isSystem && <span className="text-(--fg-muted)"> · {kindLabel(account.subtype)}</span>}
-          <span className="text-(--fg-muted)">
-            {" · "}
-            {account.accountNumberSuffix
-              ? `${account.code.toString()} · ending ${account.accountNumberSuffix}`
-              : account.code.toString()}
-            {" · "}
-            {account.isClosed ? "Closed" : "Open"}
-          </span>
-        </p>
-        {!account.isSystem && (
-          <StatementPassword
-            accountId={account.id.value}
-            info={await statementPasswordInfo(userId, account.id.value)}
-          />
-        )}
-        <FreshnessLine accountId={account.id.value} freshness={describeFreshness(importSummary, today)} />
-      </div>
-
-      {/* ── Coverage gaps: above the balance they qualify (DESIGN.md §9a) ── */}
-      {coverage.firstStatementOn && (
-        <GapNoticeView notice={newAccountNotice(coverage.firstStatementOn)} />
-      )}
-      {coverage.gaps.map((gap) => {
-        const notice = gapNotice(gap);
-        return notice ? <GapNoticeView key={gap.resumesOn.toISO()} notice={notice} /> : null;
-      })}
-
-      <HealthStrip accountId={account.id.value} report={health} />
-
-      {/* ── Balance, on a date the user chooses ─────────────────────────── */}
-      <KpiStrip>
-        <Kpi label="Postings" value={String(postingCount) as Figure} detail="Lines behind that figure" />
-        <Kpi label="Money in" value={rupee(thisMonth.moneyIn)} detail={`This account, ${monthLabel(asOf)}`} />
-        <Kpi label="Money out" value={rupee(thisMonth.moneyOut)} detail={`This account, ${monthLabel(asOf)}`} />
-      </KpiStrip>
-
-      {/* `Field` derives the input id from `name`, and the reconcile panel below
-          also has an `asOf` — so this one is named for the id and mapped back to
-          `asOf` on submit, rather than shipping two elements with one id. */}
-      <form method="get" className="flex flex-wrap items-end gap-3">
-        <Field name="balanceAsOf" label="Balance as at">
-          {(props) => (
-            <DatePicker
-              {...props}
-              name="asOf"
-              defaultValue={asOf.toISO()}
-              max={today.toISO()}
-            />
-          )}
-        </Field>
-        <Button type="submit" variant="outline">
-          Show that date
-        </Button>
-        {query.asOf && (
-          <Link href={`/accounts/${accountId}`} className="text-xs text-(--fg-secondary) hover:underline">
-            Back to latest
-          </Link>
-        )}
-      </form>
-
-      <BalanceChart points={points} currency={account.currency.code} />
-
-      <div className="flex flex-wrap gap-2">
+        </div>
+        <div className={styles.actions}>
+          <Link href="/accounts" className={styles.backLink}>← All accounts</Link>
+          <Button asChild variant="outline" size="sm">
+            <Link href={account.isClosed ? "/imports" : `/imports?account=${account.id.value}#upload`}>
+              <Upload className="h-3.5 w-3.5" aria-hidden />
+              {freshness.source === "sync" ? "Imports & sync" : "Import a statement"}
+            </Link>
+          </Button>
       {!account.isClosed && (
         <FormModal label="Reconcile" title="Reconcile against a statement" description="See the difference from your bank. Nothing is changed." closeOnSave={false}>
         <ReconcilePanel
@@ -308,7 +259,7 @@ export default async function Page({
                     name="institution"
                     defaultValue={account.institution ?? ""}
                     kinds={["BANK", "WALLET"]}
-                    placeholder="HDFC Bank"
+                    placeholder="Bank or wallet name"
                   />
                 )}
               </Field>
@@ -394,29 +345,115 @@ export default async function Page({
           />
         </FormModal>
       )}
-      </div>
+          {!account.isSystem && (
+            <AccountResetMenu
+              target={{
+                id: account.id.value,
+                name: account.displayName,
+                imports: Number(importSummary?.imports ?? 0),
+                importedEntries: Number(importSummary?.importedEntries ?? 0),
+              }}
+            />
+          )}
+        </div>
+      </header>
+
+      {/* ── Coverage gaps: above the balance they qualify (DESIGN.md §9a) ── */}
+      {coverage.firstStatementOn && (
+        <GapNoticeView notice={newAccountNotice(coverage.firstStatementOn)} />
+      )}
+      {coverage.gaps.map((gap) => {
+        const notice = gapNotice(gap);
+        return notice ? <GapNoticeView key={gap.resumesOn.toISO()} notice={notice} /> : null;
+      })}
+
+      <section className={styles.hero} aria-label="Balance">
+        <div className={styles.heroMain}>
+          <span className={styles.eyebrow}>Balance as at {dayLabel(asOf)}</span>
+          <p className={`${styles.balance} ${styles.num}`}>{rupee(balance)}</p>
+          <p className={styles.sub}>
+            {insights && (
+              <span className={change90 < 0n ? styles.down : change90 > 0n ? styles.up : undefined}>
+                {change90 > 0n ? "▲ " : change90 < 0n ? "▼ " : ""}
+                {signed(Money.fromMinor(change90, account.currency))} in 90 days
+              </span>
+            )}
+            {insights && <span>Lowest {money(insights.low90)}</span>}
+            {headroom !== null && (
+              <span className={headroom < 0n ? styles.down : undefined}>
+                {headroom < 0n ? "Below" : "Above"} minimum by {rupee(Money.fromMinor(headroom < 0n ? -headroom : headroom, account.currency))}
+              </span>
+            )}
+            <span className={styles.muted}>{postingCount} entries</span>
+          </p>
+          <form method="get" className={styles.asOf}>
+        <Field name="balanceAsOf" label="Balance as at">
+          {(props) => (
+            <DatePicker
+              {...props}
+              name="asOf"
+              defaultValue={asOf.toISO()}
+              max={today.toISO()}
+            />
+          )}
+        </Field>
+        <Button type="submit" variant="outline">
+          Show that date
+        </Button>
+        {query.asOf && (
+          <Link href={`/accounts/${accountId}`} className="text-xs text-(--fg-secondary) hover:underline">
+            Back to latest
+          </Link>
+        )}
+      </form>
+          <BalanceChart points={points} currency={account.currency.code} />
+        </div>
+        <ul className={styles.rail}>
+          <li>
+            <span className={styles.eyebrow}>Money in</span>
+            <span className={`${styles.railValue} ${styles.num}`}>{rupee(thisMonth.moneyIn)}</span>
+            <span className={styles.railNote}>{monthLabel(asOf)}</span>
+          </li>
+          <li>
+            <span className={styles.eyebrow}>Money out</span>
+            <span className={`${styles.railValue} ${styles.num}`}>{rupee(thisMonth.moneyOut)}</span>
+            <span className={styles.railNote}>{monthLabel(asOf)}</span>
+          </li>
+          <li>
+            <span className={styles.eyebrow}>Kept</span>
+            <span className={`${styles.railValue} ${styles.num}`}>
+              {insights?.current.keptShare == null ? "—" : `${Math.round(insights.current.keptShare * 100)}%`}
+            </span>
+            <span className={styles.railNote}>Of money in from outside</span>
+          </li>
+        </ul>
+      </section>
+
+      <HealthStrip accountId={account.id.value} report={health} />
+
+      {insights && <FlowInsights insights={insights} currency={account.currency} />}
 
       {/* ── This account's ledger ───────────────────────────────────────── */}
       <Panel
         title="Transactions"
       >
 
-        {ledger.transactions.length === 0 ? (
+        {pageRows.length === 0 ? (
           <>
             {filters}
             <Banner
               title={
-                query.q
-                  ? "Nothing matches that search"
-                  : month
-                    ? `No transactions in ${monthTitle(month)}`
-                    : "No transactions yet"
+                ledger.length > 0
+                  ? "Nothing matches these filters"
+                  : allMonths
+                    ? "No transactions yet"
+                    : `No transactions in ${monthTitle(month)}`
               }
             >
               <p>
-                {query.q || month ? (
-                  <Link href={pageHref(accountId, { asOf: query.asOf }, 0)} className="hover:underline">
-                    Show all transactions
+                {!allMonths || ledger.length > 0 ? (
+                  <Link href={pageHref(accountId, { asOf: query.asOf, month: "all" }, 0)} className="hover:underline">
+                    Show all months, no filters
                   </Link>
                 ) : (
                   "Import a statement to fill this account in."
@@ -429,23 +466,23 @@ export default async function Page({
             <TransactionList
               accountId={account.id.value}
               toolbar={filters}
-              days={groupByDay(ledger.transactions, account.id, account.currency, byId, today.toISO())}
+              days={groupByDay(pageRows, account.id, account.currency, byId, today.toISO(), listOrder, criteria.sort === "largest" ? "Largest first" : "Smallest first")}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border) pt-3">
               <p className="text-xs text-(--fg-muted)">
-                <span className="tabular-nums text-(--fg-secondary)">{ledger.totalCount}</span> transaction
-                {ledger.totalCount === 1 ? "" : "s"} · page {page + 1} of {pageCount}
+                <span className="tabular-nums text-(--fg-secondary)">{totalCount}</span> transaction
+                {totalCount === 1 ? "" : "s"} · page {page + 1} of {pageCount}
               </p>
               <div className="flex gap-2">
                 {page > 0 && (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={pageHref(accountId, { ...query, month }, page - 1)}>Previous</Link>
+                    <Link href={pageHref(accountId, query, page - 1)}>Previous</Link>
                   </Button>
                 )}
                 {page < pageCount - 1 && (
                   <Button asChild variant="ghost" size="sm">
-                    <Link href={pageHref(accountId, { ...query, month }, page + 1)}>Next</Link>
+                    <Link href={pageHref(accountId, query, page + 1)}>Next</Link>
                   </Button>
                 )}
               </div>
@@ -454,12 +491,31 @@ export default async function Page({
         )}
       </Panel>
 
-      {/* ── Danger zone ─────────────────────────────────────────────────── */}
+      {/* ── Settings ────────────────────────────────────────────────────── */}
       {!account.isSystem && (
-        <Panel
-          title="Closing and deleting"
-          description="Closing can be undone. Deleting cannot, so close it first."
-        >
+        <section className={styles.settings} aria-label="Account settings">
+          <div className={styles.setting}>
+            <span className={styles.eyebrow}>Account details</span>
+            <dl className={styles.dl}>
+              <dt>Kind</dt><dd>{kindLabel(account.subtype)}</dd>
+              <dt>Provider</dt><dd>{account.institution ?? "—"}</dd>
+              <dt>Ending</dt><dd>{account.accountNumberSuffix ?? "—"}</dd>
+              <dt>Minimum</dt>
+              <dd className={styles.num}>
+                {minBalanceMinor === null ? "None set" : rupee(Money.fromMinor(minBalanceMinor, account.currency))}
+              </dd>
+            </dl>
+          </div>
+          <div className={styles.setting}>
+            <span className={styles.eyebrow}>Statement password</span>
+            <StatementPassword
+              accountId={account.id.value}
+              info={await statementPasswordInfo(userId, account.id.value)}
+            />
+          </div>
+          <div className={`${styles.setting} ${styles.settingDanger}`}>
+            <span className={styles.eyebrow}>Closing and deleting</span>
+            <p className={styles.empty}>Closing can be undone. Deleting cannot, so close it first.</p>
           <div className="flex flex-wrap gap-3">
             {!account.isClosed && closeBlocked && (
               <p className="self-center text-xs text-(--fg-muted)" role="note">
@@ -532,21 +588,24 @@ export default async function Page({
               </p>
             )}
           </div>
-        </Panel>
+          </div>
+        </section>
       )}
+      </div>
     </PageShell>
   );
 }
 
 function pageHref(
   accountId: string,
-  query: { asOf?: string; q?: string; month?: string },
+  query: Record<string, string | undefined>,
   page: number,
 ): string {
   const params = new URLSearchParams();
-  if (query.asOf) params.set("asOf", query.asOf);
-  if (query.q) params.set("q", query.q);
-  if (query.month) params.set("month", query.month);
+  for (const key of ["asOf", "month", "q", "dir", "sort", "src", "cat", "min", "max"]) {
+    const value = query[key];
+    if (value) params.set(key, value);
+  }
   if (page > 0) params.set("page", String(page));
   const suffix = params.toString();
   return suffix ? `/accounts/${accountId}?${suffix}` : `/accounts/${accountId}`;
@@ -566,6 +625,7 @@ async function monthTransactions(
   userId: Awaited<ReturnType<typeof currentUserId>>,
   accountId: AccountId,
   range: DateRange,
+  search?: string,
 ): Promise<Transaction[]> {
   const { repositories } = services();
   const all: Transaction[] = [];
@@ -574,6 +634,7 @@ async function monthTransactions(
     const batch = await repositories.journal.find(userId, {
       accountIds: [accountId],
       range,
+      search,
       limit: Count(size),
       offset: Count(offset),
     });

@@ -1,3 +1,8 @@
+import { AccountClosure, AccountDetailsUpdate, AccountHistoryPurge, BulkAccountClosure, EmptyAccountRemoval } from "@/app/account-lifecycle.usecases";
+import { AccountClosurePolicy, OpeningBalanceDatePolicy } from "@/domain/account-closure";
+import { AccountFreshnessPolicy } from "@/domain/account-reset";
+import { CoverageMonthClassifier } from "@/domain/banking";
+import { DrizzleAccountLifecycleStore } from "./account-lifecycle-store";
 import { LinkWalletDepositPayments, ListDepositSplits, ListDepositWalletStatus, SetDepositSplit } from "@/app/deposit-wallet-bridge.usecases";
 import { GadgetCommands, GadgetsQuery } from "@/app/gadgets.usecases";
 import { DrizzleGadgetRepository, DrizzleGadgetWriter } from "./gadgets-store";
@@ -97,6 +102,8 @@ import { catalogAt, catalogChoices, findCatalogCard, suggestCatalogCardFor } fro
 import { ClearAccountImports, DeleteAccount, PreviewAccountReset } from "@/app/account-reset.usecases";
 import { DrizzleAccountResetStore } from "@/infra/account-reset-store";
 import { DrizzleAccountAnalyticsQuery } from "@/infra/account-analytics";
+import { AccountDetailInsights } from "@/app/account-detail-insights.usecases";
+import { AccountLedgerFilter } from "@/domain/account-ledger-filter";
 import { ChangeCareerRecordState, GetCareerTimeline, SaveEmployment, SaveRevision } from "@/app/compensation.usecases";
 import { DrizzleCompensationRepository, DrizzleCompensationWriter } from "@/infra/compensation-store";
 import { MoneyFlowQuery } from "@/app/money-flow.usecases";
@@ -487,6 +494,9 @@ export const services = cache(() => {
   const movements = new DrizzleAccountMovementQuery(db);
   const recomputeAdjustments = new RecomputeBalanceAdjustments(accounts, imports, movements, journal, clock);
   const accountResetStore = new DrizzleAccountResetStore(db, clock);
+  const lifecycleStore = new DrizzleAccountLifecycleStore(db, clock);
+  const closurePolicy = new AccountClosurePolicy();
+  const istToday = () => CalendarDate.parse(clock.today());
   const clearAccountImports = new ClearAccountImports(accounts, accountResetStore, new UndoImport(imports, journal, clock), recomputeAdjustments);
   const zerodhaCatalog = zerodhaAuthorization
     ? new ZerodhaInstrumentCsvMapping(http, () => clock.now(), {
@@ -863,7 +873,21 @@ export const services = cache(() => {
     },
     /** Accounts-page analytics reads + owner-entered minimum balance (accounts-analytics.md). */
     accountAnalytics: new DrizzleAccountAnalyticsQuery(db),
+    accountDetailInsights: new AccountDetailInsights(new DrizzleAccountAnalyticsQuery(db)),
     /** Clear imported data / delete account / import freshness (account-reset-and-import-freshness). */
+    /** Account lifecycle writes, each one transaction with audit (money-pages-v3-redesign 1.1). */
+    accountLifecycle: {
+      closurePolicy,
+      freshnessPolicy: new AccountFreshnessPolicy(),
+      coverageMonths: new CoverageMonthClassifier(),
+      ledgerFilter: new AccountLedgerFilter(),
+      openingDatePolicy: new OpeningBalanceDatePolicy(),
+      updateDetails: new AccountDetailsUpdate(lifecycleStore),
+      closure: new AccountClosure(lifecycleStore, closurePolicy, istToday),
+      bulkClosure: new BulkAccountClosure(lifecycleStore, closurePolicy, istToday),
+      removeEmpty: new EmptyAccountRemoval(lifecycleStore, closurePolicy, () => clock.now()),
+      purgeHistory: new AccountHistoryPurge(lifecycleStore, closurePolicy, () => clock.now()),
+    },
     accountReset: {
       preview: new PreviewAccountReset(accounts, accountResetStore),
       clearImports: clearAccountImports,

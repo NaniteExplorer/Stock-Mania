@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Currency, Money } from "@/core/money";
 import { formatMoney } from "@/ui/format";
 import styles from "@/ui/accounts/analytics.module.css";
+import v3 from "@/ui/accounts/accounts-v3.module.css";
 import { RANGES, type AccountsAnalyticsView, type RangeKey } from "@/app/account-analytics.usecases";
 import { BalanceOverTime, CashFlowChart } from "./analytics-charts";
 import { TrackCommitment } from "./track-commitment";
@@ -62,16 +63,6 @@ function Card({ id, eyebrow, title, children, wide }: { id: string; eyebrow: str
   );
 }
 
-function Tile({ eyebrow, value, sub, tone }: { eyebrow: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "up" | "down" | "warn" }) {
-  return (
-    <div className={styles.tile}>
-      <p className={styles.eyebrow}>{eyebrow}</p>
-      <p className={`${styles.tileValue} ${styles.num} ${tone ? styles[tone] : ""}`}>{value}</p>
-      {sub && <p className={styles.tileSub}>{sub}</p>}
-    </div>
-  );
-}
-
 /** Offers a detected payment as a commitment. `commitments` is null when they could not be read, so nothing is offered twice. */
 function RecurringCommitment({ recurring, commitments }: { recurring: AccountsAnalyticsView["recurring"][number]; commitments: readonly TrackedCommitment[] | null }) {
   const draft = draftFrom(recurring);
@@ -82,7 +73,101 @@ function RecurringCommitment({ recurring, commitments }: { recurring: AccountsAn
   </span>;
 }
 
-export function AccountsAnalytics({ view, query, commitments = null }: { view: AccountsAnalyticsView; query: Record<string, string | undefined>; commitments?: readonly TrackedCommitment[] | null }) {
+function Cluster({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
+  return (
+    <div className={v3.cluster}>
+      <div className={v3.clusterHead}>
+        <h3 className={v3.clusterTitle}>{title}</h3>
+        <span className={v3.clusterSub}>{sub}</span>
+      </div>
+      <div className={v3.clusterItems}>{children}</div>
+    </div>
+  );
+}
+
+function Lens({ eyebrow, value, sub, tone, meter, tag }: { eyebrow: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "up" | "down" | "warn"; meter?: number | null; tag?: string }) {
+  return (
+    <div className={v3.lens}>
+      <p className={styles.eyebrow}>{eyebrow}</p>
+      <p className={`${v3.lensValue} ${styles.num} ${tone ? styles[tone] : ""}`}>{value}</p>
+      {meter !== undefined && meter !== null && <Bar share={meter} />}
+      {tag && <span className={v3.tagClean}>{tag}</span>}
+      {sub && <p className={styles.tileSub}>{sub}</p>}
+    </div>
+  );
+}
+
+/** In / Out / Kept over the cash-flow window, as computed by the use case. */
+function CashFlowTotals({ totals }: { totals: AccountsAnalyticsView["cashFlowTotals"] }) {
+  const kept = totals.keptShare;
+  return (
+    <div className={v3.cfTotals}>
+      <div><p className={styles.eyebrow}>In</p><p className={`${v3.cfValue} ${styles.num}`}>{m0(totals.in)}</p></div>
+      <div><p className={styles.eyebrow}>Out</p><p className={`${v3.cfValue} ${styles.num}`}>{m0(totals.out)}</p></div>
+      <div><p className={styles.eyebrow}>Kept</p><p className={`${v3.cfValue} ${styles.num} ${kept !== null && kept < 0 ? styles.down : styles.up}`}>{pct(kept)}</p></div>
+    </div>
+  );
+}
+
+/** Segments sized by weight, filled by score; the centre shows the score. */
+function HealthRing({ score, parts }: { score: number | null; parts: AccountsAnalyticsView["health"]["parts"] }) {
+  const r = 44;
+  const c = 2 * Math.PI * r;
+  const totalWeight = parts.reduce((a, p) => a + p.weight, 0) || 1;
+  const gap = 2;
+  const lengths = parts.map((p) => (p.weight / totalWeight) * c);
+  const arcs = parts.map((p, i) => {
+    const start = lengths.slice(0, i).reduce((a, l) => a + l, 0);
+    const length = Math.max(0, lengths[i] - gap);
+    return { key: p.part, start, length, fill: p.score === null ? 0 : (length * p.score) / 100, na: p.score === null };
+  });
+  return (
+    <svg className={v3.ring} viewBox="0 0 120 120" role="img" aria-label={`Money health ${score ?? "not available"} of 100`}>
+      <g transform="rotate(-90 60 60)">
+        {arcs.map((a) => (
+          <g key={a.key}>
+            <circle cx="60" cy="60" r={r} className={a.na ? v3.ringNa : v3.ringTrack} strokeDasharray={`${a.length} ${c}`} strokeDashoffset={-a.start} />
+            {a.fill > 0 && <circle cx="60" cy="60" r={r} className={v3.ringFill} strokeDasharray={`${a.fill} ${c}`} strokeDashoffset={-a.start} />}
+          </g>
+        ))}
+      </g>
+      <text x="60" y="64" textAnchor="middle" className={v3.ringScore}>{score ?? "—"}</text>
+      <text x="60" y="80" textAnchor="middle" className={v3.ringMax}>of 100</text>
+    </svg>
+  );
+}
+
+/** One account's month: average so far, projected month-end average, and the needed minimum. */
+function MinimumStrip({ entry }: { entry: AccountsAnalyticsView["mab"][number] }) {
+  const values = [entry.mabSoFar, entry.projected, entry.minBalance ?? "0"].map((v) => Number(v));
+  const max = Math.max(...values, 1) * 1.15;
+  const at = (minor: string) => Math.max(0, Math.min(100, (Number(minor) / max) * 100));
+  const short = entry.shortfall !== "0";
+  return (
+    <li className={v3.mabItem}>
+      <div className={v3.mabHead}>
+        <span className={v3.mabName}>{entry.name}</span>
+        <span className={`${styles.num} ${v3.mabValue} ${short ? styles.down : ""}`}>
+          {entry.minBalance === null ? m0(entry.projected) : short ? `Short ${m0(entry.shortfall)}` : m0(entry.projected)}
+          <span className={v3.mabUnit}>{entry.minBalance === null || short ? "" : " projected"}</span>
+        </span>
+      </div>
+      <svg className={v3.mabBar} viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden>
+        <rect x="0" y="4" width="100" height="2" className={v3.mabTrack} />
+        <rect x="0" y="4" width={at(entry.mabSoFar).toFixed(1)} height="2" className={short ? v3.mabFillShort : v3.mabFill} />
+        {entry.minBalance !== null && <rect x={(at(entry.minBalance) - 0.3).toFixed(1)} y="0" width="0.6" height="10" className={v3.mabNeed} />}
+        <rect x={(at(entry.projected) - 1).toFixed(1)} y="3" width="2" height="4" className={v3.mabProj} />
+      </svg>
+      <div className={v3.mabMeta}>
+        <span>Average so far {m0(entry.mabSoFar)}</span>
+        <span>{entry.minBalance === null ? "No minimum set" : `Needs ${m0(entry.minBalance)}`}</span>
+      </div>
+      {entry.topUpPerDay && <p className={v3.mabHint}>Keep {m0(entry.topUpPerDay)} more for the remaining days.</p>}
+    </li>
+  );
+}
+
+export function AccountsAnalytics({ view, query, commitments = null, accountsSlot = null }: { view: AccountsAnalyticsView; query: Record<string, string | undefined>; commitments?: readonly TrackedCommitment[] | null; /** The account list, placed after the core analytics and before "More analysis". */ accountsSlot?: React.ReactNode }) {
   if (view.accounts.length === 0) {
     return (
       <section className={styles.emptyCard} aria-labelledby="an-empty">
@@ -117,22 +202,90 @@ export function AccountsAnalytics({ view, query, commitments = null }: { view: A
         </p>
       </Card>
 
+      <section className={v3.clusters} id="an-keys" aria-labelledby="an-keys-title">
+        <div className={v3.sectionHead}>
+          <h2 id="an-keys-title" className={v3.h2}>Key numbers</h2>
+          <span className={v3.h2sub}>grouped by what they tell you</span>
+        </div>
+        <div className={v3.clusterGrid}>
+          <Cluster title="Cushion" sub="How long your money lasts">
+            <Lens eyebrow="Cash runway" value={view.runwayMonths === null ? "—" : `${view.runwayMonths.toFixed(1)} mo`} meter={view.runwayMonths === null ? null : Math.min(1, view.runwayMonths / 12)} sub="Balance ÷ avg monthly out, last 6 full months" tone={view.runwayMonths !== null && view.runwayMonths < 3 ? "warn" : undefined} />
+            <Lens eyebrow="Idle cash" value={m0(view.insights.idleCash)} sub="Above 6 months of average spending, earning nothing" />
+            <Lens eyebrow="Avg daily balance" value={m0(view.insights.avgDailyBalance)} sub="Last 90 days, all accounts" />
+          </Cluster>
+          <Cluster title="Flow" sub="What comes in and goes out">
+            <Lens eyebrow="Savings rate · 12M" value={pct(view.insights.savingsRate12m)} meter={view.insights.savingsRate12m === null ? null : Math.max(0, Math.min(1, view.insights.savingsRate12m))} sub="Net ÷ money in" />
+            <Lens
+              eyebrow={`Spending pace · day ${view.pace.day}`}
+              value={m0(view.pace.monthToDate)}
+              sub={<>{view.pace.change === null ? "Nothing spent by this day last month" : <span className={view.pace.change > 0 ? styles.down : styles.up}>{view.pace.change > 0 ? "▲" : "▼"} {pct(Math.abs(view.pace.change))}</span>}{view.pace.change === null ? "" : " vs same day last month"} · on pace for <span className={styles.num}>{m0(view.pace.projected)}</span></>}
+              tone={view.pace.change !== null && view.pace.change > 0.1 ? "warn" : undefined}
+            />
+            <Lens
+              eyebrow="Salary"
+              value={view.salary ? `Day ${view.salary.dayOfMonth}` : "Not detected"}
+              sub={view.salary ? `${m0(view.salary.typical)} typical · ${pct(view.salary.spent7)} gone in 7 days, ${pct(view.salary.spent15)} in 15` : "Needs a regular credit in two or more months"}
+            />
+          </Cluster>
+          <Cluster title="Leakage" sub="Money lost or left on the table">
+            <Lens eyebrow="Interest earned · 12M" value={m0(view.insights.interest12m)} sub={view.insights.interest12m === "0" && view.insights.idleCash !== "0" ? `Nothing booked to interest. The ${m0(view.insights.idleCash)} above could earn it.` : "Income:Investing:Interest"} tone={view.insights.interest12m === "0" ? undefined : "up"} />
+            <Lens
+              eyebrow="Charges & bounces · 12M"
+              value={m0(view.charges.combinedTotal)}
+              sub={`${view.charges.charges.count} charge${view.charges.charges.count === 1 ? "" : "s"} · ${view.charges.bounces.count} bounce${view.charges.bounces.count === 1 ? "" : "s"}`}
+              tone={view.charges.bounces.count > 0 ? "down" : undefined}
+              tag={view.charges.charges.count + view.charges.bounces.count === 0 ? "Clean" : undefined}
+            />
+          </Cluster>
+        </div>
+      </section>
+
       <div className={styles.grid2}>
         <Card id="an-cf" eyebrow="Last 12 months" title="Cash flow">
+          <CashFlowTotals totals={view.cashFlowTotals} />
           <CashFlowChart months={view.cashFlow} />
+          <p className={styles.note}>Transfers between your own accounts are left out.</p>
         </Card>
-        <Card id="an-share" eyebrow="Today" title="Account share">
-          <ul className={styles.list}>
-            {view.accounts.map((a, i) => (
-              <li key={a.id} className={styles.shareRow}>
-                <span className={styles.rowName}>{a.name}</span>
-                <span className={`${styles.num} ${styles.rowValue}`}>{m0(a.balance)}</span>
-                <span className={`${styles.num} ${styles.rowPct}`}>{pct(a.share)}</span>
-                <Bar share={a.share} hue={view.accounts.length > HUE.length && i >= HUE.length - 1 ? HUE.length - 1 : i} />
-              </li>
+        <Card id="an-health" eyebrow="Weights shown" title="Money health">
+          <div className={v3.healthBody}>
+            <HealthRing score={view.health.score} parts={view.health.parts} />
+            <ul className={v3.healthParts}>
+              {view.health.parts.map((p) => (
+                <li key={p.part}>
+                  <span className={v3.healthLabel}>{p.label}</span>
+                  <span className={`${v3.num} ${v3.healthWeight}`}>×{p.weight}</span>
+                  <span className={`${v3.num} ${v3.healthScore}`}>{p.score === null ? "n/a" : p.score}</span>
+                  <Bar share={p.score === null ? 0 : p.score / 100} tone={p.score === null ? "muted" : "accent"} />
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p className={styles.note}>
+            Ring segments are sized by weight and filled by score. Parts marked n/a have no data; their weight is spread over the rest.
+            {view.stability &&
+              ` Stability ${view.stability.score}: ${view.stabilityWeights.inflow} × steady income (CV ${view.stability.cvIn.toFixed(2)}) + ${view.stabilityWeights.outflow} × steady spending (CV ${view.stability.cvOut.toFixed(2)}) + ${view.stabilityWeights.positiveMonths} × ${view.stability.positiveMonths}/${view.stability.months} months net positive.`}
+          </p>
+        </Card>
+      </div>
+
+      <Card id="an-mab" eyebrow="This month" title="Minimum balance" wide>
+        {view.mab.length === 0 ? (
+          <p className={styles.note}>No bank accounts.</p>
+        ) : (
+          <ul className={v3.mabGrid}>
+            {view.mab.map((a) => (
+              <MinimumStrip key={a.accountId} entry={a} />
             ))}
           </ul>
-        </Card>
+        )}
+        <p className={styles.note}>◆ projected month-end average · │ needed minimum. Set a minimum on the account&apos;s page.</p>
+      </Card>
+
+      {accountsSlot}
+
+      <div className={v3.moreHead}>
+        <h2 className={v3.h2}>More analysis</h2>
+        <span className={v3.h2sub}>spending, repeats and cash</span>
       </div>
 
       <div className={styles.grid2}>
@@ -175,97 +328,6 @@ export function AccountsAnalytics({ view, query, commitments = null }: { view: A
               ))}
             </div>
           )}
-        </Card>
-      </div>
-
-      <section className={styles.tiles} aria-label="Insights">
-        <Tile eyebrow="Idle cash" value={m0(view.insights.idleCash)} sub="Above 6 months of average spending" />
-        <Tile eyebrow="Avg daily balance" value={m0(view.insights.avgDailyBalance)} sub="Last 90 days, all accounts" />
-        <Tile eyebrow="Interest earned · 12M" value={m0(view.insights.interest12m)} sub="Income:Investing:Interest" tone="up" />
-        <Tile eyebrow="Savings rate · 12M" value={pct(view.insights.savingsRate12m)} sub="Net ÷ money in" />
-        <Tile
-          eyebrow="Cash runway"
-          value={view.runwayMonths === null ? "—" : `${view.runwayMonths.toFixed(1)} mo`}
-          sub="Balance ÷ avg monthly out (last 6 complete months)"
-          tone={view.runwayMonths !== null && view.runwayMonths < 3 ? "warn" : undefined}
-        />
-        <Tile
-          eyebrow={`Spending pace · day ${view.pace.day}`}
-          value={m0(view.pace.monthToDate)}
-          sub={
-            <>
-              {view.pace.change === null ? "Nothing spent by this day last month" : `${view.pace.change >= 0 ? "+" : ""}${pct(view.pace.change)} vs same day last month`}
-              {" · on pace for "}<span className={styles.num}>{m0(view.pace.projected)}</span>
-            </>
-          }
-          tone={view.pace.change !== null && view.pace.change > 0.1 ? "warn" : undefined}
-        />
-        <Tile
-          eyebrow="Bank charges & bounces · 12M"
-          value={m0((BigInt(view.charges.charges.total) + BigInt(view.charges.bounces.total)).toString())}
-          sub={`${view.charges.charges.count} charge${view.charges.charges.count === 1 ? "" : "s"} · ${view.charges.bounces.count} bounce${view.charges.bounces.count === 1 ? "" : "s"}`}
-          tone={view.charges.bounces.count > 0 ? "down" : undefined}
-        />
-        <Tile
-          eyebrow="Salary"
-          value={view.salary ? `Day ${view.salary.dayOfMonth}` : "Not detected"}
-          sub={
-            view.salary
-              ? `${m0(view.salary.typical)} typical · spent ${pct(view.salary.spent7)} in 7 days, ${pct(view.salary.spent15)} in 15`
-              : "Needs a regular credit in two or more months"
-          }
-        />
-      </section>
-
-      <div className={styles.grid2}>
-        <Card id="an-health" eyebrow="Weights shown" title="Money health">
-          <p className={`${styles.score} ${styles.num}`}>
-            {view.health.score === null ? "—" : view.health.score}
-            <span className={styles.scoreMax}>/100</span>
-          </p>
-          <div className={styles.tableScroll} role="region" tabIndex={0} aria-label="Health score parts">
-          <Table className={styles.table}>
-            <TableCaption className={styles.srOnly}>Health score parts</TableCaption>
-            <TableHeader><TableRow><TableHead>Part</TableHead><TableHead>Weight</TableHead><TableHead>Score</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {view.health.parts.map((p) => (
-                <TableRow key={p.part}>
-                  <TableHead scope="row">{p.label}</TableHead>
-                  <TableCell className={styles.num}>{p.weight}</TableCell>
-                  <TableCell className={styles.num}>{p.score === null ? "n/a" : p.score}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          </div>
-          <p className={styles.note}>
-            Parts marked n/a have no data; their weight is spread over the rest.
-            {view.stability &&
-              ` Stability ${view.stability.score}: ${view.stabilityWeights.inflow} × steady income (CV ${view.stability.cvIn.toFixed(2)}) + ${view.stabilityWeights.outflow} × steady spending (CV ${view.stability.cvOut.toFixed(2)}) + ${view.stabilityWeights.positiveMonths} × ${view.stability.positiveMonths}/${view.stability.months} months net positive.`}
-          </p>
-        </Card>
-
-        <Card id="an-mab" eyebrow="This month" title="Minimum balance">
-          {view.mab.length === 0 ? (
-            <p className={styles.note}>No bank accounts.</p>
-          ) : (
-            <ul className={styles.list}>
-              {view.mab.map((a) => (
-                <li key={a.accountId} className={styles.moveRow}>
-                  <span className={styles.rowName}>{a.name}</span>
-                  <span className={`${styles.num} ${a.shortfall !== "0" ? styles.down : ""}`}>
-                    {a.minBalance === null ? m0(a.projected) : a.shortfall === "0" ? "On track" : `Short ${m0(a.shortfall)}`}
-                  </span>
-                  <span className={styles.rowMeta}>
-                    Average so far {m0(a.mabSoFar)} · projected {m0(a.projected)}
-                    {a.minBalance === null ? " · no minimum set" : ` · needs ${m0(a.minBalance)}`}
-                    {a.topUpPerDay && ` · keep ${m0(a.topUpPerDay)} more for the remaining days`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className={styles.note}>Set a minimum on the account&apos;s page.</p>
         </Card>
       </div>
 

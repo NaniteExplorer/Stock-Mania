@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
+import stateStyles from "@/ui/states/states.module.css";
 import { useFormStatus } from "react-dom";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -221,10 +221,13 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={disabled || pending}
+      aria-busy={pending || undefined}
       className={cn(
         tone === "primary" ? "btn-glow" : "ghost-btn",
         tone === "danger" && "text-(--loss)",
         "disabled:cursor-not-allowed disabled:opacity-50",
+        // Working: sink into the edge and stay readable (Loading states board).
+        pending && "translate-x-[2px] translate-y-[2px] disabled:opacity-80 cursor-progress",
         // Sizes whichever icon lands inside, the spinner included, so no call
         // site has to restate it.
         "[&>svg]:h-3.5 [&>svg]:w-3.5",
@@ -232,8 +235,17 @@ export function SubmitButton({
       )}
       {...rest}
     >
-      {pending ? <Loader2 className="animate-spin" aria-hidden /> : icon}
+      {pending ? <WorkingDots /> : icon}
       {children}
     </button>
+  );
+}
+
+/** Three square dots: the "working" state of a pressed button. */
+function WorkingDots() {
+  return (
+    <span className={stateStyles.dots} aria-hidden>
+      <i /><i /><i />
+    </span>
   );
 }

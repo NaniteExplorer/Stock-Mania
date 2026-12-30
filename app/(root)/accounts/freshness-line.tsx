@@ -5,6 +5,8 @@ import local from "@/ui/accounts/account-reset.module.css";
 export interface FreshnessLineView {
   label: string;
   stale: boolean;
+  /** Where coverage comes from: a Wallet sync or uploaded statements. */
+  source?: "sync" | "statement" | "none";
 }
 
 /**

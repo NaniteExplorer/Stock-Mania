@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { isListedAccount } from "@/ui/accounts/visible-accounts";
 import Link from "next/link";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
+import { AlertTriangle, Download } from "lucide-react";
 import { connection } from "next/server";
 import { CalendarDate, DateRange } from "@/core/time";
 import { todayInIST } from "@/core/time/today";
@@ -12,12 +12,12 @@ import { formatMoney } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import styles from "@/ui/accounts/accounts.module.css";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
-import AccountsTable, { type AccountGroupView } from "./accounts-table";
+import AccountCards, { type AccountGroupView } from "./_components/account-cards";
+import { AccountsHero } from "./_components/accounts-hero";
 import { AccountsToolbar } from "./accounts-toolbar";
 import { AddAccountButton, AddAccountProvider, AddAccountStatus } from "./add-account-sheet";
 import { groupByKind } from "./accounts-view";
 import { ACCOUNT_KINDS, kindLabel, totalsByCurrency } from "./kinds";
-import { describeFreshness } from "@/domain/account-reset";
 import { buildAccountsAnalytics, parseRange } from "@/app/account-analytics.usecases";
 import { AccountsAnalytics } from "./analytics-sections";
 import type { TrackedCommitment } from "./recurring-commitment";
@@ -120,6 +120,8 @@ export default async function Page({
     .filter((pending): pending is NonNullable<typeof pending> => pending !== null);
 
   const needle = (filters.q ?? "").trim().toLowerCase();
+  const freshnessPolicy = services().accountLifecycle.freshnessPolicy;
+  const freshnessOf = (accountId: string) => freshnessPolicy.describe(importSummaries.get(accountId), todayIst);
   const rows = positions
     .filter((position) => {
       const account = position.asset.account;
@@ -153,8 +155,10 @@ export default async function Page({
         balance: formatMoney(position.balance),
         imports: Number(importSummaries.get(account.id.value)?.imports ?? 0),
         importedEntries: Number(importSummaries.get(account.id.value)?.importedEntries ?? 0),
-        freshness: describeFreshness(importSummaries.get(account.id.value), todayIst),
+        freshness: freshnessOf(account.id.value),
+        daysBehind: freshnessOf(account.id.value).daysBehind,
         sparkline: analytics?.sparklines[account.id.value],
+        change: analytics?.sparkChange[account.id.value],
         // Used for grouping and subtotals on the server; never sent to the client.
         subtype: account.subtype ?? null,
         balanceMoney: position.balance,
@@ -181,11 +185,44 @@ export default async function Page({
     kind: group.kind,
     label: group.label,
     subtotal: group.subtotal,
-    rows: group.rows.map(({ subtype: _subtype, balanceMoney: _balanceMoney, ...row }) => row),
+    rows: group.rows.map(({ balanceMoney: _balanceMoney, ...row }) => row),
   }));
+  // The open account furthest behind on statements, once past the stale line.
+  const attention = rows
+    .filter((row) => !row.isClosed && row.freshness.stale && row.daysBehind !== null)
+    .sort((a, b) => (b.daysBehind ?? 0) - (a.daysBehind ?? 0))
+    .map((row) => ({ accountId: row.id, name: row.name, daysBehind: row.daysBehind ?? 0 }))[0] ?? null;
   const moneyIn = thisMonth?.income ?? Money.zero();
   const moneyOut = thisMonth?.expense ?? Money.zero();
   const todayIso = todayInIST().toISO();
+
+  const accountList = (
+    <>
+      <div className={styles.listHead}>
+        <h2 className={styles.listTitle}>Your accounts</h2>
+        <span className={styles.listSub}>{openPositions.length} open</span>
+      </div>
+      <AccountsToolbar
+        key={filters.q ?? ""}
+        filters={filters}
+        kinds={[{ value: "", label: "Any kind" }, ...ACCOUNT_KINDS]}
+      />
+      {groups.length === 0 ? (
+        <section className={styles.empty}>
+          <h2>Nothing matches</h2>
+          <p>No account fits these filters.</p>
+          <div className={styles.emptyActions}>
+            <Link href="/accounts" className={styles.ghostBtn}>
+              Clear filters
+            </Link>
+            <AddAccountButton />
+          </div>
+        </section>
+      ) : (
+        <AccountCards groups={groups} />
+      )}
+    </>
+  );
 
   return (
     <PageShell>
@@ -206,37 +243,18 @@ export default async function Page({
           />
           <AddAccountStatus />
 
-          <section className={styles.summary} aria-label="Summary">
-            <div className={styles.hero}>
-              <p className={styles.eyebrow}>Total balance</p>
-              <span className={`${styles.heroValue} ${styles.num}`}>{formatMoney(totalOpen)}</span>
-              {totals.others.length > 0 && (
-                <span className={styles.statSub}>
-                  Also held, not converted:{" "}
-                  <span className={styles.num}>{totals.others.map((money) => formatMoney(money)).join(" · ")}</span>
-                </span>
-              )}
-            </div>
-            <div>
-              <p className={styles.eyebrow}>Active</p>
-              <span className={`${styles.statValue} ${styles.num}`}>{openPositions.length.toLocaleString("en-IN")}</span>
-              <span className={styles.statSub}>{openPositions.length === 1 ? "account" : "accounts"}</span>
-            </div>
-            <div>
-              <p className={styles.eyebrow}>In this month</p>
-              <span className={`${styles.statValue} ${styles.num} ${styles.up}`}>
-                <ArrowUpRight size={16} aria-hidden /> +{formatMoney(moneyIn.abs())}
-              </span>
-              <span className={styles.statSub}>Transfers between your accounts excluded</span>
-            </div>
-            <div>
-              <p className={styles.eyebrow}>Out this month</p>
-              <span className={`${styles.statValue} ${styles.num} ${styles.down}`}>
-                <ArrowDownRight size={16} aria-hidden /> −{formatMoney(moneyOut.abs())}
-              </span>
-              <span className={styles.statSub}>Transfers between your accounts excluded</span>
-            </div>
-          </section>
+          <AccountsHero
+            total={totalOpen}
+            othersLabel={totals.others.length > 0 ? totals.others.map((money) => formatMoney(money)).join(" · ") : null}
+            openCount={openPositions.length}
+            moneyIn={moneyIn}
+            moneyOut={moneyOut}
+            net={analytics ? { thisMonth: analytics.thisMonth.net, lastMonth: analytics.thisMonth.lastMonthNet } : null}
+            shares={analytics?.accounts.map((a) => ({ id: a.id, name: a.name, balance: a.balance, share: a.share })) ?? []}
+            healthScore={analytics?.health.score ?? null}
+            attention={attention}
+            idleCash={analytics?.insights.idleCash ?? null}
+          />
 
           {pendingImports.length > 0 && (
             <section className={styles.notice}>
@@ -274,7 +292,6 @@ export default async function Page({
             </section>
           )}
 
-          {positions.length > 0 && analytics && <AccountsAnalytics view={analytics} query={filters} commitments={commitments} />}
           {positions.length > 0 && !analytics && (
             <p className={styles.analyticsUnavailable} role="status">Analytics are unavailable right now. Your accounts below are unaffected.</p>
           )}
@@ -287,28 +304,10 @@ export default async function Page({
                 <AddAccountButton big />
               </div>
             </section>
+          ) : analytics ? (
+            <AccountsAnalytics view={analytics} query={filters} commitments={commitments} accountsSlot={accountList} />
           ) : (
-            <>
-              <AccountsToolbar
-                key={filters.q ?? ""}
-                filters={filters}
-                kinds={[{ value: "", label: "Any kind" }, ...ACCOUNT_KINDS]}
-              />
-              {groups.length === 0 ? (
-                <section className={styles.empty}>
-                  <h2>Nothing matches</h2>
-                  <p>No account fits these filters.</p>
-                  <div className={styles.emptyActions}>
-                    <Link href="/accounts" className={styles.ghostBtn}>
-                      Clear filters
-                    </Link>
-                    <AddAccountButton />
-                  </div>
-                </section>
-              ) : (
-                <AccountsTable groups={groups} />
-              )}
-            </>
+            accountList
           )}
         </AddAccountProvider>
       </div>

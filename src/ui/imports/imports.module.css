@@ -87,8 +87,10 @@
 .cellOn { color: var(--accent); }
 .cellOff { color: var(--fg-muted); }
 .cellPending { color: var(--warn); }
-/* Months filled only by Wallet sync: same family as imported, lower weight — a statement is still missing. */
-.cellSynced { color: var(--accent); opacity: .55; }
+/* Months covered by Wallet sync: a green tick, distinct from a statement's lime square. */
+.cellSynced { color: var(--gain, #06c270); font-weight: 800; }
+/* Inside a linked account's sync span with no entries: covered, just quiet. */
+.cellQuiet { color: var(--gain, #06c270); opacity: .5; }
 .cellFuture { color: var(--fg-disabled); }
 .cellSelected { outline: 1px solid var(--fg); }
 

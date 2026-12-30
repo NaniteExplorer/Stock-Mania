@@ -7,8 +7,13 @@ import { Currency, Money } from "@/core/money";
 import { CalendarDate } from "@/core/time";
 import { SystemClock } from "@/core/kernel";
 import {
-  ACCOUNT_KINDS, closeRefusal, isAccountKind, kindLabel, openingDateError, totalsByCurrency,
+  ACCOUNT_KINDS, isAccountKind, kindLabel, totalsByCurrency,
 } from "../app/(root)/accounts/kinds";
+import { AccountClosurePolicy, OpeningBalanceDatePolicy } from "../src/domain/account-closure";
+const closurePolicy = new AccountClosurePolicy();
+const datePolicy = new OpeningBalanceDatePolicy();
+const closeRefusal = (name: string, balance: Money) => closurePolicy.closeRefusal(name, balance);
+const openingDateError = (value: string, today: CalendarDate) => datePolicy.error(value, today);
 import { check, checkDeep, checkTrue, done, section } from "./harness";
 
 section("one kind map, stored values unchanged");
@@ -37,7 +42,7 @@ check("zero closes", closeRefusal("HDFC", Money.zero()), null);
 checkTrue("positive refused", (closeRefusal("HDFC", Money.fromRupees("1")) ?? "").includes("HDFC still holds a balance"));
 checkTrue("negative refused", closeRefusal("HDFC", Money.fromRupees("-1")) !== null);
 const actions = readFileSync("app/(root)/accounts/actions.ts", "utf8");
-check("close and bulk close both check the balance", actions.match(/closeRefusal\(account\.displayName/g)?.length, 2);
+check("close and bulk close both go through the transactional lifecycle use cases", ["accountLifecycle.closure.close(", "accountLifecycle.bulkClosure.execute("].every((needle) => actions.includes(needle)), true);
 
 section("opening balance date");
 const today = CalendarDate.parse("2026-12-11");

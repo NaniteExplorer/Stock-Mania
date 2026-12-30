@@ -874,3 +874,8 @@
   color: rgba(255, 255, 255, 0.6);
   font-size: 13px;
 }
+
+/* v3 list heading (money-pages-v3-redesign 1.4) */
+.listHead { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; padding-top: 24px; border-top: 1px solid var(--pop-line); }
+.listTitle { margin: 0; font-size: 16px; font-weight: 800; color: var(--pop-t9); letter-spacing: 0.2px; }
+.listSub { font-size: 13px; color: var(--pop-t5); }

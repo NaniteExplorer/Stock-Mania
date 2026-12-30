@@ -6,7 +6,10 @@ import { Currency, Money } from "@/core/money";
 import { AccountId } from "@/domain/accounts";
 import { Posting, type Transaction } from "@/domain/transactions";
 import { accountMonthFlows } from "../app/(root)/accounts/[accountId]/month-flows";
-import { closeRefusal, kindLabel } from "../app/(root)/accounts/kinds";
+import { kindLabel } from "../app/(root)/accounts/kinds";
+import { AccountClosurePolicy } from "../src/domain/account-closure";
+const closurePolicy = new AccountClosurePolicy();
+const closeRefusal = (name: string, balance: Money) => closurePolicy.closeRefusal(name, balance);
 import { check, done, section } from "./harness";
 
 const inr = Currency.of("INR");

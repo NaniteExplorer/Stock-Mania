@@ -1428,6 +1428,43 @@ export interface ImportCoverageCell {
   readonly skipped: Count;
 }
 
+/** What one month square on /imports means. */
+export type CoverageMonthState = "imported" | "synced" | "syncedQuiet" | "staged" | "missing";
+
+/** The Wallet sync span of a linked account: first entry Wallet sent to the last sync. */
+export interface WalletSyncSpan {
+  readonly firstEntryOn: CalendarDate;
+  readonly lastSyncedOn: CalendarDate;
+}
+
+/**
+ * Classifies a month square (money-pages-v3-redesign §5). A statement wins; then
+ * Wallet entries; then staged rows. A month with no entries inside a linked
+ * account's sync span is "synced, nothing happened", not a gap: Wallet already
+ * reported everything up to its last sync.
+ */
+export class CoverageMonthClassifier {
+  classify(
+    cell: Pick<ImportCoverageCell, "rows" | "synced" | "staged"> | undefined,
+    year: Ordinal,
+    month: Ordinal,
+    span: WalletSyncSpan | null,
+  ): CoverageMonthState {
+    if (cell && Number(cell.rows) > 0) return "imported";
+    if (cell && Number(cell.synced) > 0) return "synced";
+    if (cell && Number(cell.staged) > 0) return "staged";
+    if (span && this.within(year, month, span)) return "syncedQuiet";
+    return "missing";
+  }
+
+  private within(year: Ordinal, month: Ordinal, span: WalletSyncSpan): boolean {
+    const key = Number(year) * 12 + Number(month);
+    const from = span.firstEntryOn.year * 12 + span.firstEntryOn.month;
+    const to = span.lastSyncedOn.year * 12 + span.lastSyncedOn.month;
+    return key >= from && key <= to;
+  }
+}
+
 /**
  * Persistence for staged imports.
  *

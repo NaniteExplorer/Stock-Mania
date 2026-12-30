@@ -84,7 +84,11 @@ export interface AccountsAnalyticsView {
   series: Record<string, string>[];
   /** 90 daily balances per account. */
   sparklines: Record<string, Minor[]>;
+  /** Last minus first point of each sparkline (the 90-day balance change), exact minor units. */
+  sparkChange: Record<string, Minor>;
   cashFlow: { month: string; in: Minor; out: Minor; net: Minor }[];
+  /** Totals over the cash-flow window; `keptShare` = (in − |out|) ÷ in, null when nothing came in. */
+  cashFlowTotals: { in: Minor; out: Minor; keptShare: number | null };
   thisMonth: { in: Minor; out: Minor; lastMonthNet: Minor; net: Minor };
   categories: { code: string; name: string; amount: Minor; share: number }[];
   largest: { in: MovementView[]; out: MovementView[] };
@@ -102,7 +106,7 @@ export interface AccountsAnalyticsView {
   }[];
   recurring: { label: string; hits: number; cadenceDays: number; typical: Minor; annualCost: Minor; lastDate: string; nextExpected: string }[];
   runwayMonths: number | null;
-  charges: { charges: { count: number; total: Minor }; bounces: { count: number; total: Minor }; items: MovementView[] };
+  charges: { charges: { count: number; total: Minor }; bounces: { count: number; total: Minor }; combinedTotal: Minor; items: MovementView[] };
   salary: { label: string; dayOfMonth: number; typical: Minor; lastDate: string; spent7: number | null; spent15: number | null } | null;
   pace: { monthToDate: Minor; lastMonthSameDay: Minor; projected: Minor; change: number | null; day: number };
   lowBalance: { accounts: { name: string; days: number; threshold: Minor | null }[]; lowestPerMonth: { month: string; date: string; balance: Minor }[] };
@@ -179,7 +183,12 @@ export async function buildAccountsAnalytics(
   });
   const sparkFrom = Math.max(0, dense.days - 90);
   const sparklines: Record<string, Minor[]> = {};
-  for (const id of ids) sparklines[id] = (dense.byAccount.get(id) ?? []).slice(sparkFrom).map(s);
+  const sparkChange: Record<string, Minor> = {};
+  for (const id of ids) {
+    const window = (dense.byAccount.get(id) ?? []).slice(sparkFrom);
+    sparklines[id] = window.map(s);
+    sparkChange[id] = window.length > 1 ? s(window[window.length - 1] - window[0]) : "0";
+  }
 
   // Flows.
   const flows = monthlyInOut(movements, months12);
@@ -244,7 +253,13 @@ export async function buildAccountsAnalytics(
     total: s(total),
     series,
     sparklines,
+    sparkChange,
     cashFlow: flows.map((f) => ({ month: f.month, in: s(f.in), out: s(f.out), net: s(f.net) })),
+    cashFlowTotals: (() => {
+      const inflow = flows.reduce((a, f) => a + f.in, 0n);
+      const outflow = flows.reduce((a, f) => a + (f.out < 0n ? -f.out : f.out), 0n);
+      return { in: s(inflow), out: s(outflow), keptShare: inflow > 0n ? Number(((inflow - outflow) * 10000n) / inflow) / 10000 : null };
+    })(),
     thisMonth: { in: s(current?.in ?? 0n), out: s(current?.out ?? 0n), net: s(current?.net ?? 0n), lastMonthNet: s(previous?.net ?? 0n) },
     categories: topCategories(movements, `${monthKey(today)}-01`, today).map((c) => ({ ...c, amount: s(c.amount) })),
     largest: { in: largest.in.map(view), out: largest.out.map(view) },
@@ -262,6 +277,7 @@ export async function buildAccountsAnalytics(
     charges: {
       charges: { count: charges.charges.count, total: s(charges.charges.total) },
       bounces: { count: charges.bounces.count, total: s(charges.bounces.total) },
+      combinedTotal: s(charges.charges.total + charges.bounces.total),
       items: charges.items.slice(-5).reverse().map(view),
     },
     salary: salary && {

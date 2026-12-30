@@ -1,0 +1,90 @@
+/*
+ * Account detail v3 (money-pages-v3-redesign §6). Rendered inside
+ * accounts.module.css .root so the --pop-* tokens apply. Square corners,
+ * hairlines, one accent; the 3px plunk only on the hero card.
+ */
+.num { font-variant-numeric: tabular-nums lining-nums; }
+.eyebrow { display: block; margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--pop-t5); }
+.up { color: var(--pop-gain); }
+.down { color: var(--pop-loss); }
+.muted { color: var(--pop-t5); }
+
+/* Header */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.identity { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.title { margin: 0; font-family: var(--pop-serif); font-size: 32px; font-weight: 600; line-height: 1.1; color: var(--pop-t9); overflow-wrap: anywhere; }
+.meta { margin: 4px 0 0; font-size: 13px; color: var(--pop-t5); }
+.status { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.backLink { font-size: 12px; color: var(--pop-t5); text-decoration: none; }
+.backLink:hover { color: var(--pop-t9); }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 280px; background: var(--pop-surface-2); border: 1px solid var(--pop-line); box-shadow: 3px 3px 0 0 var(--pop-line); margin: 0 3px 3px 0; }
+.heroMain { padding: 24px 28px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.balance { margin: 0; font-family: var(--pop-serif); font-size: 48px; font-weight: 600; line-height: 1.05; color: var(--pop-t9); }
+.sub { margin: 0; font-size: 13px; color: var(--pop-t7); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.asOf { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.rail { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--pop-line); display: flex; flex-direction: column; }
+.rail li { flex: 1; padding: 18px 22px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.rail li + li { border-top: 1px solid var(--pop-line); }
+.railValue { font-family: var(--pop-serif); font-size: 24px; color: var(--pop-t9); }
+.railNote { font-size: 12px; color: var(--pop-t5); }
+
+/* Two-up analysis */
+.pair { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.panel { background: var(--pop-surface-1); border: 1px solid var(--pop-line); padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panelHead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--pop-t9); letter-spacing: 0.2px; }
+.bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: end; height: 160px; }
+.barCol { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+.barPair { display: flex; gap: 3px; align-items: flex-end; width: 100%; justify-content: center; flex: 1; }
+.barIn, .barOut { width: 40%; max-width: 18px; min-height: 1px; }
+.barIn { background: var(--pop-gain); }
+.barOut { background: var(--pop-loss); opacity: 0.85; }
+.barLabel { font-size: 11px; color: var(--pop-t5); }
+.barNow .barLabel { color: var(--pop-t9); font-weight: 700; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--pop-t5); }
+.swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -1px; }
+.cats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.catRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.catName { color: var(--pop-t7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catValue { color: var(--pop-t9); font-weight: 700; }
+.catTrack { grid-column: 1 / -1; height: 4px; background: rgba(255, 255, 255, 0.06); }
+.catFill { height: 100%; background: var(--pop-t7); }
+.empty { margin: 0; font-size: 13px; color: var(--pop-t5); }
+
+/* Settings */
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.setting { background: var(--pop-surface-1); border: 1px solid var(--pop-line); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.settingDanger { border-color: color-mix(in srgb, var(--pop-loss) 45%, var(--pop-line)); }
+.dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+.dl dt { color: var(--pop-t5); }
+.dl dd { margin: 0; color: var(--pop-t9); overflow-wrap: anywhere; }
+
+.hero :is(a, button, input):focus-visible,
+.head :is(a, button):focus-visible,
+.setting :is(a, button, input):focus-visible { outline: 2px solid var(--pop-accent); outline-offset: 2px; }
+
+@media (max-width: 1100px) {
+  .hero { grid-template-columns: 1fr; }
+  .rail { border-left: 0; border-top: 1px solid var(--pop-line); flex-direction: row; }
+  .rail li { flex: 1 1 0; }
+  .rail li + li { border-top: 0; border-left: 1px solid var(--pop-line); }
+  .pair { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .title { font-size: 26px; }
+  .balance { font-size: 38px; }
+  .heroMain { padding: 20px 18px; }
+  .rail { flex-direction: column; }
+  .rail li + li { border-left: 0; border-top: 1px solid var(--pop-line); }
+  .rail li { padding: 14px 18px; }
+  .bars { gap: 6px; height: 130px; }
+}
+
+/* Transaction filter chips (§7) */
+.chip { height: 30px; padding: 0 14px; display: inline-flex; align-items: center; border: 1px solid var(--pop-line); color: var(--pop-t7); font-size: 12px; font-weight: 700; text-decoration: none; transition: background 120ms ease-in-out, color 120ms ease-in-out; }
+.chip:hover { color: var(--pop-t9); background: rgba(255, 255, 255, 0.04); }
+.chipOn { border-color: var(--pop-t9); color: var(--pop-t9); background: rgba(255, 255, 255, 0.06); }
+.chip:focus-visible { outline: 2px solid var(--pop-accent); outline-offset: 2px; }

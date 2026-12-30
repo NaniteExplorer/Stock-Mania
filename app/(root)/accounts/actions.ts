@@ -16,7 +16,6 @@ import { describeRemovalRefusal } from "../transactions/bulk-scope";
 import { currentUserId, ensureSeeded, services } from "@/infra/container";
 import { saveStatementPassword } from "@/infra/statement-passwords";
 import { fail, ok, type ActionState } from "@/ui/action-state";
-import { closeRefusal, openingDateError } from "./kinds";
 
 export type { ActionState } from "@/ui/action-state";
 
@@ -60,7 +59,7 @@ const openSchema = z.object({
     .optional()
     .or(z.literal(""))
     .superRefine((value, ctx) => {
-      const message = openingDateError(value, CalendarDate.parse(new SystemClock().today()));
+      const message = services().accountLifecycle.openingDatePolicy.error(value, CalendarDate.parse(new SystemClock().today()));
       if (message) ctx.addIssue({ code: "custom", message });
     }),
 });
@@ -325,6 +324,8 @@ const editAccountSchema = z.object({
   sortOrder: z.string().trim().regex(/^-?\d{1,4}$/).optional().or(z.literal("")),
   /** Bank-required monthly average balance; blank clears it. Absent = untouched. */
   minBalance: AMOUNT.optional().or(z.literal("")),
+  /** The account revision the user saw; a mismatch is refused as STALE. */
+  revision: z.string().regex(/^\d+$/).optional(),
 });
 
 export async function updateCashAccountAction(
@@ -335,35 +336,32 @@ export async function updateCashAccountAction(
   if (!parsed.success) return fail("Check the account details.", flatten(parsed.error));
 
   const userId = await currentUserId();
-  const account = await services().repositories.accounts.findById(
+  const input = parsed.data;
+  const result = await services().accountLifecycle.updateDetails.execute({
     userId,
-    AccountId.from(parsed.data.accountId),
-  );
-  if (!account) return fail("That account no longer exists.");
-  if (account.isSystem) {
-    return fail(`${account.displayName} is maintained by the app and cannot be edited.`);
-  }
-
-  const next = account.rename(parsed.data.name).updateDetails({
-    subtype: parsed.data.subtype,
-    institution: parsed.data.institution || null,
-    accountNumberSuffix: parsed.data.accountNumberSuffix || null,
-    sortOrder: parsed.data.sortOrder ? SortKey(Number(parsed.data.sortOrder)) : undefined,
+    accountId: AccountId.from(input.accountId),
+    expectedRevision: input.revision ? Number(input.revision) : null,
+    change: {
+      edit: (account) =>
+        account.rename(input.name).updateDetails({
+          subtype: input.subtype,
+          institution: input.institution || null,
+          accountNumberSuffix: input.accountNumberSuffix || null,
+          sortOrder: input.sortOrder ? SortKey(Number(input.sortOrder)) : undefined,
+        }),
+      minBalanceRupees: input.minBalance === undefined ? undefined : input.minBalance || null,
+    },
   });
-
-  await services().repositories.accounts.save(next);
-  if (parsed.data.minBalance !== undefined) {
-    await services().accountAnalytics.setMinBalance(
-      userId,
-      next.id.value,
-      parsed.data.minBalance ? Money.fromRupees(parsed.data.minBalance, next.currency).minor : null,
-    );
-  }
-  revalidateAccountSurfaces(parsed.data.accountId);
-  return ok(`${next.displayName} saved.`);
+  if (!result.ok) return fail(result.error.message);
+  revalidateAccountSurfaces(input.accountId);
+  return ok(`${result.value.displayName} saved.`);
 }
 
-const accountIdSchema = z.object({ accountId: z.string().uuid() });
+const accountIdSchema = z.object({
+  accountId: z.string().uuid(),
+  /** The account revision the user saw; a mismatch is refused as STALE. */
+  revision: z.string().regex(/^\d+$/).optional(),
+});
 
 export async function closeCashAccountAction(
   _previous: ActionState | null,
@@ -371,23 +369,14 @@ export async function closeCashAccountAction(
 ): Promise<ActionState> {
   const parsed = accountIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return fail("Unknown account.");
-
-  const userId = await currentUserId();
-  const account = await services().repositories.accounts.findById(
-    userId,
-    AccountId.from(parsed.data.accountId),
-  );
-  if (!account) return fail("That account no longer exists.");
-  if (account.isSystem) return fail(`${account.displayName} is maintained by the app.`);
-  if (account.isClosed) return fail(`${account.displayName} is already closed.`);
-
-  const balance = await services().repositories.balances.balanceOf(userId, account.id, CalendarDate.parse(new SystemClock().today()));
-  const refusal = closeRefusal(account.displayName, balance);
-  if (refusal) return fail(refusal);
-
-  await services().repositories.accounts.save(account.close());
+  const result = await services().accountLifecycle.closure.close({
+    userId: await currentUserId(),
+    accountId: AccountId.from(parsed.data.accountId),
+    expectedRevision: parsed.data.revision ? Number(parsed.data.revision) : null,
+  });
+  if (!result.ok) return fail(result.error.message);
   revalidateAccountSurfaces(parsed.data.accountId);
-  return ok(`${account.displayName} closed. Its history is untouched.`);
+  return ok(`${result.value.displayName} closed. Its history is untouched.`);
 }
 
 export async function reopenCashAccountAction(
@@ -396,22 +385,17 @@ export async function reopenCashAccountAction(
 ): Promise<ActionState> {
   const parsed = accountIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return fail("Unknown account.");
-
-  const userId = await currentUserId();
-  const account = await services().repositories.accounts.findById(
-    userId,
-    AccountId.from(parsed.data.accountId),
-  );
-  if (!account) return fail("That account no longer exists.");
-  if (account.isSystem) return fail(`${account.displayName} is maintained by the app.`);
-  if (!account.isClosed) return fail(`${account.displayName} is already open.`);
-
-  await services().repositories.accounts.save(account.reopen());
+  const result = await services().accountLifecycle.closure.reopen({
+    userId: await currentUserId(),
+    accountId: AccountId.from(parsed.data.accountId),
+    expectedRevision: parsed.data.revision ? Number(parsed.data.revision) : null,
+  });
+  if (!result.ok) return fail(result.error.message);
   revalidateAccountSurfaces(parsed.data.accountId);
-  return ok(`${account.displayName} reopened.`);
+  return ok(`${result.value.displayName} reopened.`);
 }
 
-/** Closes several accounts in one go, from the list screen's selection. */
+/** Closes several accounts from the list's selection: eligible ones in one transaction, the rest named. */
 export async function bulkCloseAccountsAction(
   _previous: ActionState | null,
   formData: FormData,
@@ -424,31 +408,17 @@ export async function bulkCloseAccountsAction(
   if (ids.length === 0) return fail("Tick at least one account first.");
   if (ids.length > 100) return fail("Close at most 100 accounts at a time.");
 
-  const userId = await currentUserId();
-  const { accounts } = services().repositories;
-  let closed = 0;
-  const refused: string[] = [];
-
-  for (const id of ids) {
-    const account = await accounts.findById(userId, AccountId.from(id));
-    if (!account || account.isSystem || account.isClosed) {
-      if (account) refused.push(account.displayName);
-      continue;
-    }
-    const balance = await services().repositories.balances.balanceOf(userId, account.id, CalendarDate.parse(new SystemClock().today()));
-    if (closeRefusal(account.displayName, balance)) {
-      refused.push(`${account.displayName} (balance not zero)`);
-      continue;
-    }
-    await accounts.save(account.close());
-    closed += 1;
-  }
-
+  const result = await services().accountLifecycle.bulkClosure.execute({
+    userId: await currentUserId(),
+    accountIds: ids.map((id) => AccountId.from(id)),
+  });
+  if (!result.ok) return fail(result.error.message);
+  const { closed, refused } = result.value;
   revalidateAccountSurfaces();
-  if (refused.length === 0) return ok(`${closed} account${closed === 1 ? "" : "s"} closed.`);
+  if (refused.length === 0) return ok(`${closed.length} account${closed.length === 1 ? "" : "s"} closed.`);
   return {
-    ok: closed > 0,
-    message: `${closed} closed. Left alone: ${refused.slice(0, 3).join(", ")}.`,
+    ok: closed.length > 0,
+    message: `${closed.length} closed. Left alone: ${refused.slice(0, 3).join(", ")}.`,
   };
 }
 
@@ -458,47 +428,25 @@ export async function deleteEmptyCashAccountAction(
 ): Promise<ActionState> {
   const parsed = accountIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return fail("Unknown account.");
-
-  const userId = await currentUserId();
-  const accountId = AccountId.from(parsed.data.accountId);
-  const account = await services().repositories.accounts.findById(userId, accountId);
-  if (!account) return fail("That account no longer exists.");
-  if (account.isSystem) return fail(`${account.displayName} is maintained by the app.`);
-
-  const postingCount = await services().repositories.accounts.countPostings(userId, accountId);
-  if (postingCount > 0) {
-    return fail(
-      `${account.displayName} has ${postingCount} posting(s). Close it and delete its history ` +
-        `instead — deleting an account out from under its transactions would orphan them.`,
-    );
-  }
-
-  const at = new Date();
-  /*
-   * An account with no postings can still own staged rows: an import that was
-   * uploaded and never reviewed posts nothing. Left behind they keep counting
-   * towards the review queue on the accounts page, for an account that is gone.
-   */
-  const staged = await services().repositories.imports.softDeleteBatchesForAccount(
-    userId,
-    accountId,
-    at,
-  );
-  await services().repositories.accounts.softDelete(userId, accountId, at);
+  const result = await services().accountLifecycle.removeEmpty.execute({
+    userId: await currentUserId(),
+    accountId: AccountId.from(parsed.data.accountId),
+  });
+  if (!result.ok) return fail(result.error.message);
+  const { displayName, stagedImports } = result.value;
   revalidateAccountSurfaces();
   return ok(
-    staged > 0
-      ? `${account.displayName} deleted, with ${staged} unposted import(s).`
-      : `${account.displayName} deleted.`,
+    stagedImports > 0
+      ? `${displayName} deleted, with ${stagedImports} unposted import(s).`
+      : `${displayName} deleted.`,
   );
 }
 
 /**
- * Deletes a closed account *and* everything posted to it.
+ * Deletes a closed account *and* everything posted to it, in one transaction.
  *
  * The most destructive control in the app, which is why it insists the account be
- * closed first: closing is a deliberate, reversible step, and requiring it means
- * this can never be the first click that goes wrong.
+ * closed first. Re-submitting after success refuses (the account is gone).
  */
 export async function deleteCashAccountHistoryAction(
   _previous: ActionState | null,
@@ -506,40 +454,15 @@ export async function deleteCashAccountHistoryAction(
 ): Promise<ActionState> {
   const parsed = accountIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return fail("Unknown account.");
-
-  const userId = await currentUserId();
-  const accountId = AccountId.from(parsed.data.accountId);
-  const account = await services().repositories.accounts.findById(userId, accountId);
-  if (!account) return fail("That account no longer exists.");
-  if (account.isSystem) return fail(`${account.displayName} is maintained by the app.`);
-  if (!account.isClosed) {
-    return fail(`Close ${account.displayName} first — deleting its history is not reversible.`);
-  }
-
-  const at = new Date();
-  const reversed = await services().repositories.journal.softDeleteByAccount(userId, accountId, at);
-  /*
-   * The imports go with the transactions they wrote. Keeping them would leave the
-   * statement's file hash on record, and the next attempt to import that same
-   * statement — the obvious way to rebuild the account — would be turned away as a
-   * duplicate of an import belonging to an account that no longer exists.
-   */
-  const batches = await services().repositories.imports.softDeleteBatchesForAccount(
-    userId,
-    accountId,
-    at,
-  );
-  await services().repositories.accounts.softDelete(userId, accountId, at);
-  const message =
-    `${account.displayName} and its ${reversed} transaction(s) deleted` +
-    (batches > 0 ? `, along with ${batches} import(s).` : ".");
+  const result = await services().accountLifecycle.purgeHistory.execute({
+    userId: await currentUserId(),
+    accountId: AccountId.from(parsed.data.accountId),
+  });
+  if (!result.ok) return fail(result.error.message);
   revalidateAccountSurfaces();
-
-  // The user is most likely standing on this account's own page, which no longer
-  // has anything to render. `redirect` throws, so the success state below is
-  // reached only when this is called from the list.
+  // The user is most likely on this account's own page, which no longer exists.
+  // `redirect` throws, after the commit, outside the transaction.
   redirect("/accounts");
-  return ok(message);
 }
 
 /* ═══ One transaction at a time ═══════════════════════════════════════ */

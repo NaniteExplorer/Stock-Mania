@@ -15,6 +15,7 @@ import { Fraunces } from "next/font/google";
 import styles from "@/ui/shell/shell.module.css";
 import { AMOUNTS_COOKIE } from "@/ui/amount-mask";
 import { AccountType } from "@/domain/accounts";
+import { NavigationProgress } from "@/ui/states/NavigationProgress";
 import HeaderSyncButton, { type HeaderSyncState } from "./header-sync-button";
 
 /** NeoPOP display serif — shell wordmark and page heroes (e.g. Accounts) read --font-pop-display. */
@@ -90,6 +91,7 @@ const Layout = async ({ children }: { children: React.ReactNode }) => {
 
   return (
     <div className={`${styles.shell} ${display.variable}`}>
+      <NavigationProgress />
       <Sidebar debt={debt} />
       <div className={styles.column}>
         <Header user={user} amountsHidden={amountsHidden} sync={<React.Suspense fallback={null}><HeaderSync /></React.Suspense>} />
