@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BarChart3, BriefcaseBusiness, CalendarClock, GitCompareArrows, LayoutDashboard, PlusCircle, Radar, RadioTower } from "lucide-react";
+import { Activity, BriefcaseBusiness, CalendarClock, Globe, GitCompareArrows, LayoutDashboard, PlusCircle, Radar, RadioTower, ReceiptIndianRupee } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
   { href: "/investments", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/investments/analysis", label: "Analytics", icon: Radar },
+  { href: "/investments/compare", label: "Compare", icon: GitCompareArrows },
+  { href: "/investments/history", label: "Realised gains", icon: ReceiptIndianRupee },
+  { href: "/investments/global", label: "Global", icon: Globe },
   { href: "/investments/holdings", label: "Holdings", icon: BriefcaseBusiness },
   { href: "/investments/schedules", label: "Schedules", icon: CalendarClock },
-  { href: "/investments/performance", label: "Performance", icon: BarChart3 },
-  { href: "/investments/analysis", label: "Analysis", icon: Radar },
   { href: "/investments/tracker", label: "Market tracker", icon: RadioTower },
-  { href: "/investments/compare", label: "Compare", icon: GitCompareArrows },
   { href: "/investments/activity", label: "Activity", icon: Activity },
   { href: "/investments/new", label: "Add", icon: PlusCircle },
 ] as const;

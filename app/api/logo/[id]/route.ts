@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { NextRequest } from "next/server";
 import { findFinancialProvider } from "@/ui/providers";
+import { InstrumentLogoKey } from "@/domain/instrument-logo";
+import { investmentsHolding } from "@/infra/wiring/investments-holding";
 
 /**
  * Logo proxy. The client always requests this single same-origin URL; we
@@ -132,11 +134,30 @@ async function fetchImage(url: string, minBytes: number): Promise<Response | nul
   }
 }
 
+const INSTRUMENT_PREFIX = "instrument-";
+
+/**
+ * investments-v3 holding logos (holding.md D-H2). The id carries a curated key,
+ * never a domain: an unknown or malformed key is a 404 that is not remembered.
+ */
+async function instrumentLogo(rawKey: string): Promise<Response> {
+  const key = InstrumentLogoKey.parse(rawKey);
+  if (!key.ok) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  const lookup = await investmentsHolding().logoResolver.resolve(key.value);
+  if (lookup.kind === "UNKNOWN_KEY") return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (lookup.kind === "MISS") return new Response(null, { status: 404, headers: { "Cache-Control": MISS_CACHE_CONTROL } });
+  return new Response(new Uint8Array(lookup.bytes), {
+    status: 200,
+    headers: { "Content-Type": lookup.contentType, "Cache-Control": "public, max-age=86400, s-maxage=604800", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const { id } = await params;
+  if (id.startsWith(INSTRUMENT_PREFIX)) return instrumentLogo(id.slice(INSTRUMENT_PREFIX.length));
   const provider = findFinancialProvider(id);
   // An unknown id is not a lookup at all, and must not be remembered as a miss:
   // it is a bug or a stale link, and caching it would hide a later fix.

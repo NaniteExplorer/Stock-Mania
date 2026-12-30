@@ -190,6 +190,10 @@ import {
 import { CorrectTrade, VoidTrade, type CorrectionTransaction } from "@/app/trade-corrections.usecases";
 import { RealisedGainsHistory } from "@/app/realised-history.usecases";
 import { GoldHoldingAnalytics } from "@/app/gold-analytics.usecases";
+import { ViewInvestmentReturns } from "@/app/investment-returns.usecases";
+import { ActiveXirrFlowBuilder, BracketedXirrCalculator, PastHoldingSummariser, ReturnAttributionAggregator } from "@/domain/investment-returns";
+import { DrizzleInvestmentIncomeReader } from "@/infra/investment-income-reader";
+import { DrizzleLifetimeLotCostReader } from "@/infra/lifetime-lot-cost-reader";
 import { GoldBenchmarkReplay } from "@/app/gold-benchmark.usecases";
 import {
   CloseInstrument,
@@ -480,6 +484,20 @@ export const services = cache(() => {
   /** The shared worth measure (worth-basis-consistency.md): Worth, Dashboard and readiness all read it. */
   const viewWorth = new ViewWorth(balances, valuePortfolio, new DrizzleHorizonReader(db), instruments);
   const portfolioReturns = new PortfolioReturns(accounts, instruments, journal, valuePortfolio);
+  /** investments-v3 Phase 1: returns kept apart from worth (D1). Read-only. */
+  const investmentReturns = new ViewInvestmentReturns(
+    valuePortfolio,
+    portfolioReturns,
+    new DrizzleInvestmentIncomeReader(db),
+    new DrizzleLifetimeLotCostReader(db),
+    platforms,
+    instruments,
+    lots,
+    new ReturnAttributionAggregator(),
+    new ActiveXirrFlowBuilder(),
+    new PastHoldingSummariser(),
+    new BracketedXirrCalculator(),
+  );
   const entitledQuoteProviders = [
     ...(zerodhaAuthorization && marketDataConfig.allowPaidQuoteProviders ? ["zerodha"] : []),
     ...(marketDataConfig.finnhubToken ? ["finnhub"] : []),
@@ -933,7 +951,8 @@ export const services = cache(() => {
       recordSell,
       compareMethods: new CompareDisposalMethods(instruments, lots),
       valuePortfolio,
-      workspace: new InvestmentWorkspace(valuePortfolio, portfolioReturns, platforms),
+      workspace: new InvestmentWorkspace(valuePortfolio, portfolioReturns, platforms, investmentReturns),
+      investmentReturns,
       analysis: new ViewInvestmentAnalysis(instruments, bars, clock),
       tracker: new ViewInvestmentTracker(instruments, quotes, clock, {
         providerIds: entitledQuoteProviders,

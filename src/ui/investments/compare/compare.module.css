@@ -1,0 +1,527 @@
+/*
+ * /investments/compare — CRED pop surface (Compare mockup).
+ * Tokens come from the shell (--pop-*, src/ui/shell/shell.module.css).
+ * Square corners, one accent (the row winner), hairline dividers.
+ */
+.root {
+  --cmp-label-col: 220px;
+  --cmp-note-col: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--pop-t5);
+  letter-spacing: 0.4px;
+  min-width: 0;
+}
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+}
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.title {
+  margin: 8px 0 0;
+  font-family: var(--pop-serif);
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--pop-t9);
+}
+.title i {
+  font-style: italic;
+}
+.lead {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--pop-t7);
+}
+.backLink {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--pop-line);
+  color: var(--pop-t7);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.backLink:hover {
+  color: var(--pop-t9);
+  border-color: var(--pop-edge-light);
+}
+
+/* ---------- Slot strip ---------- */
+.slots {
+  display: grid;
+  grid-template-columns: var(--cmp-label-col) repeat(var(--cmp-slots), minmax(0, 1fr)) var(--cmp-note-col);
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-1);
+}
+.slotIntro {
+  padding: 18px 20px;
+  border-right: 1px solid var(--pop-divider);
+}
+.slotIntro p {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--pop-t7);
+}
+.slot {
+  position: relative;
+  padding: 18px 20px;
+  border-right: 1px solid var(--pop-divider);
+  border-top: 3px solid var(--cmp-slot-color);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.monogram {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--pop-t9);
+  color: var(--pop-on-accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+.slotText {
+  min-width: 0;
+}
+.slotName {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pop-t9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slotMeta {
+  display: block;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remove {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--pop-t5);
+  text-decoration: none;
+}
+.remove:hover {
+  color: var(--pop-t9);
+}
+.add {
+  border-left: 1px dashed var(--pop-line);
+  position: relative;
+}
+.add > summary {
+  height: 100%;
+  min-height: 76px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--pop-t7);
+}
+.add > summary::-webkit-details-marker {
+  display: none;
+}
+.add > summary:hover {
+  color: var(--pop-t9);
+}
+.picker {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  width: min(420px, 90vw);
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 16px;
+  background: var(--pop-menu);
+  border: 1px solid var(--pop-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pickOption {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--pop-divider);
+  font-size: 13px;
+  color: var(--pop-t7);
+  cursor: pointer;
+}
+.pickOption input {
+  accent-color: var(--pop-accent);
+  width: 16px;
+  height: 16px;
+}
+.pickOption small {
+  display: block;
+  font-size: 11px;
+  color: var(--pop-t5);
+}
+.cta {
+  height: 40px;
+  padding: 0 20px;
+  border: 0;
+  background: var(--pop-accent);
+  color: var(--pop-on-accent);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 var(--pop-accent-edge);
+}
+.cta:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+/* ---------- Panels ---------- */
+.panel {
+  padding: 20px;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-1);
+}
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rangeTabs {
+  display: flex;
+  gap: 4px;
+}
+.rangeTab {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--pop-line);
+  color: var(--pop-t7);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.rangeTab[aria-current="page"] {
+  background: var(--pop-t9);
+  color: var(--pop-on-accent);
+  border-color: var(--pop-t9);
+}
+.notice {
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--pop-line);
+  border-left: 3px solid var(--pop-accent);
+  background: var(--pop-surface-1);
+  font-size: 13px;
+  color: var(--pop-t7);
+}
+.notice strong {
+  color: var(--pop-t9);
+}
+
+/* ---------- Comparison table ---------- */
+.tableWrap {
+  border: 1px solid var(--pop-divider);
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  min-width: calc(var(--cmp-label-col) + var(--cmp-slots) * 140px + var(--cmp-note-col));
+}
+.table col.labelCol {
+  width: var(--cmp-label-col);
+}
+.table col.noteCol {
+  width: var(--cmp-note-col);
+}
+.table th,
+.table td {
+  padding: 11px 20px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--pop-divider);
+  background: var(--pop-surface-1);
+}
+.table thead th {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--pop-t7);
+  border-top: 3px solid var(--cmp-slot-color, transparent);
+}
+.rowLabel {
+  color: var(--pop-t7);
+  font-weight: 700;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.sectionRow th {
+  background: var(--pop-surface-2);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--pop-t5);
+}
+.cell {
+  color: var(--pop-t9);
+}
+.winner {
+  color: var(--pop-accent);
+  font-weight: 800;
+}
+.gain {
+  color: var(--pop-gain);
+}
+.loss {
+  color: var(--pop-loss);
+}
+.unavailable {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: var(--pop-t5);
+  border-bottom: 1px dotted var(--pop-t5);
+  cursor: help;
+}
+.reason {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--pop-t5);
+  white-space: normal;
+}
+.note {
+  font-size: 11px;
+  color: var(--pop-t5);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Skeleton ---------- */
+.bone {
+  background: var(--pop-surface-2);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bone {
+    animation: none;
+  }
+}
+
+/* ---------- Tablet ---------- */
+@media (max-width: 1100px) {
+  .root {
+    --cmp-label-col: 168px;
+    --cmp-note-col: 120px;
+  }
+  .slots {
+    grid-template-columns: repeat(var(--cmp-slots), minmax(0, 1fr)) 96px;
+  }
+  .slotIntro {
+    display: none;
+  }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  .root {
+    --cmp-label-col: 132px;
+    --cmp-note-col: 0px;
+  }
+  .title {
+    font-size: 24px;
+  }
+  .slots {
+    grid-template-columns: 1fr 1fr;
+  }
+  .slot {
+    border-bottom: 1px solid var(--pop-divider);
+  }
+  .add {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px dashed var(--pop-line);
+  }
+  .add > summary {
+    min-height: 48px;
+  }
+  .picker {
+    left: 0;
+    right: auto;
+    width: 100%;
+  }
+  .table .noteCell,
+  .table col.noteCol {
+    display: none;
+  }
+  .table th,
+  .table td {
+    padding: 10px 12px;
+  }
+}
+
+.bestTag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 5px;
+  border: 1px solid var(--pop-accent);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  vertical-align: middle;
+}
+
+/* ── Follow-up: logo, view toggle, verdict ───────────────────────────── */
+.logo {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--pop-t9);
+  overflow: hidden;
+}
+.logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.viewToggle {
+  display: flex;
+  border: 1px solid var(--pop-line);
+}
+.viewOption {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pop-t7);
+  text-decoration: none;
+}
+.viewOption + .viewOption {
+  border-left: 1px solid var(--pop-line);
+}
+.viewOption[aria-current="page"] {
+  background: var(--pop-t9);
+  color: var(--pop-on-accent);
+}
+.verdict {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px 20px;
+  border: 1px solid var(--pop-line);
+  background: var(--pop-surface-1);
+}
+.verdictTag {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--pop-accent);
+  color: var(--pop-accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.verdictBody {
+  min-width: 0;
+}
+.verdictLead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pop-t9);
+}
+.verdictList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 12px;
+  color: var(--pop-t7);
+}
+.verdictList li {
+  border-left: 3px solid var(--cmp-slot-color, transparent);
+  padding-left: 8px;
+}
+@media (max-width: 640px) {
+  .verdict {
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .verdictList {
+    flex-direction: column;
+  }
+}
+
+/* Slot-count variants: set the grid column count without an inline style (F.7). */
+.slots1 { --cmp-slots: 1; }
+.slots2 { --cmp-slots: 2; }
+.slots3 { --cmp-slots: 3; }
+.slots4 { --cmp-slots: 4; }
+
+/* Loading skeleton sizes. */
+.boneHead { height: 72px; width: min(520px, 100%); }
+.boneStrip { height: 80px; }
+.boneChart { height: 280px; }
+.boneTable { height: 420px; }

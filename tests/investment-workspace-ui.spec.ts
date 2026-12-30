@@ -5,10 +5,20 @@ import HoldingsTable, { filterHoldings } from "../app/(root)/investments/holding
 import { check, checkDeep, checkTrue, done, section } from "./harness";
 
 const rootPage = readFileSync("app/(root)/investments/page.tsx", "utf8");
+// 2026-12-30 (investments-v3 T-overview): the root page composes a presenter + view; read all three.
+const overviewSource = [
+  rootPage,
+  readFileSync("src/ui/investments/overview/investment-overview-view.tsx", "utf8"),
+  readFileSync("src/ui/investments/overview/investment-overview-presenter.ts", "utf8"),
+  readFileSync("src/infra/wiring/investments-overview.ts", "utf8"),
+].join("\n");
 const nav = readFileSync("app/(root)/investments/investment-nav.tsx", "utf8");
 const holdingsPage = readFileSync("app/(root)/investments/holdings/page.tsx", "utf8");
 const performancePage = readFileSync("app/(root)/investments/performance/page.tsx", "utf8");
-const performanceChart = readFileSync("app/(root)/investments/performance/performance-chart.tsx", "utf8");
+// 2026-12-30 T-analytics: performance redirects to /investments/analysis; its figures live in the analytics view.
+const analyticsView = readFileSync("src/ui/investments/analytics/investment-analytics-view.tsx", "utf8");
+const analyticsUseCase = readFileSync("src/app/investment-analytics.usecases.ts", "utf8");
+const analysisPage = readFileSync("app/(root)/investments/analysis/page.tsx", "utf8");
 const activityPage = readFileSync("app/(root)/investments/activity/page.tsx", "utf8");
 
 const amount = (value: string) => ({
@@ -89,23 +99,25 @@ const positions: readonly InvestmentWorkspacePosition[] = [
 
 section("overview source stays narrow and truthful");
 
-// Superseded 2026-12-13 by the approved platform-first landing (investments-redesign.md).
-check("root consumes the valuation read model", rootPage.includes("investing.valuePortfolio.execute"), true);
-check("root groups by platform through the pure model", rootPage.includes("portfolioView("), true);
-check("filters are URL-backed", rootPage.includes("?platform=") || rootPage.includes('q.set("platform"'), true);
-check("worth is not on the investments page", /net worth|total worth/i.test(rootPage.replace(/\/\*[\s\S]*?\*\//g, "")), false);
+// Superseded 2026-12-30 by investments-v3 T-overview (overview.md, "Contract change").
+check("root reads the returns view through the wiring factory", rootPage.includes("InvestmentsOverviewFactory") && overviewSource.includes("investing.investmentReturns"), true);
+check("presenter groups returns by domain (asset group)", overviewSource.includes("view.byAssetGroup"), true);
+check("presenter groups returns by platform", overviewSource.includes("view.byPlatform"), true);
+check("domain cards link into the platform with the group", overviewSource.includes("?group=${row.key}"), true);
+check("worth is not on the investments page", /net worth|total worth/i.test(overviewSource.replace(/\/\*[\s\S]*?\*\//g, "")), false);
 for (const forbidden of ["AddInstrumentForm", "OpenLeaseForm", "LeaseRowActions", "InstrumentAdmin", "RecordBuy", "RecordSell"]) {
-  check(`${forbidden} is absent from overview`, rootPage.includes(forbidden), false);
+  check(`${forbidden} is absent from overview`, overviewSource.includes(forbidden), false);
 }
-for (const href of ["/investments/holdings", "/investments/performance", "/investments/activity", "/investments/new"]) {
-  check(`overview routes to ${href}`, rootPage.includes(href), true);
+for (const href of ["/investments/holdings", "/investments/activity", "/investments/new", "/investments/analysis", "/investments/compare"]) {
+  check(`overview routes to ${href}`, overviewSource.includes(`"${href}"`), true);
 }
 
 section("workspace navigation is URL-addressable");
 
-for (const href of ["/investments", "/investments/holdings", "/investments/performance", "/investments/activity", "/investments/new"]) {
+for (const href of ["/investments", "/investments/analysis", "/investments/compare", "/investments/history", "/investments/global", "/investments/holdings", "/investments/activity", "/investments/new"]) {
   check(`nav includes ${href}`, nav.includes(href), true);
 }
+check("Performance tab replaced by Analytics", nav.includes('"/investments/performance"'), false);
 check("nav marks the active route", nav.includes("aria-current"), true);
 
 section("holdings filter and render states");
@@ -157,12 +169,28 @@ check("holdings route parser accepts FX-unavailable status", holdingsPage.includ
 
 section("performance does not invent unavailable analytics");
 
-for (const metric of ["investedAmount", "marketValue", "unrealisedPnl", "realisedPnl", "income", "totalInvestmentGain", "absoluteReturn", "xirr", "twr"]) {
-  check(`performance page renders ${metric}`, performancePage.includes(metric), true);
+check("performance page redirects to /investments/analysis", performancePage.includes('redirect("/investments/analysis'), true);
+check("analysis page renders the analytics view", analysisPage.includes("InvestmentAnalyticsScreen"), true);
+const ANALYTICS_LABELS: Record<string, string> = {
+  investedAmount: 'label="Cost of units held"',
+  marketValue: "<dt>Market value of units held</dt>",
+  unrealisedPnl: "<dt>Unrealised gain</dt>",
+  realisedPnl: 'label="Realised · net of charges"',
+  income: "<dt>Linked income</dt>",
+  totalInvestmentGain: 'label="Total returns"',
+  absoluteReturn: "% on cost of units held",
+  totalReturnRate: "of lifetime cost-in",
+  xirr: 'label="Lifetime XIRR · incl. income"',
+  twr: 'label="TWR · 3Y"',
+};
+for (const [metric, label] of Object.entries(ANALYTICS_LABELS)) {
+  check(`analytics view renders ${metric}`, analyticsView.includes(label), true);
 }
-check("income unavailable reason remains visible", performancePage.includes("metric.message"), true);
-check("chart omits unavailable metrics instead of zeroing them", performanceChart.includes("status === \"AVAILABLE\""), true);
-check("chart subtitle names unavailable income and total gain", performanceChart.includes("rather than charted as zero"), true);
+check("taxable realised is named as distinct from net realised", analyticsView.includes("Not the taxable realised figure"), true);
+check("TWR is UNAVAILABLE with its reason code", analyticsUseCase.includes("twr: TWR_UNAVAILABLE") && analyticsUseCase.includes('"TWR_BOUNDARY_VALUATIONS_UNAVAILABLE"'), true);
+check("unavailable reason remains visible", analyticsView.includes("figure.reason") && analyticsView.includes("figure.code"), true);
+check("unavailable KPI renders a dash and its reason code, never zero", analyticsView.includes('aria-label={`${label} unavailable`}>—</b>') && analyticsView.includes('{figure.code || "UNAVAILABLE"}</span>'), true);
+check("absolute return comes from the statement", analyticsUseCase.includes("statement.value.absoluteReturn"), true);
 
 section("activity stays compact and links durable records");
 

@@ -29,7 +29,7 @@ import { rupee, signed, unknown, type FigureValue } from "@/core/format";
 import { formatMoney, formatPercent } from "@/ui/format";
 import { InstitutionMark } from "@/ui/provider-picker";
 import { currentUserId, services } from "@/infra/container";
-import { BonusForm, DividendForm, SplitForm } from "./trade-forms";
+import TradeForms, { BonusForm, DividendForm, SplitForm } from "./trade-forms";
 import { Button } from "@/components/ui/button";
 import { formatGrams, formatIsoDate } from "../display-format";
 import TradeRowActions from "./trade-row-actions";
@@ -53,6 +53,20 @@ import HoldingGrowthChart from "./holding-growth-chart";
 import { growthPriceSeries, type GrowthTrade } from "./holding-growth-model";
 import { XirrValue } from "./gold-xirr";
 import NonDigitalHoldingProfile, { type NonDigitalHoldingFamily } from "./non-digital-holding-profile";
+import { RegimeRegistry } from "@/domain/tax";
+import { groupLabel } from "@/domain/asset-groups";
+import type { StoredLotMatch } from "@/domain/lots";
+import { investmentsHolding } from "@/infra/wiring/investments-holding";
+import HoldingOverview from "@/ui/investments/holding/holding-overview";
+import { HoldingLedgerPresenter } from "@/ui/investments/holding/holding-ledger-presenter";
+import { HoldingLongTermPolicy } from "@/ui/investments/holding/holding-long-term-policy";
+import { FundHoldingPresenter } from "@/ui/investments/holding/fund-holding-presenter";
+import { HoldingPriceChartScaler } from "@/ui/investments/holding/holding-price-chart-scaler";
+import { HOLDING_CHART_SIZE } from "@/ui/investments/holding/holding-price-chart";
+import { FundTrailingReturnCalculator } from "@/ui/investments/holding/fund-trailing-returns";
+import { FundBenchmarkComparison } from "@/ui/investments/holding/fund-benchmark-comparison";
+import { FundPlanReader } from "@/ui/investments/holding/fund-plan-reader";
+import { DomainError, Err } from "@/core/kernel";
 
 export const metadata: Metadata = { title: "Holding" };
 
@@ -509,6 +523,129 @@ export default async function Page({
         (await repositories.quotes.findRange(instrumentId, type, DateRange.of((growthFrom ?? today).plusYears(-1), today)))
           .map((q) => ({ on: q.asOf.toISO(), closeMinor: q.price.toMoney().toMinorNumber() })));
 
+  /*
+   * investments-v3 Holding overview (holding.md). Summary view, non-metal only:
+   * digital metals keep their gold panels. Every figure comes from an existing use
+   * case or repository read; realised and income come from the phase 1 statement.
+   */
+  const showHoldingOverview = !isDigitalMetal && activeView === "summary";
+  const isFundHolding = nonDigitalFamily === "FUND";
+  const holdingOverview = showHoldingOverview
+    ? await (async () => {
+        const holding = investmentsHolding();
+        const sells = trades.filter((trade) => trade.side === "SELL");
+        const [returnsView, lifetime, matchLists, allDisposals, linkedIncome, latestPrice, schedules, coverage] = await Promise.all([
+          investing.investmentReturns.execute({ userId, asOf: today }),
+          // Reuse the per-instrument returns when this request already ran them (one call per request).
+          returnsResult ?? investing.returns.execute({ userId, asOf: today, instrumentId: id }),
+          Promise.all(sells.map((sell) => repositories.lots.matchesForSell(userId, sell.id))),
+          repositories.lots.disposalsWithin(userId, CalendarDate.parse("1900-01-01"), today),
+          holding.incomes.listLinked(userId, today),
+          repositories.quotes.findLatestOnOrBefore(id.value, isFundHolding ? "NAV" : "CLOSE", today, Count(1)),
+          isFundHolding ? services().plans.schedules.execute({ userId, asOf: today }) : Promise.resolve(null),
+          repositories.bars.coverage(instrumentId, "DAY"),
+        ]);
+        const matchesBySell = new Map<string, readonly StoredLotMatch[]>(sells.map((sell, index) => [sell.id, matchLists[index] ?? []]));
+        const policy = new HoldingLongTermPolicy(new RegimeRegistry().forDate(today).longTermDaysFor(profile.category), profile.slabTaxedAlways);
+        const ledger = new HoldingLedgerPresenter(policy).present({
+          currency: instrument.currency,
+          lots,
+          trades,
+          matchesBySell,
+          disposals: allDisposals.filter((disposal) => disposal.instrumentId.equals(id)),
+          dividends: linkedIncome
+            .filter((income) => income.instrumentId === id.value && income.kind === "DIVIDEND")
+            .map((income) => ({ id: income.sourceTransactionId, on: income.on, amount: income.amount })),
+          marketValue: position?.marketValue ?? null,
+          asOf: today,
+        });
+        const mine = returnsView.ok ? returnsView.value.byInstrument.find((row) => row.instrumentId === id.value) ?? null : null;
+        const heldTotal = returnsView.ok
+          ? returnsView.value.byInstrument.filter((row) => row.isHeld && row.statement.ok)
+              .reduce((sum, row) => (row.statement.ok ? sum.plus(row.statement.value.heldMarketValue) : sum), Money.zero())
+          : null;
+        const groupTotal = returnsView.ok && mine
+          ? returnsView.value.byInstrument.filter((row) => row.isHeld && row.statement.ok && row.assetGroup === mine.assetGroup)
+              .reduce((sum, row) => (row.statement.ok ? sum.plus(row.statement.value.heldMarketValue) : sum), Money.zero())
+          : null;
+        const myHeld = mine?.statement.ok ? mine.statement.value.heldMarketValue : null;
+
+        /* Price series: daily bars where stored, else NAV / CLOSE quotes. */
+        const tradeFrom = (trades[0]?.tradedOn ?? today).plusYears(-1);
+        // Funds read six years of NAV so 5Y trailing returns can be measured (holding.md F3).
+        const priceFrom = isFundHolding && today.plusYears(-6).isBefore(tradeFrom) ? today.plusYears(-6) : tradeFrom;
+        const chartBars = coverage
+          ? await repositories.bars.findRange(instrumentId, "DAY", DateRange.of(coverage.from, today.isAfter(coverage.through) ? today : coverage.through))
+          : [];
+        const chartPrices = await growthPriceSeries(
+          chartBars.map((bar) => ({ on: bar.asOf.toISO(), closeMinor: bar.close.toMoney().toMinorNumber() })),
+          isFundHolding,
+          async (type) => (await repositories.quotes.findRange(instrumentId, type, DateRange.of(priceFrom, today)))
+            .map((quote) => ({ on: quote.asOf.toISO(), closeMinor: quote.price.toMoney().toMinorNumber() })),
+        );
+        const chart = new HoldingPriceChartScaler(HOLDING_CHART_SIZE.width, HOLDING_CHART_SIZE.height).scale(
+          chartPrices.flatMap((point) => (point.closeMinor === null ? [] : [{ on: point.on, closeMinor: point.closeMinor }])),
+          trades.map((trade) => ({
+            on: trade.tradedOn.toISO(),
+            side: trade.side,
+            label: `${trade.side === "BUY" ? "Bought" : "Sold"} ${trade.quantity.toDecimalString()} @ ${formatMoney(trade.pricePerUnit)} on ${trade.tradedOn.toISO()}`,
+          })),
+          ledger.averageBuyPrice?.toMinorNumber() ?? null,
+        );
+        const fundView = isFundHolding && schedules
+          ? new FundHoldingPresenter(policy).present({
+              openLots,
+              schedules: schedules.ok ? schedules.value.schedules.map((view) => view.schedule).filter((schedule) => schedule.instrumentId === id.value) : [],
+              asOf: today,
+            })
+          : null;
+        const pricePoints = chartPrices.flatMap((point) => (point.closeMinor === null ? [] : [{ on: point.on, closeMinor: point.closeMinor }]));
+        const trailing = isFundHolding ? new FundTrailingReturnCalculator().compute(pricePoints, today) : null;
+        const quote = latestPrice[0] ?? null;
+        const fundBenchmark = isFundHolding
+          ? await (async () => {
+              const flows = trades.map((trade) => {
+                const normalised = normaliseTrade({ quantity: trade.quantity, price: UnitPrice.fromMoney(trade.pricePerUnit), tradeDate: trade.tradedOn }, splits);
+                const gross = trade.quantity.valueAt(trade.pricePerUnit, "HALF_EVEN");
+                return {
+                  on: trade.tradedOn.toISO(),
+                  side: trade.side,
+                  units: Number(normalised.quantity.toDecimalString()),
+                  amountMinor: (trade.side === "BUY" ? gross.plus(trade.charges) : gross.minus(trade.charges)).toMinorNumber(),
+                };
+              });
+              const firstOn = trades[0]?.tradedOn ?? today;
+              const closes = await holding.benchmark.closes(firstOn.plusYears(-1), today);
+              return new FundBenchmarkComparison().build({
+                navs: pricePoints,
+                flows,
+                benchmark: closes.ok ? closes.value : null,
+                benchmarkLabel: holding.benchmark.label,
+                benchmarkUnavailable: closes.ok ? undefined : closes.error.message,
+              });
+            })()
+          : Err(new DomainError("FUND_BENCHMARK_NOT_FUND", "Not a fund"));
+        return {
+          fundBenchmark,
+          ledger,
+          chart,
+          fundView,
+          quote,
+          trailing,
+          statement: mine?.statement.ok ? mine.statement.value : null,
+          statementReason: !returnsView.ok ? returnsView.error.message : mine && !mine.statement.ok ? mine.statement.error.message : mine ? null : "No returns recorded for this holding yet",
+          activeXirr: mine?.activeXirr ?? null,
+          lifetimeXirr: lifetime.ok ? lifetime.value.xirr : null,
+          shareOfPortfolio: myHeld && heldTotal && heldTotal.isPositive ? Percentage.ratio(myHeld, heldTotal) : null,
+          shareOfGroup: myHeld && mine && groupTotal && groupTotal.isPositive
+            ? { share: Percentage.ratio(myHeld, groupTotal), group: groupLabel(mine.assetGroup).toLowerCase() }
+            : null,
+          logoKey: holding.logoDirectory.keyFor({ symbol: instrument.symbol, name: instrument.name, isFund: isFundHolding })?.value ?? null,
+          monogram: holding.monogram.of(instrument.name),
+        };
+      })()
+    : null;
+
   const latestQuote = currentQuotes[0] ?? null;
   const lastSyncedAt = latestQuote?.ingestedAt ?? null;
   const marketDateAgeDays = latestQuote ? latestQuote.asOf.daysUntil(today) : null;
@@ -544,7 +681,59 @@ export default async function Page({
 
       <HoldingNav instrumentId={instrumentId} activeView={activeView} />
 
-      {activeView === "summary" && <>
+      {holdingOverview && (
+        <HoldingOverview
+          name={instrument.name}
+          meta={[
+            instrument.symbol !== instrument.name ? instrument.symbol : null,
+            kindLabel(instrument.kind, instrument.currency.code),
+          ].filter(Boolean).join(" · ")}
+          logoKey={holdingOverview.logoKey}
+          monogram={holdingOverview.monogram}
+          quantity={open.quantity}
+          unitLabel={isFundHolding ? "units" : "sh"}
+          marketValue={position?.marketValue ?? null}
+          unpricedReason={position?.unpricedReason ?? null}
+          lastPrice={holdingOverview.quote?.price.toMoney() ?? null}
+          pricedOn={holdingOverview.quote?.asOf ?? position?.pricedOn ?? null}
+          isStale={position?.isStale ?? false}
+          openCost={investedValue}
+          unrealisedGain={holdingOverview.statement?.unrealisedGain ?? holdingUnrealised}
+          absoluteReturn={holdingReturn}
+          statement={holdingOverview.statement}
+          statementReason={holdingOverview.statementReason}
+          ledger={holdingOverview.ledger}
+          activeXirr={holdingOverview.activeXirr}
+          lifetimeXirr={holdingOverview.lifetimeXirr}
+          shareOfPortfolio={holdingOverview.shareOfPortfolio}
+          shareOfGroup={holdingOverview.shareOfGroup}
+          chart={holdingOverview.chart}
+          platform={holdingPlatform ? { name: holdingPlatform, href: instrument.institutionId ? `/investments/platform/${encodeURIComponent(instrument.institutionId.value)}` : null } : null}
+          compareHref={`/investments/compare?ids=${encodeURIComponent(instrumentId)}`}
+          trailing={holdingOverview.trailing}
+          priceAlertReason="no price-alert store exists yet"
+          fund={holdingOverview.fundView ? {
+            view: holdingOverview.fundView,
+            navOn: holdingOverview.quote?.asOf ?? null,
+            plan: new FundPlanReader().read(instrument.name),
+            benchmark: holdingOverview.fundBenchmark.ok ? holdingOverview.fundBenchmark.value : null,
+            benchmarkReason: holdingOverview.fundBenchmark.ok ? null : holdingOverview.fundBenchmark.error.message,
+          } : null}
+          actions={<>
+            <FormModal label={isFundHolding ? "+ Record SIP / redeem" : "+ Buy / − Sell"} title={isFundHolding ? "Record a purchase or redemption" : "Record a buy or sell"}>
+              <TradeForms instrumentId={instrumentId} accounts={settlementAccounts} defaultDate={today.toISO()} heldUnits={open.quantity.toDecimalString()} />
+            </FormModal>
+            {!isFundHolding && (
+              <FormModal label="Split / bonus" title="Record a split or bonus">
+                <SplitForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+                <BonusForm instrumentId={instrumentId} defaultDate={today.toISO()} />
+              </FormModal>
+            )}
+          </>}
+        />
+      )}
+
+      {activeView === "summary" && isDigitalMetal && <>
         {/* A quantity is not a FigureValue (src/core/format.ts formats money and percentages only), so it stays outside the strip. */}
         <p className="text-sm text-(--fg-muted)">
           {isDigitalMetal ? "Grams held" : "Units held"}{" "}

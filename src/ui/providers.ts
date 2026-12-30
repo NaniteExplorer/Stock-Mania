@@ -64,7 +64,7 @@ export const FINANCIAL_PROVIDERS: FinancialProvider[] = [
   { id: "paytm-payments", name: "Paytm Payments Bank", shortName: "PAYTM", aliases: ["paytm"], kind: "WALLET", country: "IN", colors: ["#00BAF2", "#002E6E"], domain: "paytmbank.com" },
   // Brokers / investment platforms
   { id: "zerodha", name: "Zerodha", shortName: "ZERODHA", aliases: ["kite"], kind: "BROKER", country: "IN", colors: ["#387ED1", "#1B4F8A"], domain: "zerodha.com" },
-  { id: "kuvera", name: "Kuvera", shortName: "KUVERA", aliases: ["kuvera.in"], kind: "BROKER", country: "IN", colors: ["#2D6CDF", "#173B7A"], domain: "kuvera.in" },
+  { id: "kuvera", name: "Kuvera", shortName: "KUVERA", aliases: ["kuvera.in"], kind: "BROKER", country: "IN", colors: ["#2D6CDF", "#173B7A"], domain: "kuvera.in", logo: "/assets/providers/kuvera.png" },
   { id: "cred", name: "CRED", shortName: "CRED", aliases: ["cred club", "dreamplug", "cred mint"], kind: "WALLET", country: "IN", colors: ["#1A1A1A", "#000000"], domain: "cred.club" },
   { id: "phonepe", name: "PhonePe", shortName: "PHONEPE", aliases: ["phone pe"], kind: "WALLET", country: "IN", colors: ["#5F259F", "#3A1663"], domain: "phonepe.com" },
   { id: "google-pay", name: "Google Pay", shortName: "GPAY", aliases: ["gpay", "google pay", "tez"], kind: "WALLET", country: "IN", colors: ["#4285F4", "#34A853"], domain: "pay.google.com" },

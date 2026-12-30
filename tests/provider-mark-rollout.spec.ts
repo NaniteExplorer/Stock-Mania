@@ -100,9 +100,11 @@ section("deposits, platforms, imports");
 const deposits = read("app/(root)/deposits/page.tsx");
 checkTrue("deposits: mark beside the deposit's stored institution", deposits.includes("<InstitutionMark institution={position.deposit.account.institution} />"));
 
-const platforms = read("app/(root)/platforms/page.tsx");
-checkTrue("platforms: the in-use table marks the platform", platforms.includes("<InstitutionMark institution={row.key === UNASSIGNED ? null : row.name} />"));
-check("platforms: the idle and archived lists mark the platform too", (platforms.match(/<InstitutionMark institution=\{row\.name\} \/>/g) ?? []).length, 2);
+// 2026-12-31: the /platforms redesign (mockup Platforms.dc) moved the markup out of
+// the route into the shared connections view; the marks moved with it.
+const platforms = read("src/ui/investments/platform/platform-connections-view.tsx");
+checkTrue("platforms: every in-use card marks its platform (unassigned gets none)", platforms.includes("card.isUnassigned ? <span aria-hidden className={s.t5}>?</span> : <InstitutionMark institution={card.name} size={22} />"));
+check("platforms: the idle and archived lists mark the platform too", (platforms.match(/<InstitutionMark institution=\{entry\.name\} size=\{18\} \/>/g) ?? []).length, 2);
 check("'Unassigned' is a bucket and resolves to no provider", findFinancialProvider("Unassigned"), undefined);
 
 const imports = read("app/(root)/imports/page.tsx");
@@ -114,7 +116,7 @@ section("rule 5: a mark is resolved only from a stored institution or platform n
 {
   const pages = [cards, card, loans, loan, deposits, platforms, imports];
   const fed = pages.flatMap((source) => [...source.matchAll(/<InstitutionMark institution=\{([^}]+)\}/g)].map((match) => match[1]));
-  const allowed = /(\.institution|row\.name|UNASSIGNED \? null : row\.name)$/;
+  const allowed = /(\.institution|row\.name|UNASSIGNED \? null : row\.name|(card|entry|x)\.name)$/;
   check("every mark is fed an institution or a platform name", fed.filter((expr) => !allowed.test(expr)).join(" | "), "");
   checkTrue("no mark is fed an instrument or a display name", !fed.some((expr) => /instrument|displayName|symbol/.test(expr)));
 }
@@ -178,7 +180,8 @@ const offenders = touched.filter((path) => {
 });
 check("no surface builds its own logo URL or <img>", offenders.join(", "), "");
 const markUsers = touched.filter((path) => /\bInstitutionMark\b|\bProviderMark\b/.test(read(path)));
-check("the marked files are the expected ones (+2 insurance, 2026-12-14)", markUsers.length, 12);
+// 2026-12-31: platforms/page.tsx no longer renders marks itself (see the connections view above).
+check("the marked files are the expected ones (+2 insurance, 2026-12-14; -1 platforms view move, 2026-12-31)", markUsers.length, 11);
 checkTrue("every mark comes from src/ui/provider-picker", markUsers.every((path) => read(path).includes('from "@/ui/provider-picker"')));
 
 done();

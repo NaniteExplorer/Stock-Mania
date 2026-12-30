@@ -76,6 +76,7 @@ import { Institution, InstitutionId, InstitutionRepository } from "@/domain/inst
 import type { LeasedGramsPort } from "@/domain/leasing";
 import { OpenAccount } from "@/app/ledger.usecases";
 import { Count } from "@/core/units";
+import type { InvestmentReturnsView } from "./investment-returns.usecases";
 import { costViews, openLotViews, realisedViews, totalRealised } from "@/domain/cost-views";
 import {
   assertValidBreakdown,
@@ -2005,6 +2006,13 @@ export interface InvestmentWorkspaceOutput {
     readonly stalePositions: readonly string[];
     readonly unconvertedPositions: readonly string[];
     readonly divergedPositions: readonly string[];
+    /** investments-v3 AC6: dividends the ledger cannot link to an instrument — listed, never guessed or added. */
+    readonly unlinkedIncome: readonly {
+      readonly transactionId: string;
+      readonly on: string;
+      readonly amount: { readonly amount: string; readonly currency: string };
+      readonly description: string;
+    }[];
   };
   /** Every rupee that went in from cash, gross — kept apart from "invested" (F27). */
   readonly grossInvested: InvestmentMetric;
@@ -2028,16 +2036,21 @@ export class InvestmentWorkspace implements UseCase<ValuePortfolioInput, Investm
     private readonly valuation: ValuePortfolio,
     private readonly returns: PortfolioReturns,
     private readonly institutions: InstitutionRepository,
+    /** investments-v3 Phase 1: income and total gain. Absent → both stay UNAVAILABLE, as before. */
+    private readonly investmentReturns?: { execute(input: ValuePortfolioInput): Promise<Result<InvestmentReturnsView, AppError>> },
   ) {}
 
   async execute(input: ValuePortfolioInput): Promise<Result<InvestmentWorkspaceOutput, AppError>> {
-    const [valuation, returns, institutions] = await Promise.all([
+    const [valuation, returns, institutions, returnsView] = await Promise.all([
       this.valuation.execute(input),
       this.returns.execute(input),
       this.institutions.list(input.userId, { includeArchived: true }),
+      this.investmentReturns ? this.investmentReturns.execute(input) : Promise.resolve(null),
     ]);
     if (!valuation.ok) return valuation;
     if (!returns.ok) return returns;
+    if (returnsView && !returnsView.ok) return returnsView;
+    const view = returnsView?.value ?? null;
     const platformNames = new Map(institutions.map((institution) => [institution.id.value, institution.name]));
 
     const asOf = input.asOf.toISO();
@@ -2076,6 +2089,7 @@ export class InvestmentWorkspace implements UseCase<ValuePortfolioInput, Investm
     });
     const valuationSources = ["lot_repository.open_lots", "price_lookup.as_of", "reporting_currency_converter"];
     const returnSources = ["ledger.transaction_postings", "closing_market_value", "domain.portfolio.xirr"];
+    const incomeSources = ["ledger.receipts_linked_by_corporate_action", "instrument_incomes", "domain.investment_returns.instrument_linked_receipts"];
     const missingValuation = unavailable(
       "MONEY",
       valuation.value.unconvertedPositions.length ? "UNCONVERTED_CURRENCY" : "INCOMPLETE_VALUATION",
@@ -2134,6 +2148,12 @@ export class InvestmentWorkspace implements UseCase<ValuePortfolioInput, Investm
         stalePositions: valuation.value.stalePositions,
         unconvertedPositions: valuation.value.unconvertedPositions,
         divergedPositions: valuation.value.divergedPositions ?? [],
+        unlinkedIncome: (view?.dataQuality.unlinkedIncome ?? []).map((row) => ({
+          transactionId: row.sourceTransactionId,
+          on: row.on.toISO(),
+          amount: { amount: row.amount.toDecimalString(), currency: row.amount.currency.code },
+          description: row.description,
+        })),
       },
       grossInvested: (returns.value.unconvertedFlows ?? []).length
           ? unavailable("MONEY", "UNCONVERTED_CURRENCY", `Cashflows could not be converted: ${(returns.value.unconvertedFlows ?? []).join("; ")}.`, ["ledger.transaction_postings"])
@@ -2147,8 +2167,17 @@ export class InvestmentWorkspace implements UseCase<ValuePortfolioInput, Investm
         realisedPnl: valuation.value.realisedGain
           ? money(valuation.value.realisedGain, ["lot_repository.disposals_since_inception"])
           : unavailable("MONEY", "UNCONVERTED_CURRENCY", "A realised disposal cannot be converted to the reporting currency.", ["lot_repository.disposals_since_inception"]),
-        income: unavailable("MONEY", "INCOME_INPUTS_UNVERIFIED", "The ledger does not yet classify investment income by instrument and portfolio scope.", ["ledger.investment_income_mapping_missing"]),
-        totalInvestmentGain: unavailable("MONEY", "TOTAL_GAIN_REQUIRES_INCOME", "Total investment gain requires verified portfolio-scoped investment income.", [...valuationSources, "lot_repository.disposals_since_inception", "ledger.investment_income_mapping_missing"]),
+        income: view?.income
+          ? money(view.income, incomeSources)
+          : unavailable("MONEY", "INCOME_INPUTS_UNVERIFIED", view
+            ? `Income receipts could not be converted: ${view.dataQuality.unconvertedIncome.join("; ")}.`
+            : "The ledger does not yet classify investment income by instrument and portfolio scope.", view ? incomeSources : ["ledger.investment_income_mapping_missing"]),
+        // Rule "unrealised-plus-realised-plus-income": realised here is net of every charge (STT included).
+        totalInvestmentGain: view?.statement.ok
+          ? money(view.statement.value.totalReturn, [...valuationSources, "lot_repository.disposals_since_inception.net_of_charges", ...incomeSources])
+          : unavailable("MONEY", "TOTAL_GAIN_REQUIRES_INCOME", view && !view.statement.ok
+            ? view.statement.error.message
+            : "Total investment gain requires verified portfolio-scoped investment income.", [...valuationSources, "lot_repository.disposals_since_inception", "ledger.investment_income_mapping_missing"]),
         absoluteReturn: valuation.value.absoluteReturn
           ? percent(valuation.value.absoluteReturn, valuationSources)
           : unavailable("PERCENTAGE", "INCOMPLETE_VALUATION", "A complete closing valuation and the cost of holdings are required.", valuationSources),

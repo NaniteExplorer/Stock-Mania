@@ -20,9 +20,10 @@ checkDeep("INR holdings are drawn", split.drawn.map((h) => h.symbol), ["INFY", "
 checkDeep("the USD holding is excluded", split.excluded.map((h) => h.symbol), ["AAPL"]);
 check("nothing excluded when all share a currency", splitByReportingCurrency(holdings.slice(0, 1), "INR").excluded.length, 0);
 
+const compareWorkspace = readFileSync("app/(root)/investments/compare/_model/investment-comparison-workspace.ts", "utf8");
 const comparePage = readFileSync("app/(root)/investments/compare/page.tsx", "utf8");
-checkTrue("the page loads bars only for comparable holdings", comparePage.includes("...comparable.map("));
-checkTrue("and tells the owner what was left off", comparePage.includes("otherCurrency.length > 0"));
+checkTrue("the workspace loads bars only for drawn (reporting-currency) holdings", compareWorkspace.includes("drawn.map(async"));
+checkTrue("and the page tells the owner what was left off", comparePage.includes("otherCurrency.length > 0"));
 
 section("F27: UI uses returnFigures()");
 const holdingPage = readFileSync("app/(root)/investments/[instrumentId]/page.tsx", "utf8");
@@ -32,7 +33,8 @@ checkTrue("holding page has no inline unrealised ÷ invested", !/Percentage\.rat
 checkTrue("portfolio totals call returnFigures", model.includes("returnFigures({"));
 checkTrue("portfolio totals have no inline ratio", !model.includes("Percentage.ratio("));
 
-const performance = readFileSync("app/(root)/investments/performance/page.tsx", "utf8");
+// /investments/performance redirects to /investments/analysis (T-analytics); its labels live in the analytics view.
+const performance = readFileSync("src/ui/investments/analytics/investment-analytics-view.tsx", "utf8");
 const panel = readFileSync("app/(root)/investments/[instrumentId]/returns-panel.tsx", "utf8");
 checkTrue("performance no longer says 'Invested amount'", !performance.includes("Invested amount"));
 checkTrue("performance says 'Cost of units held'", performance.includes("Cost of units held"));

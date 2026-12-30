@@ -55,6 +55,8 @@ export interface ComparisonSeries {
   /** The first date this series has a bar for, which may be after the base date. */
   firstPoint: string | null;
   points: number;
+  /** Fixed colour so the line matches its slot; defaults to the series order. */
+  color?: string;
 }
 
 export interface ComparisonPoint {
@@ -196,7 +198,7 @@ export default function ComparisonChart({
               type="linear"
               dataKey={one.id}
               name={one.label}
-              stroke={CHART_SERIES[index % CHART_SERIES.length]}
+              stroke={one.color ?? CHART_SERIES[index % CHART_SERIES.length]}
               /* The benchmark is deliberately thinner and dashed: it is the
                  reference, not a holding, and colour alone would not say so. */
               strokeWidth={one.benchmark ? 1 : CHART_LINE_WIDTH}
@@ -216,7 +218,7 @@ export default function ComparisonChart({
         {series.map((one, index) => (
           <li key={one.id} className="flex flex-wrap items-center gap-2">
             <svg aria-hidden className="h-2.5 w-2.5 shrink-0" viewBox="0 0 2 2">
-              <rect width="2" height="2" fill={CHART_SERIES[index % CHART_SERIES.length]} />
+              <rect width="2" height="2" fill={one.color ?? CHART_SERIES[index % CHART_SERIES.length]} />
             </svg>
             <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-(--fg-secondary)">{one.label}</span>
             <span>{one.benchmark ? "benchmark" : "holding"}</span>

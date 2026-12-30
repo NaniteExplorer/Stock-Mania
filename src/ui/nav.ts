@@ -137,7 +137,7 @@ type SearchItem = { href: string; label: string; icon: LucideIcon; keywords?: re
 const SEARCH_EXTRA: Readonly<Record<string, readonly SearchItem[]>> = {
   Investments: [
     { href: "/investments/holdings", label: "Holdings", icon: LineChart, keywords: ["stocks", "mutual funds", "gold"] },
-    { href: "/investments/performance", label: "Investment performance", icon: TrendingUp, keywords: ["returns", "xirr"] },
+    { href: "/investments/analysis", label: "Investment analytics", icon: TrendingUp, keywords: ["returns", "xirr", "performance", "score"] },
     { href: "/investments/schedules", label: "Investment schedules", icon: CalendarClock, keywords: ["sip"] },
     { href: "/investments/compare", label: "Compare investments", icon: ChartPie },
   ],
